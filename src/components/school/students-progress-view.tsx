@@ -1,11 +1,11 @@
 import { useMemo, useState } from "react";
-import type { Gate } from "@/components/school/gate";
+import { errText, type Gate } from "@/components/school/gate";
 import { inputClass } from "@/components/school/gate";
 import { btnDownload } from "@/components/school/download-button";
 import { buildBoards, isAdmin, learnersForYear, type Exam, type Learner, type Mark } from "@/lib/school/model";
 import { logoDataUrl } from "@/lib/school/brand";
 
-export function StudentsProgressView({ ws: sourceWs, flash }: Gate) {
+export function StudentsProgressView({ ws: sourceWs, flash, beginActivity }: Gate) {
   const defaultYear = sourceWs.profile.activeYearId || sourceWs.years[0]?.id || "";
   const defaultTerm = sourceWs.profile.activeTermId || sourceWs.terms[0]?.id || "";
   const orderedYears = useMemo(() => [...sourceWs.years].sort((a, b) => a.sort - b.sort), [sourceWs.years]);
@@ -17,7 +17,7 @@ export function StudentsProgressView({ ws: sourceWs, flash }: Gate) {
   const [examIds, setExamIds] = useState<string[]>(() => orderedExams.map((exam) => exam.id));
   const [gradeFilter, setGradeFilter] = useState("all");
   const [streamFilter, setStreamFilter] = useState("all");
-  const [subjectFilter, setSubjectFilter] = useState(orderedSubjects[0]?.id ?? "all");
+  const [subjectFilter, setSubjectFilter] = useState("all");
   const [pdfBusy, setPdfBusy] = useState(false);
 
   const selectedPeriods = useMemo(() => yearIds.flatMap((yearId) => termIds.map((termId) => ({ yearId, termId }))), [yearIds, termIds]);
@@ -58,11 +58,12 @@ export function StudentsProgressView({ ws: sourceWs, flash }: Gate) {
     const headers = ["Learner", "Admission number", "Grade", "Stream", "Subject", ...columns.map(({ yearId, termId, exam }) => columnLabel(sourceWs, yearId, termId, exam)), "Change"];
     const csv = [headers, ...rows].map((row) => row.slice(0, headers.length).map((value) => `"${String(value).replaceAll('"', '""')}"`).join(",")).join("\n");
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    link.href = url;
     const label = scope === "grade" ? sourceWs.grades.find((grade) => grade.id === gradeFilter)?.name : scope === "stream" ? sourceWs.streams.find((stream) => stream.id === streamFilter)?.name : `${sourceWs.grades.find((grade) => grade.id === gradeFilter)?.name}-${sourceWs.streams.find((stream) => stream.id === streamFilter)?.name}`;
     link.download = `mukuyu-students-progress-${scope}-${String(label || "selection").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase()}.csv`;
     link.click();
-    URL.revokeObjectURL(link.href);
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
     flash(`Students progress downloaded for the selected ${scope}.`);
   }
 
@@ -70,6 +71,7 @@ export function StudentsProgressView({ ws: sourceWs, flash }: Gate) {
     const scopeLearners = getScopeLearners(scope);
     if (!scopeLearners.length || !columns.length) return;
     setPdfBusy(true);
+    const finishActivity = beginActivity?.("Students progress PDF is being prepared…");
     try {
       const { jsPDF } = await import("jspdf");
       const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
@@ -137,7 +139,11 @@ export function StudentsProgressView({ ws: sourceWs, flash }: Gate) {
       doc.text(`Page ${page}`, pageWidth - margin, pageHeight - 5, { align: "right" });
       const label = scope === "grade" ? sourceWs.grades.find((grade) => grade.id === gradeFilter)?.name : scope === "stream" ? sourceWs.streams.find((stream) => stream.id === streamFilter)?.name : `${sourceWs.grades.find((grade) => grade.id === gradeFilter)?.name}-${sourceWs.streams.find((stream) => stream.id === streamFilter)?.name}`;
       doc.save(`mukuyu-students-progress-${scope}-${String(label || "selection").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase()}.pdf`);
+      finishActivity?.("Students progress PDF is ready.");
       flash(`Students progress PDF downloaded for the selected ${scope}.`);
+    } catch (error) {
+      finishActivity?.();
+      flash(errText(error), true);
     } finally {
       setPdfBusy(false);
     }
