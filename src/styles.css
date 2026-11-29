@@ -345,14 +345,14 @@ html[data-portal-motion="reduced"] .welcome-word-panel, html[data-portal-motion=
 @keyframes feature-card-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 @media (max-width: 640px) { .welcome-features-overlay { padding: .65rem; } .welcome-features-dialog { max-height: 92vh; border-radius: 1.1rem; } .welcome-feature-card { min-height: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .welcome-features-button, .welcome-features-button:hover, .welcome-features-overlay, .welcome-features-dialog, .welcome-feature-card, .portal-page-content :is(article, section, form)[class~="bg-card"] { animation: none !important; transition-duration: .01ms !important; }
+  .welcome-features-button, .welcome-features-button:hover, .welcome-features-overlay, .welcome-features-dialog, .welcome-feature-card, .portal-page-content :is(article, section)[class~="bg-card"] { animation: none !important; transition-duration: .01ms !important; }
   .welcome-features-button:hover, html:not([data-portal-motion="reduced"]) .portal-page-content :is(article, section)[class~="bg-card"][class~="shadow-card"]:hover { transform: none !important; }
 }
-html[data-portal-motion="reduced"] .welcome-features-button, html[data-portal-motion="reduced"] .welcome-features-overlay, html[data-portal-motion="reduced"] .welcome-features-dialog, html[data-portal-motion="reduced"] .welcome-feature-card, html[data-portal-motion="reduced"] .portal-page-content :is(article, section, form)[class~="bg-card"] { animation: none !important; }
+html[data-portal-motion="reduced"] .welcome-features-button, html[data-portal-motion="reduced"] .welcome-features-overlay, html[data-portal-motion="reduced"] .welcome-features-dialog, html[data-portal-motion="reduced"] .welcome-feature-card, html[data-portal-motion="reduced"] .portal-page-content :is(article, section)[class~="bg-card"] { animation: none !important; }
 html[data-portal-motion="reduced"] .portal-page-content :is(article, section)[class~="bg-card"][class~="shadow-card"]:hover { transform: none !important; }
-html[data-portal-accent-motion="off"] .portal-page-content :is(article, section, form)[class~="bg-card"] { animation: none !important; }
-/* Dashboard card surfaces softly cycle through near-white colours; tables and form controls are excluded. */
-.portal-page-content.portal-panel-color-motion :is(article, section, form)[class~="bg-card"],
+html[data-portal-accent-motion="off"] .portal-page-content :is(article, section)[class~="bg-card"] { animation: none !important; }
+/* Dashboard card surfaces softly cycle through near-white colours; tables and form surfaces are excluded. */
+.portal-page-content.portal-panel-color-motion :is(article, section)[class~="bg-card"],
 .portal-page-content.portal-panel-color-motion div[class~="bg-card"][class~="shadow-card"],
 .portal-page-content.portal-panel-color-motion .dashboard-panel-color-cycle,
 .portal-page-content.portal-panel-color-motion .marks-import-panel { background-color:var(--color-card); animation: mukuyu-dashboard-panel-colors 5.4s ease-in-out infinite; }
@@ -2209,9 +2209,6 @@ html[data-portal-motion="reduced"] .welcome-animated.welcome-hero::after {
     background-image: none !important;
   }
 
-  .portal-loading-action-feedback {
-    display: none !important;
-  }
   .portal-loading-tab-opening.portal-tab-opening-feedback {
     display: grid !important;
     visibility: visible !important;

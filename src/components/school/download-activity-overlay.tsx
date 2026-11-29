@@ -6,6 +6,7 @@ const DOWNLOAD_LABEL = /\b(download|export)\b/i;
 
 export function DownloadActivityOverlay() {
   const [label, setLabel] = useState("");
+  const [activityView, setActivityView] = useState("overview");
   const labelRef = useRef("");
 
   useEffect(() => {
@@ -21,6 +22,7 @@ export function DownloadActivityOverlay() {
     const start = (nextLabel: string) => {
       window.clearTimeout(dismissTimer);
       window.clearTimeout(safetyTimer);
+      setActivityView(document.documentElement.dataset.portalActivityView || "overview");
       labelRef.current = nextLabel.trim() || "Preparing your download";
       setLabel(labelRef.current);
       safetyTimer = window.setTimeout(dismiss, 12000);
@@ -66,7 +68,7 @@ export function DownloadActivityOverlay() {
   if (!label) return null;
 
   return (
-    <div className="portal-loading pointer-events-none fixed inset-0 z-[200] grid min-h-[100svh] w-full place-items-center overflow-hidden px-6" role="status" aria-live="polite" aria-label="Preparing download">
+    <div className="portal-loading pointer-events-none fixed inset-0 z-[200] grid min-h-[100svh] w-full place-items-center overflow-hidden px-6" data-activity-view={activityView} role="status" aria-live="polite" aria-label="Preparing download">
       <PortalLoadingBackdrop objectDensity="compact" />
       <div className="portal-loading-center-shade" aria-hidden="true" />
       <div className="portal-loading-card text-center">

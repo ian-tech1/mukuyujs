@@ -247,6 +247,7 @@ function PortalPage() {
   useEffect(() => {
     setOpen(false);
     setDisplaySettingsOpen(false);
+    document.documentElement.dataset.portalActivityView = view;
     window.scrollTo(0, 0);
     const frame = window.requestAnimationFrame(() => window.scrollTo(0, 0));
     if (previousViewRef.current !== view) previousViewRef.current = view;
@@ -281,6 +282,7 @@ function PortalPage() {
   }, [displaySettingsOpen]);
 
   const flash = useCallback((message: string, bad?: boolean) => {
+    showActivity(message, 650);
     if (bad) {
       setError(message);
       setNotice("");
@@ -294,7 +296,7 @@ function PortalPage() {
       setNotice("");
       noticeTimerRef.current = null;
     }, 4200);
-  }, []);
+  }, [showActivity]);
 
   function updateDisplay(patch: Partial<LocalDisplayPreferences>) {
     const next = { ...display, ...patch };
@@ -340,7 +342,7 @@ function PortalPage() {
     tabOpeningTimerRef.current = window.setTimeout(() => {
       setTabOpeningView(null);
       tabOpeningTimerRef.current = null;
-    }, 4000);
+    }, 650);
   }
 
   const gate = { ws, refresh, flash, beginActivity, onWelcomeChange: (settings: { enabled: boolean; url: string }) => setStaffMusic({ ...settings, options: parseMusicSetting(settings.url || "").options }) };
