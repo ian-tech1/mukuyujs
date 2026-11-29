@@ -23,7 +23,7 @@ type ServiceData = {
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
 const input = inputClass;
 
-export function SchoolServicesView({ ws, refresh, flash }: Gate) {
+export function SchoolServicesView({ ws, refresh, flash, beginActivity }: Gate) {
   const [date, setDate] = useState(today());
   const [data, setData] = useState<ServiceData | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -42,10 +42,15 @@ export function SchoolServicesView({ ws, refresh, flash }: Gate) {
 
   useEffect(() => {
     let active = true;
+    const finish = beginActivity?.("Loading School Services…");
     setLoadError("");
-    getSchoolServices({ data: { date } }).then((result) => { if (active) setData(result as unknown as ServiceData); }).catch((error) => { if (active) { setData(null); setLoadError(errText(error)); } });
+    getSchoolServices({ data: { date } }).then((result) => {
+      if (active) setData(result as unknown as ServiceData);
+    }).catch((error) => {
+      if (active) { setData(null); setLoadError(errText(error)); }
+    }).finally(() => finish?.("School Services ready."));
     return () => { active = false; };
-  }, [date, retry]);
+  }, [beginActivity, date, retry]);
 
   const service = data;
   const learners = service?.learners ?? [];
@@ -53,24 +58,29 @@ export function SchoolServicesView({ ws, refresh, flash }: Gate) {
   const availableStreams = streamGroups.filter((stream) => learners.some((learner) => learner.streamId === stream.id) && (isAdmin(ws.me.role) || service?.assignments.some((a) => (a.kind === "class_teacher" && a.streamId === stream.id) || (a.kind === "dos" && (!a.streamId || a.streamId === stream.id)))));
   const activeStreamId = selectedStream && availableStreams.some((s) => s.id === selectedStream) ? selectedStream : availableStreams[0]?.id ?? "";
   const roster = learners.filter((learner) => learner.streamId === activeStreamId).sort((a, b) => a.roll - b.roll);
-  const selectedChild = selectedLearner || learners[0]?.id || "";
+  const selectedChild = learners.some((learner) => learner.id === selectedLearner) ? selectedLearner : learners[0]?.id || "";
   const staffOrManager = ws.me.role === "teacher" || isAdmin(ws.me.role);
   const calendarManager = can(ws.me, "calendar");
   const family = ws.me.role === "parent" || ws.me.role === "student";
   const subjects = service?.subjects ?? ws.subjects;
 
-  async function reload() { setData(await getSchoolServices({ data: { date } }) as unknown as ServiceData); }
+  async function reload() {
+    const next = await getSchoolServices({ data: { date } }) as unknown as ServiceData;
+    setData(next);
+  }
   async function action(work: () => Promise<unknown>, message: string) {
     setBusy(true);
-    try { await work(); await reload(); await refresh(); flash(message); }
-    catch (error) { flash(errText(error), true); }
+    const finish = beginActivity?.(`School Services · ${message}`);
+    try { await work(); await reload(); await refresh(); flash(message); finish?.(message); }
+    catch (error) { const messageText = errText(error); flash(messageText, true); finish?.(`School Services action failed.`); }
     finally { setBusy(false); }
   }
   function downloadTranscript() {
+    const finish = beginActivity?.("Preparing learner progress CSV…");
     const learner = learners.find((row) => row.id === selectedChild);
-    if (!learner) { flash("Choose a learner first.", true); return; }
+    if (!learner) { flash("Choose a learner first.", true); finish?.("Choose a learner first."); return; }
     const rows = ws.marks.filter((mark) => mark.learnerId === learner.id).sort((a, b) => (ws.years.find((y) => y.id === a.yearId)?.sort ?? 0) - (ws.years.find((y) => y.id === b.yearId)?.sort ?? 0) || (ws.terms.find((t) => t.id === a.termId)?.sort ?? 0) - (ws.terms.find((t) => t.id === b.termId)?.sort ?? 0));
-    if (!rows.length) { flash("There are no recorded marks for this learner yet.", true); return; }
+    if (!rows.length) { flash("There are no recorded marks for this learner yet.", true); finish?.("No recorded marks were found."); return; }
     const periods = [...new Map(rows.map((r) => [`${r.yearId}|${r.termId}`, { yearId: r.yearId, termId: r.termId }])).values()];
     const csv: string[][] = [["Learner", "Admission number", "Academic year", "Term", "Grade at assessment", "Stream at assessment", "Subject", "Mean score", "Overall period mean", "Change from previous recorded period"]];
     let priorOverall: number | null = null;
@@ -93,8 +103,10 @@ export function SchoolServicesView({ ws, refresh, flash }: Gate) {
     }
     const content = csv.map((row) => row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(",")).join("\r\n");
     const url = URL.createObjectURL(new Blob([content], { type: "text/csv;charset=utf-8" }));
-    const anchor = document.createElement("a"); anchor.href = url; anchor.download = `mukuyu-progress-${learner.fullName.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.csv`; anchor.click(); URL.revokeObjectURL(url);
+    const anchor = document.createElement("a"); anchor.href = url; anchor.download = `mukuyu-progress-${learner.fullName.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.csv`; anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
     flash("Longitudinal learner progress CSV downloaded.");
+    finish?.("Progress CSV downloaded.");
   }
 
   if (loadError) return <div className="rounded-2xl border border-bad/30 bg-card p-8 text-sm"><h1 className="font-serif text-2xl text-navy">School Services</h1><p className="mt-2 text-bad">{loadError}</p><button className={btnClass + " mt-4"} type="button" onClick={() => setRetry((count) => count + 1)}>Try again</button></div>;
@@ -110,7 +122,7 @@ export function SchoolServicesView({ ws, refresh, flash }: Gate) {
 
     {staffOrManager && <section className="rounded-2xl border border-line bg-card p-5 shadow-card">
       <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-wider text-brass">01 · Daily roll</p><h2 className="font-serif text-2xl text-navy">Learner attendance</h2><p className="text-sm text-muted">Separate from end-of-term attendance notes. Individual daily records stay staff-only.</p></div><div className="flex gap-2"><input className={input} type="date" value={date} onChange={(e) => setDate(e.target.value)} /><select className={input} value={activeStreamId} onChange={(e) => setSelectedStream(e.target.value)}><option value="">Choose class</option>{availableStreams.map((s) => <option key={s.id} value={s.id}>{s.gradeName} · {s.name}</option>)}</select></div></div>
-      {roster.length ? <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[38rem] text-left text-sm"><thead><tr className="border-b border-line text-xs uppercase text-muted"><th className="p-2">Learner</th><th className="p-2">Roll</th><th className="p-2">Status</th></tr></thead><tbody>{roster.map((learner) => { const saved = service.attendance.find((a) => a.learnerId === learner.id); return <tr key={learner.id} className="border-b border-line/70"><td className="p-2 font-medium">{learner.fullName}</td><td className="p-2 text-muted">{learner.roll}</td><td className="p-2"><select className={input + " max-w-48"} id={`att-${learner.id}`} defaultValue={saved?.status ?? ""} required><option value="">Choose status…</option><option value="present">Present</option><option value="absent">Absent</option><option value="late">Late</option><option value="excused">Excused</option></select></td></tr>; })}</tbody></table><button className={btnClass + " mt-3"} disabled={busy} type="button" onClick={() => action(async () => { const records = roster.map((learner) => ({ learnerId: learner.id, status: (document.getElementById(`att-${learner.id}`) as HTMLSelectElement)?.value as "present"|"absent"|"late"|"excused" })); await saveDailyAttendance({ data: { date, yearId: ws.profile.activeYearId, termId: ws.profile.activeTermId, records } }); }, `Attendance saved for ${roster.length} learner(s).`)}>Save class register</button></div> : <p className="mt-4 text-sm text-muted">No class stream is available for daily attendance under this account.</p>}
+      {roster.length ? <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[38rem] text-left text-sm"><thead><tr className="border-b border-line text-xs uppercase text-muted"><th className="p-2">Learner</th><th className="p-2">Roll</th><th className="p-2">Status</th></tr></thead><tbody>{roster.map((learner) => { const saved = service.attendance.find((a) => a.learnerId === learner.id); return <tr key={learner.id} className="border-b border-line/70"><td className="p-2 font-medium">{learner.fullName}</td><td className="p-2 text-muted">{learner.roll}</td><td className="p-2"><select className={input + " max-w-48"} id={`att-${learner.id}`} defaultValue={saved?.status ?? ""} required><option value="">Choose status…</option><option value="present">Present</option><option value="absent">Absent</option><option value="late">Late</option><option value="excused">Excused</option></select></td></tr>; })}</tbody></table><button className={btnClass + " mt-3"} disabled={busy} type="button" onClick={() => { const statuses = roster.map((learner) => ({ learnerId: learner.id, status: (document.getElementById(`att-${learner.id}`) as HTMLSelectElement)?.value })); if (statuses.some((record) => !["present", "absent", "late", "excused"].includes(record.status))) { flash("Choose an attendance status for every learner before saving.", true); return; } void action(async () => { await saveDailyAttendance({ data: { date, yearId: ws.profile.activeYearId, termId: ws.profile.activeTermId, records: statuses as Array<{ learnerId: string; status: "present"|"absent"|"late"|"excused" }> } }); }, `Attendance saved for ${roster.length} learner(s).`); }}>Save class register</button></div> : <p className="mt-4 text-sm text-muted">No class stream is available for daily attendance under this account.</p>}
       <p className="mt-3 text-xs text-muted">{service.attendance.filter((a) => a.status === "present").length} present · {service.attendance.filter((a) => a.status === "absent").length} absent · {service.attendance.filter((a) => a.status === "late").length} late · {service.attendance.filter((a) => a.status === "excused").length} excused (visible classes)</p>
     </section>}
 
