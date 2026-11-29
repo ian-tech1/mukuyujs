@@ -792,6 +792,15 @@ html:not([data-portal-text-contrast="off"]) .portal-page-content > div > header:
   font-weight: 600;
   line-height: 1.55;
 }
+/* Keep every foreground word readable when a moving canvas passes underneath.
+   Surfaces below explicitly remove this halo so cards, tables, forms and
+   report-card content retain their own deliberate typography. */
+html:not([data-portal-text-contrast="off"]) .portal-page-content > :not(.portal-background-scene):not(.portal-nature-scene) :is(h1, h2, h3, h4, h5, h6, p, li, label, legend, dt, dd, a, button, span, strong, small) {
+  text-shadow: 0 1px 0 rgba(255,255,255,.96), 0 0 4px rgba(255,255,255,.82), 0 0 2px rgba(0,0,0,.78);
+}
+html:not([data-portal-text-contrast="off"]) .portal-page-content :is([class*="bg-card"], [class*="bg-white"], [class*="bg-paper"], [class*="bg-slate-"]) :is(h1, h2, h3, h4, h5, h6, p, li, label, legend, dt, dd, a, button, span, strong, small, th, td) {
+  text-shadow: none;
+}
 html:not([data-portal-text-contrast="off"]):not([data-portal-text-cycle="off"]) .portal-page-content > div > header:not(.school-services-hero):not(.analysis-school-header) > h1,
 html:not([data-portal-text-contrast="off"]):not([data-portal-text-cycle="off"]) .portal-page-content > div > header:not(.school-services-hero):not(.analysis-school-header) > div > h1 {
   animation: portal-title-color-cycle 4s steps(1,end) infinite;
