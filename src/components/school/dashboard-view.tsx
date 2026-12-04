@@ -392,7 +392,7 @@ export function DashboardView({ ws: sourceWs, refresh, flash, beginActivity, unr
           <span className="shrink-0 rounded-full bg-info/10 px-3 py-1 text-sm font-bold text-info">{unreadNotificationCount} unread</span>
         </button>
         <button type="button" className="flex min-h-24 items-center justify-between gap-3 rounded-2xl border border-brass/20 bg-card p-4 text-left shadow-card transition hover:border-brass/50 hover:bg-brass/5" onClick={() => onOpenView?.("newsletters")}>
-          <span><span className="block font-serif text-xl text-navy">Newsletters</span><span className="mt-1 block text-sm text-muted">Publish class or school updates for parents</span></span>
+          <span><span className="block font-serif text-xl text-navy">Newsletters</span><span className="mt-1 block text-sm text-muted">Publish class or school updates for parents and students</span></span>
           <span className="shrink-0 rounded-full bg-brass/10 px-3 py-1 text-sm font-bold text-navy">{unreadNewsletterCount} unread</span>
         </button>
       </section>

@@ -3463,6 +3463,22 @@ async function parentAccountsForStream(sql: SqlHandle, streamId: string): Promis
     ) order by u.full_name`;
 }
 
+async function familyAccountsForStream(sql: SqlHandle, streamId: string): Promise<CommunicationRecipient[]> {
+  return sql<CommunicationRecipient>`
+    select distinct u.id, u.email, u.full_name as "fullName", u.role
+    from users u
+    where u.active = true and (
+      (u.role = 'parent' and (
+        exists (select 1 from parent_links pl join learners l on l.id = pl.learner_id
+          where pl.parent_user_id = u.id and l.status = 'active' and l.stream_id = ${streamId})
+        or exists (select 1 from learners l where l.id = u.learner_id and l.status = 'active' and l.stream_id = ${streamId})
+      ))
+      or (u.role = 'student' and exists (
+        select 1 from learners l where l.id = u.learner_id and l.status = 'active' and l.stream_id = ${streamId}
+      ))
+    ) order by u.full_name`;
+}
+
 async function saveCommunication(
   sql: SqlHandle,
   sender: Me,
@@ -3685,14 +3701,17 @@ export const publishNewsletter = createServerFn({ method: "POST" })
     let scopeLabel: string;
     if (data.target === "all_parents") {
       if (!isAdmin(me.role)) throw new Error("Only an administrator can publish a newsletter to all parents.");
-      recipients = await sql<CommunicationRecipient>`select id, email, full_name as "fullName", role from users where active = true and role = 'parent' order by full_name`;
-      scopeLabel = "All parents";
+      recipients = await sql<CommunicationRecipient>`select u.id, u.email, u.full_name as "fullName", u.role from users u
+        where u.active = true and (u.role = 'parent' or (u.role = 'student' and exists (
+          select 1 from learners l where l.id = u.learner_id and l.status = 'active'
+        ))) order by u.role, u.full_name`;
+      scopeLabel = "All parents and students";
     } else {
       const stream = await communicationClass(sql, me, data.streamId ?? "");
-      recipients = await parentAccountsForStream(sql, stream.id);
-      scopeLabel = `Parents · ${stream.gradeName} · ${stream.streamName}`;
+      recipients = await familyAccountsForStream(sql, stream.id);
+      scopeLabel = `Parents and students · ${stream.gradeName} · ${stream.streamName}`;
     }
-    const id = await saveCommunication(sql, me, recipients, { title, body, kind: "newsletter", scopeLabel, toRole: "parent" });
+    const id = await saveCommunication(sql, me, recipients, { title, body, kind: "newsletter", scopeLabel, toRole: "family" });
     const delivery = await optionallyEmailCommunication(sql, recipients, title, body, Boolean(data.alsoEmail));
     return { ok: true, id, recipientCount: recipients.length, ...delivery };
   });

@@ -198,7 +198,7 @@ export function CommunicationsView({
       setNewsletterBody("");
       setNewsletterEmail(false);
       flash(
-        `Newsletter published to ${result.recipientCount} parent account${result.recipientCount === 1 ? "" : "s"}.${result.emailRequested ? ` Email: ${result.emailSent} sent, ${result.emailFailed} failed.` : " It is available in the parent portal only."}`,
+        `Newsletter published to ${result.recipientCount} parent/student recipient account${result.recipientCount === 1 ? "" : "s"}.${result.emailRequested ? ` Email: ${result.emailSent} sent, ${result.emailFailed} failed.` : " It is available in the family portals only."}`,
       );
       await reload();
     } catch (error) {
@@ -341,7 +341,7 @@ export function CommunicationsView({
         </h1>
         <p className="mt-1 max-w-3xl text-sm text-muted">
           {isNewsletter
-            ? "School and class updates for parents, published directly to the parent portal."
+            ? "School and class updates for parents and students, published directly to their portals."
             : "Read portal notices and messages. Unread counts are personal to your account; senders can see per-recipient read receipts."}
         </p>
       </header>
@@ -518,7 +518,7 @@ export function CommunicationsView({
             <h2 className="font-serif text-xl text-navy">Write a newsletter</h2>
             <p className="mt-1 text-sm text-muted">
               Teachers can publish to their assigned classes. Administrators can publish to a class
-              or all parents. Newsletters appear in the parent portal; email is optional.
+              or all parents and students. Newsletters appear in both family portals; email is optional.
             </p>
           </div>
           <input
@@ -547,8 +547,8 @@ export function CommunicationsView({
                   setNewsletterTarget(event.target.value as typeof newsletterTarget)
                 }
               >
-                <option value="class_parents">Parents of a class</option>
-                <option value="all_parents">All parents</option>
+                <option value="class_parents">Parents and students in a class</option>
+                <option value="all_parents">All parents and students</option>
               </select>
             </label>
           ) : null}
@@ -588,7 +588,7 @@ export function CommunicationsView({
       <section className="rounded-2xl border border-line bg-card p-4 shadow-card">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-serif text-xl text-navy">
-            {isNewsletter ? "Parent portal newsletters" : "Your notifications"}
+            {isNewsletter ? "Family newsletters" : "Your notifications"}
           </h2>
           <span className="rounded-full bg-paper px-3 py-1 text-xs font-semibold text-muted">
             {inbox.filter((item) => !item.readAt).length} unread
@@ -597,7 +597,7 @@ export function CommunicationsView({
         {messageList(inbox)}
       </section>
 
-      <section className="rounded-2xl border border-line bg-card p-4 shadow-card">
+      {options?.canWrite || (!isNewsletter && parentCanMessage) ? <section className="rounded-2xl border border-line bg-card p-4 shadow-card">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-serif text-xl text-navy">
             {options?.isSuperAdmin ? "School-wide sent history" : "Sent by you"}
@@ -607,7 +607,7 @@ export function CommunicationsView({
           </span>
         </div>
         {messageList(sent, true)}
-      </section>
+      </section> : null}
     </div>
   );
 }

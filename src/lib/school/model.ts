@@ -597,7 +597,7 @@ export function canEditLearner(me: Me, assignments: Assignment[], streamId: stri
 }
 
 export function visibleViews(me: Me, policy: RoleAccessPolicy): string[] {
-  if (me.role === "student") return [...(canActorAccess(policy, me.role, "familyResults", "view") ? ["results"] : []), "notifications", "timetable", "services", "settings"];
+  if (me.role === "student") return [...(canActorAccess(policy, me.role, "familyResults", "view") ? ["results"] : []), "notifications", "newsletters", "timetable", "services", "settings"];
   if (me.role === "parent") return [...(canActorAccess(policy, me.role, "familyResults", "view") ? ["results"] : []), "notifications", "newsletters", "timetable", "services", "settings"];
   const views = ["home", "learners", "marks", "timetable", "services", "parent-feedback", "notifications", "newsletters"];
   if (canActorAccess(policy, me.role, "analysis", "view")) views.push("analysis");

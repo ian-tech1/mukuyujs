@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { Bell, Menu, Palette, SlidersHorizontal } from "lucide-react";
+import { Bell, Menu, Newspaper, Palette, SlidersHorizontal } from "lucide-react";
 import { SchoolLogo } from "@/components/school/logo";
 import { PortalLoadingBackdrop } from "@/components/school/portal-loading-backdrop";
 import { InstallAppPrompt } from "@/components/school/install-app-prompt";
@@ -76,7 +76,7 @@ const ACTIVITY_NOTES: Record<string, string> = {
   staff: "Preparing staff accounts and teaching assignments.",
   mail: "Opening school message and mail records.",
   notifications: "Loading portal notifications and read receipts.",
-  newsletters: "Opening parent portal newsletters.",
+  newsletters: "Opening family portal newsletters.",
   timetable: "Preparing class timetables and schedules.",
   services: "Opening school services and support information.",
   "parent-feedback": "Loading feedback submitted by parents.",
@@ -423,6 +423,9 @@ function PortalPage() {
             <p className="truncate text-base text-muted">{ws.profile.termName} {ws.profile.academicYear}</p>
             {views.includes("notifications") ? <button type="button" className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-line bg-card px-3 text-xs font-semibold text-navy shadow-sm" onClick={() => navigateToView("notifications")} aria-label={`${communicationCounts.notifications} unread notifications`}>
               <Bell size={16} aria-hidden="true" /><span className="hidden sm:inline">Notifications</span><span className="rounded-full bg-brass-soft px-2 py-0.5 text-[11px] font-bold text-navy">{communicationCounts.notifications > 99 ? "99+" : communicationCounts.notifications}</span>
+            </button> : null}
+            {views.includes("newsletters") ? <button type="button" className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-line bg-card px-3 text-xs font-semibold text-navy shadow-sm" onClick={() => navigateToView("newsletters")} aria-label={`${communicationCounts.newsletters} unread newsletters`}>
+              <Newspaper size={16} aria-hidden="true" /><span className="hidden sm:inline">Newsletters</span><span className="rounded-full bg-brass-soft px-2 py-0.5 text-[11px] font-bold text-navy">{communicationCounts.newsletters > 99 ? "99+" : communicationCounts.newsletters}</span>
             </button> : null}
           </div>
           <div className="relative flex items-center gap-2" ref={displayControlsRef}>
