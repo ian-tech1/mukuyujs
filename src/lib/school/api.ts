@@ -3557,20 +3557,22 @@ export const getCommunicationOptions = createServerFn({ method: "GET" }).handler
         and (${isTrueSuper(me)} = true or role in ('teacher','admin','super_admin','parent'))
         order by role, full_name limit 5000`
       : [];
-  const parentTeachers = me.role === "parent"
+  const linkedLearnerIds = me.role === "parent" ? await linkedFamilyLearnerIds(sql, me) : [];
+  const parentTeachers = me.role === "parent" && linkedLearnerIds.length
     ? await sql<{ teacherId: string; teacherName: string; learnerId: string; learnerName: string; className: string; assignmentLabel: string }>`
       select distinct u.id as "teacherId", u.full_name as "teacherName", l.id as "learnerId", l.full_name as "learnerName",
         g.name || ' · ' || s.name as "className",
-        case when a.kind = 'class_teacher' then 'Class teacher' else coalesce(sb.name, 'Teacher') end as "assignmentLabel"
+        case when a.kind = 'class_teacher' then 'Class teacher'
+          when a.kind = 'dos' then 'Director of Studies'
+          when a.kind = 'hod' then 'Head of department'
+          else coalesce(sb.name, 'Teacher') end as "assignmentLabel"
       from learners l join grades g on g.id = l.grade_id join streams s on s.id = l.stream_id
-      join assignments a on a.kind in ('class_teacher','subject_teacher','hod')
+      join assignments a on a.kind in ('class_teacher','subject_teacher','hod','dos')
         and (a.grade_id is null or a.grade_id = l.grade_id) and (a.stream_id is null or a.stream_id = l.stream_id)
-      join users u on u.id = a.user_id and u.active = true and u.role = 'teacher'
+      join users u on u.id = a.user_id and u.active = true and u.role in ('teacher','admin','super_admin')
       left join subjects sb on sb.id = a.subject_id
-      where l.status = 'active' and (
-        exists (select 1 from parent_links pl where pl.parent_user_id = ${me.id} and pl.learner_id = l.id)
-        or exists (select 1 from users p where p.id = ${me.id} and p.learner_id = l.id)
-      ) order by u.full_name, l.full_name`
+      where l.status = 'active' and l.id = any(${linkedLearnerIds}::text[])
+      order by u.full_name, l.full_name`
     : [];
   return { streams, people, parentTeachers, canWrite: ["teacher", "admin", "super_admin"].includes(me.role), canSendToAllParents: isAdmin(me.role), isSuperAdmin: isTrueSuper(me) };
 });
@@ -3725,15 +3727,16 @@ export const sendParentTeacherMessage = createServerFn({ method: "POST" })
     const body = data.body.trim();
     if (!title || !body || title.length > 120 || body.length > 4000) throw new Error("Enter a title and message within the size limits.");
     const sql = await getSql();
+    const linkedLearnerIds = await linkedFamilyLearnerIds(sql, me);
+    if (!linkedLearnerIds.includes(data.learnerId)) throw new Error("You may only message a teacher about a learner linked to your parent account.");
     const allowed = await sql<{ id: string; fullName: string; learnerName: string; className: string }>`
       select u.id, u.full_name as "fullName", l.full_name as "learnerName", g.name || ' · ' || s.name as "className" from users u
-      join assignments a on a.user_id = u.id and a.kind in ('class_teacher','subject_teacher','hod')
+      join assignments a on a.user_id = u.id and a.kind in ('class_teacher','subject_teacher','hod','dos')
       join learners l on l.id = ${data.learnerId} and l.status = 'active'
       join grades g on g.id = l.grade_id join streams s on s.id = l.stream_id
-      where u.id = ${data.teacherId} and u.active = true and u.role = 'teacher'
+      where u.id = ${data.teacherId} and u.active = true and u.role in ('teacher','admin','super_admin')
         and (a.grade_id is null or a.grade_id = l.grade_id) and (a.stream_id is null or a.stream_id = l.stream_id)
-        and (exists (select 1 from parent_links pl where pl.parent_user_id = ${me.id} and pl.learner_id = l.id)
-          or exists (select 1 from users p where p.id = ${me.id} and p.learner_id = l.id)) limit 1`;
+      limit 1`;
     if (!allowed[0]) throw new Error("That teacher is not assigned to a learner linked to your parent account.");
     const recipient: CommunicationRecipient[] = await sql<CommunicationRecipient>`select id, email, full_name as "fullName", role from users where id = ${allowed[0].id}`;
     await saveCommunication(sql, me, recipient, { title, body, kind: "parent_message", scopeLabel: `About ${allowed[0].learnerName} · ${allowed[0].className}`, toRole: "teacher", toUser: allowed[0].id });

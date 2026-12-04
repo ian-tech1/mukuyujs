@@ -382,8 +382,8 @@ export function CommunicationsView({
           </label>
           {options?.parentTeachers.length === 0 ? (
             <p className="text-sm text-warn">
-              No active teacher assignment was found for your linked learners. Contact the school
-              office if this is unexpected.
+              No active teaching-staff assignment was found for your linked learners. Contact the
+              school office if this is unexpected.
             </p>
           ) : null}
           <input
