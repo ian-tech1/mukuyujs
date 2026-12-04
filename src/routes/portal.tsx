@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { Menu, Palette, SlidersHorizontal } from "lucide-react";
+import { Bell, Menu, Palette, SlidersHorizontal } from "lucide-react";
 import { SchoolLogo } from "@/components/school/logo";
 import { PortalLoadingBackdrop } from "@/components/school/portal-loading-backdrop";
 import { InstallAppPrompt } from "@/components/school/install-app-prompt";
@@ -9,6 +9,7 @@ import { AnalysisView } from "@/components/school/analysis-view";
 import { DashboardView } from "@/components/school/dashboard-view";
 import { LearnersView } from "@/components/school/learners-view";
 import { MailView } from "@/components/school/mail-view";
+import { CommunicationsView } from "@/components/school/communications-view";
 import { MarklistsView } from "@/components/school/marklists-view";
 import { MarksView } from "@/components/school/marks-view";
 import { ReportsView } from "@/components/school/reports-view";
@@ -20,7 +21,7 @@ import { TimetableView } from "@/components/school/timetable-view";
 import { SchoolServicesView } from "@/components/school/school-services-view";
 import { QrParentFeedbackInbox } from "@/components/school/qr-parent-feedback-inbox";
 import { StaffMusicDock } from "@/components/school/music-dock";
-import { getWorkspace, getWelcomePage, logout } from "@/lib/school/api";
+import { getCommunicationCounts, getWorkspace, getWelcomePage, logout } from "@/lib/school/api";
 import { visibleViews, type Workspace } from "@/lib/school/model";
 import { parseMusicSetting, type MusicOptions } from "@/lib/school/music";
 import { normalizeWelcomeDisplay } from "@/lib/school/welcome-display";
@@ -36,6 +37,8 @@ const LABELS: Record<string, string> = {
   "students-progress": "Students progress",
   staff: "Staff",
   mail: "Mail log",
+  notifications: "Notifications",
+  newsletters: "Newsletters",
   timetable: "Timetable",
   services: "School Services",
   "parent-feedback": "Parents Feedback",
@@ -56,6 +59,8 @@ const MAIN_TAB_OPENING_VIEWS = new Set([
   "students-progress",
   "staff",
   "mail",
+  "notifications",
+  "newsletters",
   "settings",
   "results",
 ]);
@@ -70,6 +75,8 @@ const ACTIVITY_NOTES: Record<string, string> = {
   "students-progress": "Preparing exam-over-exam student progress.",
   staff: "Preparing staff accounts and teaching assignments.",
   mail: "Opening school message and mail records.",
+  notifications: "Loading portal notifications and read receipts.",
+  newsletters: "Opening parent portal newsletters.",
   timetable: "Preparing class timetables and schedules.",
   services: "Opening school services and support information.",
   "parent-feedback": "Loading feedback submitted by parents.",
@@ -129,6 +136,7 @@ function PortalPage() {
   const navigate = useNavigate();
   const { view } = Route.useSearch();
   const [ws, setWs] = useState<Workspace | null>(null);
+  const [communicationCounts, setCommunicationCounts] = useState({ notifications: 0, newsletters: 0 });
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [open, setOpen] = useState(false);
@@ -154,6 +162,11 @@ function PortalPage() {
   const refresh = useCallback(async () => {
     const next = await getWorkspace();
     setWs(next);
+  }, []);
+
+  const refreshCommunicationCounts = useCallback(async () => {
+    const next = await getCommunicationCounts();
+    setCommunicationCounts(next);
   }, []);
 
   const showActivity = useCallback((message: string, durationMs = 0) => {
@@ -199,6 +212,11 @@ function PortalPage() {
       applyPortalBackdropColors(settings.appearance);
     }).catch(() => undefined);
   }, [refresh, navigate]);
+
+  useEffect(() => {
+    if (!ws) return;
+    void refreshCommunicationCounts().catch(() => undefined);
+  }, [ws, refreshCommunicationCounts]);
 
   useEffect(() => {
     const preferences = readDisplayPreferences();
@@ -375,7 +393,9 @@ function PortalPage() {
                 if (event.detail === 0) navigateToView(item);
               }}
             >
-              {LABELS[item] ?? item}
+              <span>{LABELS[item] ?? item}</span>
+              {item === "notifications" && communicationCounts.notifications > 0 ? <span className="ml-auto rounded-full bg-brass-soft px-2.5 py-1 text-xs font-extrabold text-navy" aria-label={`${communicationCounts.notifications} unread notifications`}>{communicationCounts.notifications > 99 ? "99+" : communicationCounts.notifications}</span> : null}
+              {item === "newsletters" && communicationCounts.newsletters > 0 ? <span className="ml-auto rounded-full bg-brass-soft px-2.5 py-1 text-xs font-extrabold text-navy" aria-label={`${communicationCounts.newsletters} unread newsletters`}>{communicationCounts.newsletters > 99 ? "99+" : communicationCounts.newsletters}</span> : null}
             </button>
           ))}
         </nav>
@@ -399,9 +419,12 @@ function PortalPage() {
           <button className="lg:hidden" type="button" onClick={() => { setDisplaySettingsOpen(false); setOpen(true); }} aria-label="Open menu" aria-expanded={open} aria-controls="portal-navigation">
             <Menu />
           </button>
-          <p className="text-base text-muted">
-            {ws.profile.termName} {ws.profile.academicYear}
-          </p>
+          <div className="flex min-w-0 items-center gap-2">
+            <p className="truncate text-base text-muted">{ws.profile.termName} {ws.profile.academicYear}</p>
+            {views.includes("notifications") ? <button type="button" className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-line bg-card px-3 text-xs font-semibold text-navy shadow-sm" onClick={() => navigateToView("notifications")} aria-label={`${communicationCounts.notifications} unread notifications`}>
+              <Bell size={16} aria-hidden="true" /><span className="hidden sm:inline">Notifications</span><span className="rounded-full bg-brass-soft px-2 py-0.5 text-[11px] font-bold text-navy">{communicationCounts.notifications > 99 ? "99+" : communicationCounts.notifications}</span>
+            </button> : null}
+          </div>
           <div className="relative flex items-center gap-2" ref={displayControlsRef}>
             <p className="hidden pr-1 text-sm font-medium sm:block">{LABELS[current]}</p>
             <button
@@ -458,7 +481,7 @@ function PortalPage() {
           <NatureBackdropVideo scene={backdropScene % NATURE_BACKDROP_SCENES.length} visible={backdropTheme === "nature-cycle"} motionEnabled={display.motion && !systemReducedMotion && !tabOpeningView} />
           {error ? <p className="mb-4 rounded-md border border-bad/30 bg-card px-3 py-2 text-sm text-bad">{error}</p> : null}
           {notice ? <p className="mb-4 rounded-md border border-good/30 bg-card px-3 py-2 text-sm text-good">{notice}</p> : null}
-          {current === "home" ? <DashboardView {...gate} /> : null}
+          {current === "home" ? <DashboardView {...gate} unreadNotificationCount={communicationCounts.notifications} unreadNewsletterCount={communicationCounts.newsletters} onOpenView={navigateToView} /> : null}
           {current === "learners" ? <LearnersView {...gate} /> : null}
           {current === "marks" ? <MarksView {...gate} /> : null}
           {current === "analysis" ? <AnalysisView {...gate} /> : null}
@@ -467,6 +490,8 @@ function PortalPage() {
           {current === "students-progress" ? <StudentsProgressView {...gate} /> : null}
           {current === "staff" ? <StaffView {...gate} /> : null}
           {current === "mail" ? <MailView {...gate} /> : null}
+          {current === "notifications" ? <CommunicationsView {...gate} section="notifications" onCountsChanged={refreshCommunicationCounts} /> : null}
+          {current === "newsletters" ? <CommunicationsView {...gate} section="newsletters" onCountsChanged={refreshCommunicationCounts} /> : null}
           {current === "timetable" ? <TimetableView {...gate} /> : null}
           {current === "services" ? <SchoolServicesView {...gate} /> : null}
           {current === "parent-feedback" ? <QrParentFeedbackInbox flash={flash} /> : null}

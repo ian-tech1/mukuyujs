@@ -1,0 +1,613 @@
+import { useEffect, useState, type FormEvent } from "react";
+import type { Gate } from "@/components/school/gate";
+import { btnClass, btnGhost, errText, inputClass } from "@/components/school/gate";
+import {
+  createPortalNotification,
+  deleteCommunication,
+  getCommunicationOptions,
+  listCommunicationReceipts,
+  listPortalCommunications,
+  listSentCommunications,
+  markCommunicationRead,
+  publishNewsletter,
+  sendParentTeacherMessage,
+} from "@/lib/school/api";
+
+type Section = "notifications" | "newsletters";
+type StreamOption = { id: string; gradeId: string; gradeName: string; streamName: string };
+type PersonOption = { id: string; fullName: string; role: string };
+type ParentTeacherOption = {
+  teacherId: string;
+  teacherName: string;
+  learnerId: string;
+  learnerName: string;
+  className: string;
+  assignmentLabel: string;
+};
+type Options = {
+  streams: StreamOption[];
+  people: PersonOption[];
+  parentTeachers: ParentTeacherOption[];
+  canWrite: boolean;
+  canSendToAllParents: boolean;
+  isSuperAdmin: boolean;
+};
+type Message = {
+  id: string;
+  title: string;
+  body: string;
+  kind: "notification" | "newsletter" | "parent_message";
+  scopeLabel: string;
+  createdAt: string;
+  readAt: string | null;
+  senderName: string;
+};
+type SentMessage = Message & { recipientCount: number; readCount: number };
+type Receipt = { userId: string; fullName: string; role: string; readAt: string | null };
+
+const roleLabel = (role: string) => role.replaceAll("_", " ");
+const stamp = (value: string) => new Date(value).toLocaleString();
+
+export function CommunicationsView({
+  section,
+  ws,
+  flash,
+  onCountsChanged,
+}: Gate & { section: Section; onCountsChanged?: () => void }) {
+  const [options, setOptions] = useState<Options | null>(null);
+  const [inbox, setInbox] = useState<Message[]>([]);
+  const [sent, setSent] = useState<SentMessage[]>([]);
+  const [receipts, setReceipts] = useState<Record<string, Receipt[]>>({});
+  const [receiptOpen, setReceiptOpen] = useState<Record<string, boolean>>({});
+  const [busy, setBusy] = useState(false);
+
+  const [noticeTitle, setNoticeTitle] = useState("");
+  const [noticeBody, setNoticeBody] = useState("");
+  const [noticeTarget, setNoticeTarget] = useState<
+    "staff" | "person" | "class_parents" | "all_parents"
+  >("staff");
+  const [noticeTargetId, setNoticeTargetId] = useState("");
+  const [noticeStreamId, setNoticeStreamId] = useState("");
+  const [noticeEmail, setNoticeEmail] = useState(false);
+
+  const [newsletterTitle, setNewsletterTitle] = useState("");
+  const [newsletterBody, setNewsletterBody] = useState("");
+  const [newsletterTarget, setNewsletterTarget] = useState<"class_parents" | "all_parents">(
+    "class_parents",
+  );
+  const [newsletterStreamId, setNewsletterStreamId] = useState("");
+  const [newsletterEmail, setNewsletterEmail] = useState(false);
+
+  const [parentTeacherChoice, setParentTeacherChoice] = useState("");
+  const [parentMessageTitle, setParentMessageTitle] = useState("");
+  const [parentMessageBody, setParentMessageBody] = useState("");
+
+  const isNewsletter = section === "newsletters";
+  const kind = isNewsletter ? "newsletter" : "notification";
+
+  async function reload() {
+    const [nextOptions, nextInbox, nextSent] = await Promise.all([
+      getCommunicationOptions(),
+      listPortalCommunications({ data: { kind } }),
+      listSentCommunications({ data: { kind } }),
+    ]);
+    setOptions(nextOptions as Options);
+    setInbox(nextInbox as Message[]);
+    setSent(nextSent as SentMessage[]);
+    onCountsChanged?.();
+  }
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      getCommunicationOptions(),
+      listPortalCommunications({ data: { kind } }),
+      listSentCommunications({ data: { kind } }),
+    ])
+      .then(([nextOptions, nextInbox, nextSent]) => {
+        if (!active) return;
+        setOptions(nextOptions as Options);
+        setInbox(nextInbox as Message[]);
+        setSent(nextSent as SentMessage[]);
+        onCountsChanged?.();
+      })
+      .catch((error) => {
+        if (active) flash(errText(error), true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [flash, kind, onCountsChanged, ws.me.id]);
+
+  async function markRead(id: string) {
+    try {
+      await markCommunicationRead({ data: { id } });
+      await reload();
+    } catch (error) {
+      flash(errText(error), true);
+    }
+  }
+
+  async function showReceipts(id: string) {
+    const open = !receiptOpen[id];
+    setReceiptOpen((current) => ({ ...current, [id]: open }));
+    if (!open || receipts[id]) return;
+    try {
+      const next = await listCommunicationReceipts({ data: { id } });
+      setReceipts((current) => ({ ...current, [id]: next as Receipt[] }));
+    } catch (error) {
+      flash(errText(error), true);
+    }
+  }
+
+  async function removeMessage(id: string) {
+    if (!window.confirm("Remove this notification or newsletter from every recipient’s portal?"))
+      return;
+    try {
+      await deleteCommunication({ data: { id } });
+      flash("Message removed from recipient portals.");
+      await reload();
+    } catch (error) {
+      flash(errText(error), true);
+    }
+  }
+
+  async function submitNotification(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const result = await createPortalNotification({
+        data: {
+          title: noticeTitle,
+          body: noticeBody,
+          target: noticeTarget,
+          targetId: noticeTarget === "person" ? noticeTargetId : undefined,
+          streamId: noticeTarget === "class_parents" ? noticeStreamId : undefined,
+          alsoEmail: noticeEmail,
+        },
+      });
+      setNoticeTitle("");
+      setNoticeBody("");
+      setNoticeTargetId("");
+      setNoticeEmail(false);
+      flash(
+        `In-app notification sent to ${result.recipientCount} recipient${result.recipientCount === 1 ? "" : "s"}.${result.emailRequested ? ` Email: ${result.emailSent} sent, ${result.emailFailed} failed.` : " No email was sent."}`,
+      );
+      await reload();
+    } catch (error) {
+      flash(errText(error), true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitNewsletter(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const result = await publishNewsletter({
+        data: {
+          title: newsletterTitle,
+          body: newsletterBody,
+          target: newsletterTarget,
+          streamId: newsletterTarget === "class_parents" ? newsletterStreamId : undefined,
+          alsoEmail: newsletterEmail,
+        },
+      });
+      setNewsletterTitle("");
+      setNewsletterBody("");
+      setNewsletterEmail(false);
+      flash(
+        `Newsletter published to ${result.recipientCount} parent account${result.recipientCount === 1 ? "" : "s"}.${result.emailRequested ? ` Email: ${result.emailSent} sent, ${result.emailFailed} failed.` : " It is available in the parent portal only."}`,
+      );
+      await reload();
+    } catch (error) {
+      flash(errText(error), true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitParentMessage(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const [learnerId, teacherId] = parentTeacherChoice.split("|");
+    if (!learnerId || !teacherId) {
+      flash("Choose a linked learner and their teacher first.", true);
+      return;
+    }
+    setBusy(true);
+    try {
+      await sendParentTeacherMessage({
+        data: { learnerId, teacherId, title: parentMessageTitle, body: parentMessageBody },
+      });
+      setParentMessageTitle("");
+      setParentMessageBody("");
+      flash("Your message was delivered to the teacher in the school portal. No email was sent.");
+      await reload();
+    } catch (error) {
+      flash(errText(error), true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const messageList = (rows: Message[], sentList = false) =>
+    rows.length ? (
+      <ul className="mt-3 space-y-3">
+        {rows.map((message) => {
+          const sentMessage = sentList ? (message as SentMessage) : null;
+          return (
+            <li
+              key={message.id}
+              className={`rounded-xl border p-4 ${!sentList && !message.readAt ? "border-info/40 bg-info/5" : "border-line bg-card"}`}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-semibold text-navy">{message.title}</h3>
+                    {!message.readAt && !sentList ? (
+                      <span className="rounded-full bg-info px-2 py-0.5 text-xs font-bold text-white">
+                        Unread
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="mt-1 text-xs text-muted">
+                    {sentList
+                      ? `To ${message.scopeLabel || "selected recipients"}`
+                      : `From ${message.senderName}${message.scopeLabel ? ` · ${message.scopeLabel}` : ""}`}{" "}
+                    · {stamp(message.createdAt)}
+                  </p>
+                  <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-6 text-ink">
+                    {message.body}
+                  </p>
+                </div>
+                {!sentList && !message.readAt ? (
+                  <button
+                    type="button"
+                    className={btnGhost}
+                    onClick={() => void markRead(message.id)}
+                  >
+                    Mark as read
+                  </button>
+                ) : null}
+              </div>
+              {sentMessage ? (
+                <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3 text-xs text-muted">
+                  <span>
+                    {sentMessage.readCount} of {sentMessage.recipientCount} recipient
+                    {sentMessage.recipientCount === 1 ? "" : "s"} read
+                  </span>
+                  <button
+                    type="button"
+                    className="font-semibold text-info underline"
+                    aria-expanded={Boolean(receiptOpen[message.id])}
+                    onClick={() => void showReceipts(message.id)}
+                  >
+                    {receiptOpen[message.id] ? "Hide read receipts" : "View read receipts"}
+                  </button>
+                  {options?.isSuperAdmin ? (
+                    <button
+                      type="button"
+                      className="ml-auto font-semibold text-bad underline"
+                      onClick={() => void removeMessage(message.id)}
+                    >
+                      Remove for everyone
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+              {sentMessage && receiptOpen[message.id] ? (
+                <ul className="mt-3 divide-y divide-line rounded-lg border border-line bg-paper px-3">
+                  {(receipts[message.id] ?? []).map((receipt) => (
+                    <li
+                      key={receipt.userId}
+                      className="flex flex-wrap justify-between gap-2 py-2 text-xs"
+                    >
+                      <span className="font-medium text-ink">
+                        {receipt.fullName} · {roleLabel(receipt.role)}
+                      </span>
+                      <span className={receipt.readAt ? "text-good" : "text-muted"}>
+                        {receipt.readAt ? `Read ${stamp(receipt.readAt)}` : "Not read yet"}
+                      </span>
+                    </li>
+                  ))}
+                  {!receipts[message.id]?.length ? (
+                    <li className="py-2 text-xs text-muted">No recipients available.</li>
+                  ) : null}
+                </ul>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    ) : (
+      <p className="mt-3 rounded-xl border border-dashed border-line px-4 py-6 text-sm text-muted">
+        Nothing here yet.
+      </p>
+    );
+
+  const staffCanCompose = options?.canWrite && ws.me.role !== "parent";
+  const parentCanMessage = ws.me.role === "parent";
+  const inputTall = `${inputClass} h-auto min-h-32 py-3`;
+
+  return (
+    <div className="space-y-5">
+      <header>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brass">
+          Mukuyu Junior School · Portal
+        </p>
+        <h1 className="mt-1 font-serif text-3xl text-navy">
+          {isNewsletter ? "Newsletters" : "Notifications"}
+        </h1>
+        <p className="mt-1 max-w-3xl text-sm text-muted">
+          {isNewsletter
+            ? "School and class updates for parents, published directly to the parent portal."
+            : "Read portal notices and messages. Unread counts are personal to your account; senders can see per-recipient read receipts."}
+        </p>
+      </header>
+
+      {!options ? <p className="text-sm text-muted">Loading communication tools…</p> : null}
+
+      {!isNewsletter && parentCanMessage ? (
+        <form
+          className="space-y-3 rounded-2xl border border-line bg-card p-4 shadow-card"
+          onSubmit={(event) => void submitParentMessage(event)}
+        >
+          <div>
+            <h2 className="font-serif text-xl text-navy">Message a teacher</h2>
+            <p className="mt-1 text-sm text-muted">
+              Only teachers assigned to a learner linked to your parent account are available.
+              Messages stay in the portal.
+            </p>
+          </div>
+          <label className="block text-sm font-medium text-ink">
+            Linked learner and teacher
+            <select
+              className={`${inputClass} mt-1`}
+              value={parentTeacherChoice}
+              onChange={(event) => setParentTeacherChoice(event.target.value)}
+              required
+            >
+              <option value="">Choose a teacher</option>
+              {options?.parentTeachers.map((person) => (
+                <option
+                  key={`${person.learnerId}|${person.teacherId}`}
+                  value={`${person.learnerId}|${person.teacherId}`}
+                >
+                  {person.teacherName} · {person.assignmentLabel} · {person.learnerName} (
+                  {person.className})
+                </option>
+              ))}
+            </select>
+          </label>
+          {options?.parentTeachers.length === 0 ? (
+            <p className="text-sm text-warn">
+              No active teacher assignment was found for your linked learners. Contact the school
+              office if this is unexpected.
+            </p>
+          ) : null}
+          <input
+            className={inputClass}
+            value={parentMessageTitle}
+            onChange={(event) => setParentMessageTitle(event.target.value)}
+            placeholder="Subject"
+            maxLength={120}
+            required
+          />
+          <textarea
+            className={inputTall}
+            value={parentMessageBody}
+            onChange={(event) => setParentMessageBody(event.target.value)}
+            placeholder="Write your message"
+            maxLength={4000}
+            required
+          />
+          <button
+            className={btnClass}
+            type="submit"
+            disabled={busy || !options?.parentTeachers.length}
+          >
+            {busy ? "Sending…" : "Send in portal"}
+          </button>
+        </form>
+      ) : null}
+
+      {!isNewsletter && staffCanCompose ? (
+        <form
+          className="space-y-3 rounded-2xl border border-line bg-card p-4 shadow-card"
+          onSubmit={(event) => void submitNotification(event)}
+        >
+          <div>
+            <h2 className="font-serif text-xl text-navy">Send a notification</h2>
+            <p className="mt-1 text-sm text-muted">
+              Messages are in-app by default. Email is sent only when you explicitly select the
+              optional email copy.
+            </p>
+          </div>
+          <input
+            className={inputClass}
+            value={noticeTitle}
+            onChange={(event) => setNoticeTitle(event.target.value)}
+            placeholder="Notification title"
+            maxLength={120}
+            required
+          />
+          <textarea
+            className={inputTall}
+            value={noticeBody}
+            onChange={(event) => setNoticeBody(event.target.value)}
+            placeholder="Write the message"
+            maxLength={4000}
+            required
+          />
+          <label className="block text-sm font-medium text-ink">
+            Audience
+            <select
+              className={`${inputClass} mt-1`}
+              value={noticeTarget}
+              onChange={(event) => {
+                setNoticeTarget(event.target.value as typeof noticeTarget);
+                setNoticeTargetId("");
+              }}
+            >
+              <option value="staff">All teachers and admins</option>
+              <option value="person">One specific person</option>
+              <option value="class_parents">Parents of an assigned class</option>
+              {options?.canSendToAllParents ? (
+                <option value="all_parents">All parents</option>
+              ) : null}
+            </select>
+          </label>
+          {noticeTarget === "person" ? (
+            <label className="block text-sm font-medium text-ink">
+              Recipient
+              <select
+                className={`${inputClass} mt-1`}
+                value={noticeTargetId}
+                onChange={(event) => setNoticeTargetId(event.target.value)}
+                required
+              >
+                <option value="">Choose a person</option>
+                {options?.people.map((person) => (
+                  <option key={person.id} value={person.id}>
+                    {person.fullName} · {roleLabel(person.role)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          {noticeTarget === "class_parents" ? (
+            <label className="block text-sm font-medium text-ink">
+              Class
+              <select
+                className={`${inputClass} mt-1`}
+                value={noticeStreamId}
+                onChange={(event) => setNoticeStreamId(event.target.value)}
+                required
+              >
+                <option value="">Choose a class</option>
+                {options?.streams.map((stream) => (
+                  <option key={stream.id} value={stream.id}>
+                    {stream.gradeName} · {stream.streamName}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <label className="flex items-start gap-2 text-sm text-muted">
+            <input
+              type="checkbox"
+              className="mt-1 size-4 accent-navy"
+              checked={noticeEmail}
+              onChange={(event) => setNoticeEmail(event.target.checked)}
+            />
+            Also send a copy by email
+          </label>
+          <button className={btnClass} type="submit" disabled={busy}>
+            {busy ? "Sending…" : "Send notification"}
+          </button>
+        </form>
+      ) : null}
+
+      {isNewsletter && staffCanCompose ? (
+        <form
+          className="space-y-3 rounded-2xl border border-line bg-card p-4 shadow-card"
+          onSubmit={(event) => void submitNewsletter(event)}
+        >
+          <div>
+            <h2 className="font-serif text-xl text-navy">Write a newsletter</h2>
+            <p className="mt-1 text-sm text-muted">
+              Teachers can publish to their assigned classes. Administrators can publish to a class
+              or all parents. Newsletters appear in the parent portal; email is optional.
+            </p>
+          </div>
+          <input
+            className={inputClass}
+            value={newsletterTitle}
+            onChange={(event) => setNewsletterTitle(event.target.value)}
+            placeholder="Newsletter title"
+            maxLength={120}
+            required
+          />
+          <textarea
+            className={inputTall}
+            value={newsletterBody}
+            onChange={(event) => setNewsletterBody(event.target.value)}
+            placeholder="Write the school or class update"
+            maxLength={8000}
+            required
+          />
+          {options?.canSendToAllParents ? (
+            <label className="block text-sm font-medium text-ink">
+              Audience
+              <select
+                className={`${inputClass} mt-1`}
+                value={newsletterTarget}
+                onChange={(event) =>
+                  setNewsletterTarget(event.target.value as typeof newsletterTarget)
+                }
+              >
+                <option value="class_parents">Parents of a class</option>
+                <option value="all_parents">All parents</option>
+              </select>
+            </label>
+          ) : null}
+          {newsletterTarget === "class_parents" ? (
+            <label className="block text-sm font-medium text-ink">
+              Class
+              <select
+                className={`${inputClass} mt-1`}
+                value={newsletterStreamId}
+                onChange={(event) => setNewsletterStreamId(event.target.value)}
+                required
+              >
+                <option value="">Choose a class</option>
+                {options?.streams.map((stream) => (
+                  <option key={stream.id} value={stream.id}>
+                    {stream.gradeName} · {stream.streamName}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <label className="flex items-start gap-2 text-sm text-muted">
+            <input
+              type="checkbox"
+              className="mt-1 size-4 accent-navy"
+              checked={newsletterEmail}
+              onChange={(event) => setNewsletterEmail(event.target.checked)}
+            />
+            Also send a copy by email
+          </label>
+          <button className={btnClass} type="submit" disabled={busy}>
+            {busy ? "Publishing…" : "Publish newsletter"}
+          </button>
+        </form>
+      ) : null}
+
+      <section className="rounded-2xl border border-line bg-card p-4 shadow-card">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-serif text-xl text-navy">
+            {isNewsletter ? "Parent portal newsletters" : "Your notifications"}
+          </h2>
+          <span className="rounded-full bg-paper px-3 py-1 text-xs font-semibold text-muted">
+            {inbox.filter((item) => !item.readAt).length} unread
+          </span>
+        </div>
+        {messageList(inbox)}
+      </section>
+
+      <section className="rounded-2xl border border-line bg-card p-4 shadow-card">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-serif text-xl text-navy">
+            {options?.isSuperAdmin ? "School-wide sent history" : "Sent by you"}
+          </h2>
+          <span className="text-xs text-muted">
+            Senders and the Super Admin can inspect recipient read receipts.
+          </span>
+        </div>
+        {messageList(sent, true)}
+      </section>
+    </div>
+  );
+}

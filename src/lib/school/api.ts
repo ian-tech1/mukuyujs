@@ -3432,6 +3432,306 @@ export const emailPersonalTimetable = createServerFn({ method: "POST" })
     return { ok: true, sent: result.sent ? 1 : 0, failed: result.sent ? 0 : 1, failure: result.sent ? "" : result.reason };
   });
 
+type CommunicationRecipient = { id: string; email: string; fullName: string; role: string };
+type CommunicationKind = "notification" | "newsletter" | "parent_message";
+
+async function communicationClass(sql: SqlHandle, me: Me, streamId: string) {
+  const streams = await sql<{ id: string; gradeId: string; gradeName: string; streamName: string }>`
+    select s.id, s.grade_id as "gradeId", g.name as "gradeName", s.name as "streamName"
+    from streams s join grades g on g.id = s.grade_id where s.id = ${streamId}`;
+  const stream = streams[0];
+  if (!stream) throw new Error("Choose a current class or stream.");
+  if (!isAdmin(me.role)) {
+    const assignment = await sql<{ id: string }>`
+      select a.id from assignments a where a.user_id = ${me.id}
+        and a.kind in ('class_teacher','subject_teacher','hod','dos')
+        and (a.grade_id is null or a.grade_id = ${stream.gradeId})
+        and (a.stream_id is null or a.stream_id = ${stream.id}) limit 1`;
+    if (me.role !== "teacher" || !assignment[0]) throw new Error("You may only contact families in a class assigned to you.");
+  }
+  return stream;
+}
+
+async function parentAccountsForStream(sql: SqlHandle, streamId: string): Promise<CommunicationRecipient[]> {
+  return sql<CommunicationRecipient>`
+    select distinct u.id, u.email, u.full_name as "fullName", u.role
+    from users u
+    where u.active = true and u.role = 'parent' and (
+      exists (select 1 from parent_links pl join learners l on l.id = pl.learner_id
+        where pl.parent_user_id = u.id and l.status = 'active' and l.stream_id = ${streamId})
+      or exists (select 1 from learners l where l.id = u.learner_id and l.status = 'active' and l.stream_id = ${streamId})
+    ) order by u.full_name`;
+}
+
+async function saveCommunication(
+  sql: SqlHandle,
+  sender: Me,
+  recipients: CommunicationRecipient[],
+  value: { title: string; body: string; kind: CommunicationKind; scopeLabel: string; toRole?: string | null; toUser?: string | null },
+) {
+  const recipientIds = [...new Set(recipients.map((recipient) => recipient.id))];
+  if (!recipientIds.length) throw new Error("No active recipients were found for this audience.");
+  if (recipientIds.length > 10_000) throw new Error("This audience is too large to message in one send.");
+  const id = newId("ntf");
+  await sql.transaction(async (tx) => {
+    await tx`insert into notifications (id, from_user, to_role, to_user, title, body, kind, scope_label)
+      values (${id}, ${sender.id}, ${value.toRole ?? null}, ${value.toUser ?? null}, ${value.title}, ${value.body}, ${value.kind}, ${value.scopeLabel})`;
+    await tx`insert into notification_recipients (notification_id, user_id)
+      select ${id}, u.id from users u where u.id = any(${recipientIds}::text[]) and u.active = true
+      on conflict (notification_id, user_id) do nothing`;
+  });
+  return id;
+}
+
+async function optionallyEmailCommunication(sql: SqlHandle, recipients: CommunicationRecipient[], title: string, body: string, alsoEmail: boolean) {
+  if (!alsoEmail) return { emailSent: 0, emailFailed: 0, emailRequested: false };
+  const portalUrl = await schoolPortalUrl(sql);
+  let emailSent = 0;
+  let emailFailed = 0;
+  for (const recipient of recipients) {
+    const result = await sendPasswordEmail(recipient.email, title, `${body}\n\nMukuyu School Portal: ${portalUrl}`);
+    if (result.sent) emailSent += 1;
+    else emailFailed += 1;
+  }
+  return { emailSent, emailFailed, emailRequested: true };
+}
+
+export const getCommunicationCounts = createServerFn({ method: "GET" }).handler(async () => {
+  const me = await requireActor();
+  const sql = await getSql();
+  const rows = await sql<{ notifications: number; newsletters: number }>`
+    select count(*) filter (where n.kind <> 'newsletter' and nr.read_at is null)::int as notifications,
+      count(*) filter (where n.kind = 'newsletter' and nr.read_at is null)::int as newsletters
+    from notification_recipients nr join notifications n on n.id = nr.notification_id
+    where nr.user_id = ${me.id}`;
+  return { notifications: Number(rows[0]?.notifications ?? 0), newsletters: Number(rows[0]?.newsletters ?? 0) };
+});
+
+export const getCommunicationOptions = createServerFn({ method: "GET" }).handler(async () => {
+  const me = await requireActor();
+  const sql = await getSql();
+  const streams = me.role === "teacher"
+    ? await sql<{ id: string; gradeId: string; gradeName: string; streamName: string }>`
+      select distinct s.id, s.grade_id as "gradeId", g.name as "gradeName", s.name as "streamName"
+      from streams s join grades g on g.id = s.grade_id join assignments a on a.user_id = ${me.id}
+      where a.kind in ('class_teacher','subject_teacher','hod','dos')
+        and (a.grade_id is null or a.grade_id = s.grade_id) and (a.stream_id is null or a.stream_id = s.id)
+      order by g.name, s.name`
+    : isAdmin(me.role)
+      ? await sql<{ id: string; gradeId: string; gradeName: string; streamName: string }>`
+        select s.id, s.grade_id as "gradeId", g.name as "gradeName", s.name as "streamName"
+        from streams s join grades g on g.id = s.grade_id order by g.level, s.sort`
+      : [];
+  const people = me.role === "teacher"
+    ? await sql<{ id: string; fullName: string; role: string }>`
+      select distinct u.id, u.full_name as "fullName", u.role from users u
+      where u.active = true and (
+        u.role in ('teacher','admin','super_admin') or
+        (u.role = 'parent' and (
+          exists (select 1 from parent_links pl join learners l on l.id = pl.learner_id join assignments a on a.user_id = ${me.id}
+            where pl.parent_user_id = u.id and l.status = 'active' and a.kind in ('class_teacher','subject_teacher','hod','dos')
+              and (a.grade_id is null or a.grade_id = l.grade_id) and (a.stream_id is null or a.stream_id = l.stream_id))
+          or exists (select 1 from learners l join assignments a on a.user_id = ${me.id}
+            where l.id = u.learner_id and l.status = 'active' and a.kind in ('class_teacher','subject_teacher','hod','dos')
+              and (a.grade_id is null or a.grade_id = l.grade_id) and (a.stream_id is null or a.stream_id = l.stream_id))
+        )) order by u.full_name limit 2000`
+    : isAdmin(me.role)
+      ? await sql<{ id: string; fullName: string; role: string }>`
+        select id, full_name as "fullName", role from users where active = true
+        and (${isTrueSuper(me)} = true or role in ('teacher','admin','super_admin','parent'))
+        order by role, full_name limit 5000`
+      : [];
+  const parentTeachers = me.role === "parent"
+    ? await sql<{ teacherId: string; teacherName: string; learnerId: string; learnerName: string; className: string; assignmentLabel: string }>`
+      select distinct u.id as "teacherId", u.full_name as "teacherName", l.id as "learnerId", l.full_name as "learnerName",
+        g.name || ' · ' || s.name as "className",
+        case when a.kind = 'class_teacher' then 'Class teacher' else coalesce(sb.name, 'Teacher') end as "assignmentLabel"
+      from learners l join grades g on g.id = l.grade_id join streams s on s.id = l.stream_id
+      join assignments a on a.kind in ('class_teacher','subject_teacher','hod')
+        and (a.grade_id is null or a.grade_id = l.grade_id) and (a.stream_id is null or a.stream_id = l.stream_id)
+      join users u on u.id = a.user_id and u.active = true and u.role = 'teacher'
+      left join subjects sb on sb.id = a.subject_id
+      where l.status = 'active' and (
+        exists (select 1 from parent_links pl where pl.parent_user_id = ${me.id} and pl.learner_id = l.id)
+        or exists (select 1 from users p where p.id = ${me.id} and p.learner_id = l.id)
+      ) order by u.full_name, l.full_name`
+    : [];
+  return { streams, people, parentTeachers, canWrite: ["teacher", "admin", "super_admin"].includes(me.role), canSendToAllParents: isAdmin(me.role), isSuperAdmin: isTrueSuper(me) };
+});
+
+export const listPortalCommunications = createServerFn({ method: "GET" })
+  .validator((input: { kind: "notification" | "newsletter" }) => input)
+  .handler(async ({ data }) => {
+    const me = await requireActor();
+    const sql = await getSql();
+    return sql<{ id: string; title: string; body: string; kind: CommunicationKind; scopeLabel: string; createdAt: string; readAt: string | null; senderName: string }>`
+      select n.id, n.title, n.body, n.kind, n.scope_label as "scopeLabel", n.created_at as "createdAt",
+        nr.read_at as "readAt", coalesce(u.full_name, 'School staff') as "senderName"
+      from notification_recipients nr join notifications n on n.id = nr.notification_id
+      left join users u on u.id = n.from_user
+      where nr.user_id = ${me.id} and (${data.kind} = 'newsletter' and n.kind = 'newsletter'
+        or ${data.kind} = 'notification' and n.kind <> 'newsletter')
+      order by n.created_at desc limit 200`;
+  });
+
+export const listSentCommunications = createServerFn({ method: "GET" })
+  .validator((input: { kind: "notification" | "newsletter" }) => input)
+  .handler(async ({ data }) => {
+    const me = await requireActor();
+    const sql = await getSql();
+    return sql<{ id: string; title: string; body: string; kind: CommunicationKind; scopeLabel: string; createdAt: string; senderName: string; recipientCount: number; readCount: number }>`
+      select n.id, n.title, n.body, n.kind, n.scope_label as "scopeLabel", n.created_at as "createdAt",
+        coalesce(author.full_name, 'Former user') as "senderName",
+        (select count(*)::int from notification_recipients nr where nr.notification_id = n.id) as "recipientCount",
+        (select count(*)::int from notification_recipients nr where nr.notification_id = n.id and nr.read_at is not null) as "readCount"
+      from notifications n left join users author on author.id = n.from_user
+      where (${isTrueSuper(me)} = true or n.from_user = ${me.id}) and
+        ((${data.kind} = 'newsletter' and n.kind = 'newsletter') or (${data.kind} = 'notification' and n.kind <> 'newsletter'))
+      order by n.created_at desc limit 200`;
+  });
+
+export const markCommunicationRead = createServerFn({ method: "POST" })
+  .validator((input: { id: string }) => input)
+  .handler(async ({ data }) => {
+    const me = await requireActor();
+    const sql = await getSql();
+    const rows = await sql<{ notification_id: string }>`update notification_recipients set read_at = coalesce(read_at, now())
+      where notification_id = ${data.id} and user_id = ${me.id} returning notification_id`;
+    if (!rows[0]) throw new Error("This message is not addressed to your account.");
+    return { ok: true };
+  });
+
+export const listCommunicationReceipts = createServerFn({ method: "GET" })
+  .validator((input: { id: string }) => input)
+  .handler(async ({ data }) => {
+    const me = await requireActor();
+    const sql = await getSql();
+    const message = await sql<{ from_user: string }>`select from_user from notifications where id = ${data.id}`;
+    if (!message[0]) throw new Error("Message not found.");
+    if (!isTrueSuper(me) && message[0].from_user !== me.id) throw new Error("Only the sender or Super Admin can view read receipts.");
+    return sql<{ userId: string; fullName: string; role: string; readAt: string | null }>`
+      select u.id as "userId", u.full_name as "fullName", u.role, nr.read_at as "readAt"
+      from notification_recipients nr join users u on u.id = nr.user_id
+      where nr.notification_id = ${data.id} order by nr.read_at desc nulls last, u.full_name`;
+  });
+
+export const createPortalNotification = createServerFn({ method: "POST" })
+  .validator((input: { title: string; body: string; target: "staff" | "person" | "class_parents" | "all_parents"; targetId?: string; streamId?: string; alsoEmail?: boolean }) => input)
+  .handler(async ({ data }) => {
+    const me = await requireActor();
+    if (!["teacher", "admin", "super_admin"].includes(me.role)) throw new Error("Only teachers and administrators can send school notifications.");
+    const title = data.title.trim();
+    const body = data.body.trim();
+    if (!title || !body) throw new Error("Enter both a notification title and message.");
+    if (title.length > 120 || body.length > 4000) throw new Error("The title or message is too long.");
+    const sql = await getSql();
+    let recipients: CommunicationRecipient[] = [];
+    let toRole: string | null = null;
+    let toUser: string | null = null;
+    let scopeLabel = "";
+    if (data.target === "staff") {
+      recipients = await sql<CommunicationRecipient>`select id, email, full_name as "fullName", role from users
+        where active = true and role in ('teacher','admin','super_admin') order by full_name`;
+      toRole = "staff";
+      scopeLabel = "All teachers and admins";
+    } else if (data.target === "all_parents") {
+      if (!isAdmin(me.role)) throw new Error("Only an administrator can send a notice to all parents.");
+      recipients = await sql<CommunicationRecipient>`select id, email, full_name as "fullName", role from users where active = true and role = 'parent' order by full_name`;
+      toRole = "parent";
+      scopeLabel = "All parents";
+    } else if (data.target === "class_parents") {
+      const stream = await communicationClass(sql, me, data.streamId ?? "");
+      recipients = await parentAccountsForStream(sql, stream.id);
+      toRole = "parent";
+      scopeLabel = `Parents · ${stream.gradeName} · ${stream.streamName}`;
+    } else {
+      if (!data.targetId) throw new Error("Choose one recipient.");
+      const targets = await sql<CommunicationRecipient>`select id, email, full_name as "fullName", role from users where id = ${data.targetId} and active = true`;
+      const target = targets[0];
+      if (!target) throw new Error("The selected recipient is no longer active.");
+      if (!isTrueSuper(me) && target.role === "student") throw new Error("Only the Super Admin can directly message a student account.");
+      if (me.role === "teacher" && target.role === "parent") {
+        const relation = await sql<{ id: string }>`select u.id from users u where u.id = ${target.id} and u.role = 'parent' and (
+          exists (select 1 from parent_links pl join learners l on l.id = pl.learner_id join assignments a on a.user_id = ${me.id}
+            where pl.parent_user_id = u.id and l.status = 'active' and a.kind in ('class_teacher','subject_teacher','hod','dos') and (a.grade_id is null or a.grade_id = l.grade_id) and (a.stream_id is null or a.stream_id = l.stream_id))
+          or exists (select 1 from learners l join assignments a on a.user_id = ${me.id}
+            where l.id = u.learner_id and l.status = 'active' and a.kind in ('class_teacher','subject_teacher','hod','dos') and (a.grade_id is null or a.grade_id = l.grade_id) and (a.stream_id is null or a.stream_id = l.stream_id))
+        )`;
+        if (!relation[0]) throw new Error("You may only contact a parent whose learner is in a class assigned to you.");
+      }
+      if (me.role === "teacher" && !["teacher", "admin", "super_admin", "parent"].includes(target.role)) throw new Error("That account is outside your notification audience.");
+      if (!isTrueSuper(me) && !isAdmin(me.role) && !["teacher", "admin", "super_admin", "parent"].includes(target.role)) throw new Error("That account is outside your notification audience.");
+      recipients = [target];
+      toRole = target.role;
+      toUser = target.id;
+      scopeLabel = `Direct · ${target.fullName}`;
+    }
+    const id = await saveCommunication(sql, me, recipients, { title, body, kind: "notification", scopeLabel, toRole, toUser });
+    const delivery = await optionallyEmailCommunication(sql, recipients, title, body, Boolean(data.alsoEmail));
+    return { ok: true, id, recipientCount: recipients.length, ...delivery };
+  });
+
+export const publishNewsletter = createServerFn({ method: "POST" })
+  .validator((input: { title: string; body: string; target: "class_parents" | "all_parents"; streamId?: string; alsoEmail?: boolean }) => input)
+  .handler(async ({ data }) => {
+    const me = await requireActor();
+    if (!["teacher", "admin", "super_admin"].includes(me.role)) throw new Error("Only teachers and administrators can publish newsletters.");
+    const title = data.title.trim();
+    const body = data.body.trim();
+    if (!title || !body) throw new Error("Enter both a newsletter title and message.");
+    if (title.length > 120 || body.length > 8000) throw new Error("The title or newsletter is too long.");
+    const sql = await getSql();
+    let recipients: CommunicationRecipient[];
+    let scopeLabel: string;
+    if (data.target === "all_parents") {
+      if (!isAdmin(me.role)) throw new Error("Only an administrator can publish a newsletter to all parents.");
+      recipients = await sql<CommunicationRecipient>`select id, email, full_name as "fullName", role from users where active = true and role = 'parent' order by full_name`;
+      scopeLabel = "All parents";
+    } else {
+      const stream = await communicationClass(sql, me, data.streamId ?? "");
+      recipients = await parentAccountsForStream(sql, stream.id);
+      scopeLabel = `Parents · ${stream.gradeName} · ${stream.streamName}`;
+    }
+    const id = await saveCommunication(sql, me, recipients, { title, body, kind: "newsletter", scopeLabel, toRole: "parent" });
+    const delivery = await optionallyEmailCommunication(sql, recipients, title, body, Boolean(data.alsoEmail));
+    return { ok: true, id, recipientCount: recipients.length, ...delivery };
+  });
+
+export const sendParentTeacherMessage = createServerFn({ method: "POST" })
+  .validator((input: { learnerId: string; teacherId: string; title: string; body: string }) => input)
+  .handler(async ({ data }) => {
+    const me = await requireActor();
+    if (me.role !== "parent") throw new Error("Only a parent account can use this message form.");
+    const title = data.title.trim();
+    const body = data.body.trim();
+    if (!title || !body || title.length > 120 || body.length > 4000) throw new Error("Enter a title and message within the size limits.");
+    const sql = await getSql();
+    const allowed = await sql<{ id: string; fullName: string; learnerName: string; className: string }>`
+      select u.id, u.full_name as "fullName", l.full_name as "learnerName", g.name || ' · ' || s.name as "className" from users u
+      join assignments a on a.user_id = u.id and a.kind in ('class_teacher','subject_teacher','hod')
+      join learners l on l.id = ${data.learnerId} and l.status = 'active'
+      join grades g on g.id = l.grade_id join streams s on s.id = l.stream_id
+      where u.id = ${data.teacherId} and u.active = true and u.role = 'teacher'
+        and (a.grade_id is null or a.grade_id = l.grade_id) and (a.stream_id is null or a.stream_id = l.stream_id)
+        and (exists (select 1 from parent_links pl where pl.parent_user_id = ${me.id} and pl.learner_id = l.id)
+          or exists (select 1 from users p where p.id = ${me.id} and p.learner_id = l.id)) limit 1`;
+    if (!allowed[0]) throw new Error("That teacher is not assigned to a learner linked to your parent account.");
+    const recipient: CommunicationRecipient[] = await sql<CommunicationRecipient>`select id, email, full_name as "fullName", role from users where id = ${allowed[0].id}`;
+    await saveCommunication(sql, me, recipient, { title, body, kind: "parent_message", scopeLabel: `About ${allowed[0].learnerName} · ${allowed[0].className}`, toRole: "teacher", toUser: allowed[0].id });
+    return { ok: true };
+  });
+
+export const deleteCommunication = createServerFn({ method: "POST" })
+  .validator((input: { id: string }) => input)
+  .handler(async ({ data }) => {
+    const me = await requireActor();
+    if (!isTrueSuper(me)) throw new Error("Only the Super Admin can remove a school notification or newsletter.");
+    const sql = await getSql();
+    const deleted = await sql<{ id: string }>`delete from notifications where id = ${data.id} returning id`;
+    if (!deleted[0]) throw new Error("Message not found.");
+    return { ok: true };
+  });
+
 export const listNotificationRecipients = createServerFn({ method: "GET" }).handler(async () => {
   const me = await requireActor();
   if (me.role !== "super_admin" && !me.isDeputy) throw new Error("Only super admin or deputies can view notification recipients.");
@@ -3445,41 +3745,28 @@ export const sendNotification = createServerFn({ method: "POST" })
   .validator((input: { title: string; body: string; toRole?: string; toUser?: string; alsoEmail?: boolean }) => input)
   .handler(async ({ data }) => {
     const me = await requireActor();
-    if (me.role !== "super_admin" && !me.isDeputy) throw new Error("Only super admin or deputies can send notifications.");
+    if (!isTrueSuper(me) && !me.isDeputy) throw new Error("Only super admin or deputies can use the legacy notification sender.");
     const title = data.title.trim();
     const body = data.body.trim();
-    if (!title || !body) throw new Error("Enter both a notification title and message.");
-    if (title.length > 120 || body.length > 4000) throw new Error("The title or message is too long.");
+    if (!title || !body || title.length > 120 || body.length > 4000) throw new Error("Enter a title and message within the size limits.");
     const sql = await getSql();
     const recipients = data.toUser
-      ? await sql<{ email: string; full_name: string }>`select email, full_name from users where id = ${data.toUser} and active = true`
+      ? await sql<CommunicationRecipient>`select id, email, full_name as "fullName", role from users where id = ${data.toUser} and active = true`
       : data.toRole
-        ? await sql<{ email: string; full_name: string }>`select email, full_name from users where role = ${data.toRole} and active = true order by full_name limit 101`
-        : await sql<{ email: string; full_name: string }>`select email, full_name from users where active = true order by full_name limit 101`;
-    if (!recipients.length) throw new Error("No active recipients were found.");
-    if (recipients.length > 100) throw new Error("Notifications are limited to 100 recipients per send. Choose a smaller group.");
-    await sql`
-      insert into notifications (id, from_user, to_role, to_user, title, body)
-      values (${newId("ntf")}, ${me.id}, ${data.toRole || null}, ${data.toUser || null}, ${title}, ${body})`;
-    let emailSent = 0;
-    let emailFailed = 0;
-    const portalUrl = await schoolPortalUrl(sql);
-    for (const recipient of recipients) {
-      const result = await sendPasswordEmail(recipient.email, title, `${body}\n\nMukuyu School Portal: ${portalUrl}`);
-      if (result.sent) emailSent++;
-      else emailFailed++;
-    }
-    return { ok: true, emailSent, emailFailed, emailRequested: true };
+        ? await sql<CommunicationRecipient>`select id, email, full_name as "fullName", role from users where role = ${data.toRole} and active = true order by full_name`
+        : await sql<CommunicationRecipient>`select id, email, full_name as "fullName", role from users where active = true order by full_name`;
+    const id = await saveCommunication(sql, me, recipients, { title, body, kind: "notification", scopeLabel: data.toUser ? "Direct message" : data.toRole ?? "All active members", toRole: data.toRole, toUser: data.toUser });
+    return { ok: true, id, ...(await optionallyEmailCommunication(sql, recipients, title, body, Boolean(data.alsoEmail))) };
   });
 
 export const listNotifications = createServerFn({ method: "GET" }).handler(async () => {
   const me = await requireActor();
   const sql = await getSql();
   return sql<{ id: string; title: string; body: string; createdAt: string }>`
-    select id, title, body, created_at as "createdAt"
-    from notifications
-    where to_user = ${me.id} or (to_user is null and to_role = ${me.role}) or (to_user is null and to_role is null)
-    order by created_at desc limit 50`;
+    select n.id, n.title, n.body, n.created_at as "createdAt"
+    from notification_recipients nr join notifications n on n.id = nr.notification_id
+    where nr.user_id = ${me.id} and n.kind <> 'newsletter'
+    order by n.created_at desc limit 50`;
 });
 
 export const deleteYear = createServerFn({ method: "POST" })

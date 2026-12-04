@@ -7,7 +7,7 @@ import { inputClass } from "@/components/school/gate";
 import { btnDownload } from "@/components/school/download-button";
 import { buildBoards, decorate, fmt, isAdmin, learnersForYear, meanOf, periodMarks } from "@/lib/school/model";
 
-export function DashboardView({ ws: sourceWs, refresh, flash, beginActivity }: Gate) {
+export function DashboardView({ ws: sourceWs, refresh, flash, beginActivity, unreadNotificationCount = 0, unreadNewsletterCount = 0, onOpenView }: Gate & { unreadNotificationCount?: number; unreadNewsletterCount?: number; onOpenView?: (view: string) => void }) {
   const period = useSchoolPeriod(sourceWs);
   const [gradeFilter, setGradeFilter] = useState("all");
   const [streamFilter, setStreamFilter] = useState("all");
@@ -386,6 +386,16 @@ export function DashboardView({ ws: sourceWs, refresh, flash, beginActivity }: G
           return `${dateStr} · ${timeStr} · ${roleLine(ws.me.role)} · ${ws.profile.name}`;
         })()}</p>
       </header>
+      <section className="grid gap-3 sm:grid-cols-2" aria-label="School communications">
+        <button type="button" className="flex min-h-24 items-center justify-between gap-3 rounded-2xl border border-info/20 bg-card p-4 text-left shadow-card transition hover:border-info/50 hover:bg-info/5" onClick={() => onOpenView?.("notifications")}>
+          <span><span className="block font-serif text-xl text-navy">Notifications</span><span className="mt-1 block text-sm text-muted">In-app notices, parent messages and read receipts</span></span>
+          <span className="shrink-0 rounded-full bg-info/10 px-3 py-1 text-sm font-bold text-info">{unreadNotificationCount} unread</span>
+        </button>
+        <button type="button" className="flex min-h-24 items-center justify-between gap-3 rounded-2xl border border-brass/20 bg-card p-4 text-left shadow-card transition hover:border-brass/50 hover:bg-brass/5" onClick={() => onOpenView?.("newsletters")}>
+          <span><span className="block font-serif text-xl text-navy">Newsletters</span><span className="mt-1 block text-sm text-muted">Publish class or school updates for parents</span></span>
+          <span className="shrink-0 rounded-full bg-brass/10 px-3 py-1 text-sm font-bold text-navy">{unreadNewsletterCount} unread</span>
+        </button>
+      </section>
       {(ws.me.role === "teacher" || (ws.me.role === "admin" && !ws.me.isDeputy)) ? <p role="status" className="rounded-xl border border-info/25 bg-info/5 px-4 py-3 text-sm text-muted">Dashboard result summaries use only marks your account is allowed to view. Teacher results follow your class/subject assignments and the Super Admin’s marks-view controls. If expected results are missing, ask the Super Admin to check your assignment and the selected year, term and CAT permissions.</p> : null}
       <nav className="sticky top-0 z-20 -mx-1 flex min-w-0 gap-2 overflow-x-auto rounded-xl border border-line bg-paper/95 p-2 shadow-sm backdrop-blur" aria-label="Dashboard sections">
         <a className={`shrink-0 rounded-full px-4 py-2.5 text-sm font-semibold ${selectedDashboardSection === "overview" ? "bg-navy text-paper shadow-sm" : "bg-paper text-navy hover:bg-info/10"}`} href="#dashboard-summary" aria-current={selectedDashboardSection === "overview" ? "location" : undefined} onClick={() => selectDashboardSection("overview")}>Overview</a>
