@@ -3719,7 +3719,7 @@ export const publishNewsletter = createServerFn({ method: "POST" })
   });
 
 export const sendParentTeacherMessage = createServerFn({ method: "POST" })
-  .validator((input: { learnerId: string; teacherId: string; title: string; body: string }) => input)
+  .validator((input: { learnerId: string; teacherId: string; title: string; body: string; alsoEmail?: boolean }) => input)
   .handler(async ({ data }) => {
     const me = await requireActor();
     if (me.role !== "parent") throw new Error("Only a parent account can use this message form.");
@@ -3740,7 +3740,8 @@ export const sendParentTeacherMessage = createServerFn({ method: "POST" })
     if (!allowed[0]) throw new Error("That teacher is not assigned to a learner linked to your parent account.");
     const recipient: CommunicationRecipient[] = await sql<CommunicationRecipient>`select id, email, full_name as "fullName", role from users where id = ${allowed[0].id}`;
     await saveCommunication(sql, me, recipient, { title, body, kind: "parent_message", scopeLabel: `About ${allowed[0].learnerName} · ${allowed[0].className}`, toRole: "teacher", toUser: allowed[0].id });
-    return { ok: true };
+    const delivery = await optionallyEmailCommunication(sql, recipient, title, body, Boolean(data.alsoEmail));
+    return { ok: true, ...delivery };
   });
 
 export const deleteCommunication = createServerFn({ method: "POST" })

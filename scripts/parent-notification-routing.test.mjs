@@ -7,12 +7,17 @@ import { PGlite } from "@electric-sql/pglite";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const apiSource = await readFile(join(here, "..", "src", "lib", "school", "api.ts"), "utf8");
+const viewSource = await readFile(join(here, "..", "src", "components", "school", "communications-view.tsx"), "utf8");
 const optionsBlock = apiSource.slice(apiSource.indexOf("export const getCommunicationOptions"), apiSource.indexOf("export const listPortalCommunications"));
 const sendBlock = apiSource.slice(apiSource.indexOf("export const sendParentTeacherMessage"), apiSource.indexOf("export const deleteCommunication"));
 
 test("parent notification routing exposes active staff assigned to linked learners", async () => {
   assert.match(optionsBlock, /const linkedLearnerIds = me\.role === "parent" \? await linkedFamilyLearnerIds\(sql, me\) : \[\];/);
   assert.match(sendBlock, /const linkedLearnerIds = await linkedFamilyLearnerIds\(sql, me\);/);
+  assert.match(sendBlock, /alsoEmail\?: boolean/);
+  assert.match(sendBlock, /optionallyEmailCommunication\(sql, recipient, title, body, Boolean\(data\.alsoEmail\)\)/);
+  assert.match(viewSource, /checked=\{parentMessageEmail\}/);
+  assert.match(viewSource, /alsoEmail: parentMessageEmail/);
   for (const block of [optionsBlock, sendBlock]) {
     assert.match(block, /a\.kind in \('class_teacher','subject_teacher','hod','dos'\)/);
     assert.match(block, /u\.role in \('teacher','admin','super_admin'\)/);

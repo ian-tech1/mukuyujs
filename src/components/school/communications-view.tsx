@@ -81,6 +81,7 @@ export function CommunicationsView({
   const [parentTeacherChoice, setParentTeacherChoice] = useState("");
   const [parentMessageTitle, setParentMessageTitle] = useState("");
   const [parentMessageBody, setParentMessageBody] = useState("");
+  const [parentMessageEmail, setParentMessageEmail] = useState(false);
 
   const isNewsletter = section === "newsletters";
   const kind = isNewsletter ? "newsletter" : "notification";
@@ -217,12 +218,21 @@ export function CommunicationsView({
     }
     setBusy(true);
     try {
-      await sendParentTeacherMessage({
-        data: { learnerId, teacherId, title: parentMessageTitle, body: parentMessageBody },
+      const result = await sendParentTeacherMessage({
+        data: {
+          learnerId,
+          teacherId,
+          title: parentMessageTitle,
+          body: parentMessageBody,
+          alsoEmail: parentMessageEmail,
+        },
       });
       setParentMessageTitle("");
       setParentMessageBody("");
-      flash("Your message was delivered to the teacher in the school portal. No email was sent.");
+      setParentMessageEmail(false);
+      flash(
+        `Your message was delivered to the teacher in the school portal.${result.emailRequested ? ` Email: ${result.emailSent} sent, ${result.emailFailed} failed.` : " No email was sent."}`,
+      );
       await reload();
     } catch (error) {
       flash(errText(error), true);
@@ -402,6 +412,17 @@ export function CommunicationsView({
             maxLength={4000}
             required
           />
+          <label className="flex items-start gap-2 text-sm text-muted">
+            <input
+              type="checkbox"
+              className="mt-1 size-4 accent-navy"
+              checked={parentMessageEmail}
+              onChange={(event) => setParentMessageEmail(event.target.checked)}
+            />
+            <span>
+              Also email a copy to the assigned teacher. Portal delivery always remains available.
+            </span>
+          </label>
           <button
             className={btnClass}
             type="submit"
