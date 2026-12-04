@@ -85,7 +85,7 @@ export function ReportSheet({
             <div className="text-sm">
               <p><span className="text-muted">NAME: </span><strong>{row.learner.fullName}</strong><span className="ml-3 text-muted">ADMISSION NO: </span><strong>{row.learner.admissionNumber || "Not assigned"}</strong></p>
               <p className="mt-1"><span className="text-muted">GENDER: </span>{row.learner.gender} <span className="ml-3 text-muted">GRADE: </span>{grade.level} <span className="ml-3 text-muted">STREAM: </span>{stream?.name}</p>
-              {showDates ? <><p className="mt-1 text-xs">CLOSING DATE: {closing || "—"}</p><p className="text-xs">OPENING DATE: {opening || "—"}</p></> : null}
+              {showDates ? <><p className="report-term-date mt-1 text-xs font-semibold text-navy">CLOSING DATE: {closing || "—"}</p><p className="report-term-date text-xs font-semibold text-navy">OPENING DATE: {opening || "—"}</p></> : null}
               <p className="mt-1 text-xs italic text-muted">{profile.catNote}</p>
               {profile.showQr ? <p className="mt-1 max-w-full break-all text-[10px] leading-tight text-info">{link}</p> : null}
             </div>

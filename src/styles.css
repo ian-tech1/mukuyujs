@@ -753,7 +753,7 @@ html[data-portal-backdrop-theme="starfall"] { --portal-scene-opacity: 0; }
   min-height: calc(100svh - 4rem);
   min-height: calc(100dvh - 4rem);
   color: var(--color-ink);
-  background: rgba(244, 240, 230, .78);
+  background: rgba(244, 240, 230, .9);
 }
 .portal-page-content h1 {
   position: relative;
@@ -792,13 +792,11 @@ html:not([data-portal-text-contrast="off"]) .portal-page-content > div > header:
   font-weight: 600;
   line-height: 1.55;
 }
-/* Keep every foreground word readable when a moving canvas passes underneath.
-   Surfaces below explicitly remove this halo so cards, tables, forms and
-   report-card content retain their own deliberate typography. */
-html:not([data-portal-text-contrast="off"]) .portal-page-content > :not(.portal-background-scene):not(.portal-nature-scene) :is(h1, h2, h3, h4, h5, h6, p, li, label, legend, dt, dd, a, button, span, strong, small) {
-  text-shadow: 0 1px 0 rgba(255,255,255,.96), 0 0 4px rgba(255,255,255,.82), 0 0 2px rgba(0,0,0,.78);
-}
-html:not([data-portal-text-contrast="off"]) .portal-page-content :is([class*="bg-card"], [class*="bg-white"], [class*="bg-paper"], [class*="bg-slate-"]) :is(h1, h2, h3, h4, h5, h6, p, li, label, legend, dt, dd, a, button, span, strong, small, th, td) {
+/* Avoid a blanket blurred halo on ordinary copy: it softens letter edges and
+   can make small labels disappear. The stronger reading surface protects text
+   over moving backdrops; the deliberately boxed section headings keep their
+   own focused shadow for contrast. */
+.portal-page-content :is(h1, h2, h3, h4, h5, h6, p, li, label, legend, dt, dd, a, button, span, strong, small, th, td) {
   text-shadow: none;
 }
 html:not([data-portal-text-contrast="off"]):not([data-portal-text-cycle="off"]) .portal-page-content > div > header:not(.school-services-hero):not(.analysis-school-header) > h1,
@@ -811,16 +809,16 @@ html:not([data-portal-text-contrast="off"]):not([data-portal-text-cycle="off"]) 
   animation-delay: -1s;
 }
 @keyframes portal-title-color-cycle {
-  0%,100% { color:#f8fbff; }
-  25% { color:#75eaff; }
-  50% { color:#ffe08a; }
-  75% { color:#f5bdff; }
+  0%,100% { color:#ffffff; }
+  25% { color:#86fff0; }
+  50% { color:#ffe391; }
+  75% { color:#e9c7ff; }
 }
 @keyframes portal-message-color-cycle {
-  0%,100% { color:#f3f7ff; }
-  25% { color:#b1f0ff; }
-  50% { color:#ffe7b0; }
-  75% { color:#e5d2ff; }
+  0%,100% { color:#ffffff; }
+  25% { color:#a3fff3; }
+  50% { color:#fff0bb; }
+  75% { color:#f0dcff; }
 }
 .portal-page-content::before,
 .portal-page-content::after {
@@ -2085,10 +2083,10 @@ html[data-portal-background-mode="original"] .portal-animated-background[data-po
    inner-page surface; cards, tables, forms, controls and reports retain their
    own opaque foreground surfaces. */
 html[data-portal-backdrop-theme="auto-sections"] .portal-page-content {
-  background: rgba(244, 240, 230, .42);
+  background: rgba(244, 240, 230, .86);
 }
 html[data-portal-backdrop-theme="nature-cycle"] .portal-page-content {
-  background: rgba(244, 240, 230, .22);
+  background: rgba(244, 240, 230, .82);
 }
 html[data-portal-backdrop-theme="nature-cycle"] .portal-nature-scene[data-active="true"] {
   opacity: .8;
