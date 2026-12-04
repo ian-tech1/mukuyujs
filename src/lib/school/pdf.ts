@@ -1,4 +1,5 @@
 import type { Band, Decorated, Exam, Grade, Profile, ReportExtras, Stream, Subject } from "@/lib/school/model";
+import { paintPdfLogo } from "@/lib/school/pdf-logo";
 import { fmt, formatReportMark } from "@/lib/school/model";
 import { remarkBody, reportFootnote } from "@/lib/school/extras";
 import { chunkMarklistRows } from "@/lib/school/marklist.ts";
@@ -56,19 +57,6 @@ export async function downloadReportPdf(fileName: string, pages: DrawInput[], or
   doc.save(fileName);
 }
 
-function paintLogo(doc: import("jspdf").jsPDF, logo: string, x: number, y: number, w: number, h: number) {
-  if (!logo) return;
-  try {
-    doc.addImage(logo, "PNG", x, y, w, h);
-  } catch {
-    try {
-      doc.addImage(logo, "JPEG", x, y, w, h);
-    } catch {
-      /* a broken upload should not stop the download */
-    }
-  }
-}
-
 type MeritPdfLetterheadBlock = {
   key: keyof MeritPdfLetterheadLineCounts;
   lines: string[];
@@ -90,7 +78,7 @@ function prepareMeritPdfLetterhead(
   periodLabel: string,
   pageW: number,
 ): PreparedMeritPdfLetterhead {
-  const centerWidth = Math.max(40, pageW - 76);
+  const centerWidth = Math.max(40, pageW - 80);
   const specs: Array<{
     key: keyof MeritPdfLetterheadLineCounts;
     text: string;
@@ -128,8 +116,8 @@ function drawMeritPdfLetterhead(
   doc.rect(0, 0, pageW, letterhead.layout.headerBottom + 3, "F");
   doc.setDrawColor(154, 116, 48);
   doc.rect(4, 2, pageW - 8, letterhead.layout.headerBottom);
-  paintLogo(doc, logo, 6, 4, 22, 21);
-  paintLogo(doc, logo, pageW - 28, 4, 22, 21);
+  paintPdfLogo(doc, logo, 6, 4, 28, 21);
+  paintPdfLogo(doc, logo, pageW - 34, 4, 28, 21);
   for (const block of letterhead.blocks) {
     doc.setTextColor(...block.color);
     doc.setFont(block.font, block.style);
@@ -157,8 +145,8 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   doc.rect(5, 5, 287, 36, "F");
   doc.setDrawColor(...brass);
   doc.rect(5, 5, 287, 36);
-  paintLogo(doc, logo, 8, 8, 30, 22);
-  paintLogo(doc, logo, 259, 8, 30, 22);
+  paintPdfLogo(doc, logo, 8, 8, 36, 27);
+  paintPdfLogo(doc, logo, 253, 8, 36, 27);
   doc.setTextColor(...navy);
   doc.setFont("times", "bold");
   doc.setFontSize(15);
@@ -448,16 +436,16 @@ export async function downloadMarklist(options: {
     doc.rect(0, 0, pageW, 33, "F");
     doc.setDrawColor(154, 116, 48);
     doc.rect(4, 2, pageW - 8, 29);
-    paintLogo(doc, options.logo, 6, 4, 22, 21);
-    paintLogo(doc, options.logo, pageW - 28, 4, 22, 21);
+    paintPdfLogo(doc, options.logo, 6, 4, 28, 21);
+    paintPdfLogo(doc, options.logo, pageW - 34, 4, 28, 21);
     doc.setTextColor(14, 42, 74);
     doc.setFont("times", "bold");
     doc.setFontSize(13);
     doc.text(options.profile.name, pageW / 2, 9, { align: "center" });
     doc.setFont("helvetica", "normal");
     doc.setFontSize(7);
-    doc.text(`VISION: ${options.profile.vision}`, pageW / 2, 13, { align: "center", maxWidth: pageW - 70 });
-    doc.text(`MISSION: ${options.profile.mission}`, pageW / 2, 17, { align: "center", maxWidth: pageW - 70 });
+    doc.text(`VISION: ${options.profile.vision}`, pageW / 2, 13, { align: "center", maxWidth: pageW - 80 });
+    doc.text(`MISSION: ${options.profile.mission}`, pageW / 2, 17, { align: "center", maxWidth: pageW - 80 });
     doc.setFont("times", "bold");
     doc.setFontSize(8);
     doc.text(`MOTTO: ${options.profile.motto}`, pageW / 2, 21, { align: "center" });

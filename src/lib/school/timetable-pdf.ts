@@ -1,5 +1,6 @@
 import type { Assignment, Grade, StaffMember, Stream, Subject, TimetableEntry, TimetablePeriod } from "@/lib/school/model";
 import { coveredPeriodIds, subjectFace } from "@/components/school/timetable-sheet";
+import { paintPdfLogo } from "@/lib/school/pdf-logo";
 
 type TimetablePdfOptions = {
   schoolName: string;
@@ -14,6 +15,7 @@ type TimetablePdfOptions = {
   assignments?: Assignment[];
   groupMode?: "class" | "teacher" | "summary";
   title?: string;
+  logo?: string;
 };
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
@@ -83,12 +85,14 @@ function drawSheet(doc: import("jspdf").jsPDF, options: TimetablePdfOptions, she
 
   doc.setFillColor(255, 255, 255);
   doc.rect(0, 0, pageWidth, pageHeight, "F");
+  paintPdfLogo(doc, options.logo ?? "", 8, 4, 28, 18);
+  paintPdfLogo(doc, options.logo ?? "", pageWidth - 36, 4, 28, 18);
   doc.setTextColor(25, 25, 25);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(13);
-  doc.text(options.schoolName.toUpperCase(), pageWidth / 2, 9, { align: "center" });
+  doc.text(options.schoolName.toUpperCase(), pageWidth / 2, 9, { align: "center", maxWidth: pageWidth - 80 });
   doc.setFontSize(15);
-  doc.text(`${options.termName} ${options.yearName} ${sheet.title}`.replace(/\s+/g, " ").toUpperCase(), pageWidth / 2, 19, { align: "center" });
+  doc.text(`${options.termName} ${options.yearName} ${sheet.title}`.replace(/\s+/g, " ").toUpperCase(), pageWidth / 2, 19, { align: "center", maxWidth: pageWidth - 80 });
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7);
   const rightHeader = sheet.classTeacher ? `Class teacher: ${sheet.classTeacher}` : sheet.teacherName ? `Teacher: ${sheet.teacherName}` : "";
@@ -198,12 +202,14 @@ function drawSummaryDay(doc: import("jspdf").jsPDF, options: TimetablePdfOptions
   const rowHeight = Math.min(21, (pageHeight - top - headerHeight - 12) / Math.max(periods.length, 1));
   doc.setFillColor(255, 255, 255);
   doc.rect(0, 0, pageWidth, pageHeight, "F");
+  paintPdfLogo(doc, options.logo ?? "", 8, 4, 28, 18);
+  paintPdfLogo(doc, options.logo ?? "", pageWidth - 36, 4, 28, 18);
   doc.setTextColor(25, 25, 25);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(13);
-  doc.text(options.schoolName.toUpperCase(), pageWidth / 2, 9, { align: "center" });
+  doc.text(options.schoolName.toUpperCase(), pageWidth / 2, 9, { align: "center", maxWidth: pageWidth - 80 });
   doc.setFontSize(15);
-  doc.text(`${options.termName.toUpperCase()} · WHOLE-SCHOOL SUMMARY · ${DAYS[day - 1].toUpperCase()}`, pageWidth / 2, 19, { align: "center" });
+  doc.text(`${options.termName.toUpperCase()} · WHOLE-SCHOOL SUMMARY · ${DAYS[day - 1].toUpperCase()}`, pageWidth / 2, 19, { align: "center", maxWidth: pageWidth - 80 });
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7);
   doc.text(options.yearName, left, 25);

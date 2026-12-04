@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import type { Gate } from "@/components/school/gate";
 import { btnClass, btnGhost, errText, inputClass } from "@/components/school/gate";
 import { btnDownload } from "@/components/school/download-button";
+import { logoDataUrl } from "@/lib/school/brand";
 import { emailPersonalTimetable, deleteTimetablePeriod, saveTimetableEntry, saveTimetablePeriod, generateTimetable, applyMukuyuBell, reorderTimetablePeriods, clearTimetableEntries } from "@/lib/school/api";
 import { canManageTimetable, type TimetableEntry, type TimetablePeriod } from "@/lib/school/model";
 import { downloadTimetablePdf, timetablePdfBase64 } from "@/lib/school/timetable-pdf";
@@ -106,7 +107,8 @@ export function TimetableView({ ws, refresh, flash }: Gate) {
 
   async function downloadPdf() {
     try {
-      await downloadTimetablePdf(`mukuyu-${pdfMode}-timetables-${yearName}-${termName}.pdf`.replace(/\s+/g, "-"), pdfOptions);
+      const logo = await logoDataUrl(ws.profile.logoData);
+      await downloadTimetablePdf(`mukuyu-${pdfMode}-timetables-${yearName}-${termName}.pdf`.replace(/\s+/g, "-"), { ...pdfOptions, logo });
       flash(pdfMode === "summary" ? "Whole-school timetable summary PDF downloaded." : "Timetable PDF downloaded.");
     } catch (error) { flash(errText(error), true); }
   }
@@ -177,6 +179,7 @@ export function TimetableView({ ws, refresh, flash }: Gate) {
       let sent = 0;
       let failed = 0;
       const failures: string[] = [];
+      const logo = await logoDataUrl(ws.profile.logoData);
       for (const recipientId of effectiveRecipients) {
         const personalEntries = allEntries.filter((entry) => entry.teacherUserId === recipientId);
         const recipient = teacherOptions.find((teacher) => teacher.id === recipientId);
@@ -190,8 +193,8 @@ export function TimetableView({ ws, refresh, flash }: Gate) {
           const [grade, stream] = key.split("|");
           return entry.gradeId === grade && (entry.streamId === stream || entry.streamId == null);
         }));
-        const pdfBase64 = await timetablePdfBase64({ ...pdfOptions, groupMode: "teacher", entries: personalEntries });
-        const classPdfBase64 = classEntries.length ? await timetablePdfBase64({ ...pdfOptions, groupMode: "class", entries: classEntries }) : "";
+        const pdfBase64 = await timetablePdfBase64({ ...pdfOptions, logo, groupMode: "teacher", entries: personalEntries });
+        const classPdfBase64 = classEntries.length ? await timetablePdfBase64({ ...pdfOptions, logo, groupMode: "class", entries: classEntries }) : "";
         const result = await emailPersonalTimetable({ data: { yearId, termId, recipientId, pdfBase64, classPdfBase64, fileName: `mukuyu-teacher-timetable-${recipient?.fullName ?? recipientId}-${yearName}-${termName}.pdf`.replace(/\s+/g, "-") } });
         sent += result.sent;
         failed += result.failed;

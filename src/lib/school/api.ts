@@ -918,7 +918,7 @@ export const saveProfile = createServerFn({ method: "POST" })
     const me = await requireActor();
     if (!isAdmin(me.role) || !can(me, "settings")) throw new Error("Only admins can change school settings.");
     if (!data.name?.trim()) throw new Error("School name is required.");
-    if (data.logoData && data.logoData.length > 350000) throw new Error("That logo is too large. Use an image under 250KB.");
+    if (data.logoData && data.logoData.length > 1400000) throw new Error("That logo is too large. Use an image under 1 MB.");
     const sql = await getSql();
     await sql`
       update school_profile set

@@ -1,4 +1,5 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { imageFormatFromDataUrl } from "./image-format.ts";
 
 export type SheetRow = { roll?: number; fullName: string; gender?: string; streamName?: string };
 
@@ -209,49 +210,93 @@ export function writeXlsxFromMatrix(
   options: { sheetName?: string; orientation?: "portrait" | "landscape"; headerRow?: number; logo?: string } = {},
 ) {
   const rows = matrix.length ? matrix : [[]];
+  const logoImage = options.logo ? decodeLogo(options.logo) : null;
+  const logoHeaderRows = logoImage ? 4 : 0;
   const columnCount = Math.max(1, ...rows.map((row) => row.length));
   const lastColumn = excelColumn(columnCount - 1);
-  const lastRow = rows.length;
-  const headerRow = Math.min(rows.length, Math.max(1, options.headerRow ?? 1));
+  const lastRow = rows.length + logoHeaderRows;
+  const headerRow = Math.min(rows.length, Math.max(1, options.headerRow ?? 1)) + logoHeaderRows;
   const orientation = options.orientation === "portrait" ? "portrait" : "landscape";
   const sheetName = (options.sheetName ?? "Mark list").replace(/[\\/?*:[\]]/g, " ").trim().slice(0, 31) || "Mark list";
-  const sheetRows = rows.map((row, rowIndex) => {
-    const cells = row.map((value, columnIndex) => {
-      if (value == null || value === "") return "";
-      const reference = `${excelColumn(columnIndex)}${rowIndex + 1}`;
-      const style = rowIndex + 1 === headerRow ? ' s="1"' : "";
-      if (typeof value === "number" && Number.isFinite(value)) return `<c r="${reference}"${style}><v>${value}</v></c>`;
-      const text = escapeXml(String(value));
-      return `<c r="${reference}"${style} t="inlineStr"><is><t xml:space="preserve">${text}</t></is></c>`;
-    }).join("");
-    return `<row r="${rowIndex + 1}">${cells}</row>`;
-  }).join("");
+  const sheetRows = [
+    ...Array.from({ length: logoHeaderRows }, (_, index) => `<row r="${index + 1}"></row>`),
+    ...rows.map((row, rowIndex) => {
+      const sheetRow = rowIndex + logoHeaderRows + 1;
+      const cells = row.map((value, columnIndex) => {
+        if (value == null || value === "") return "";
+        const reference = `${excelColumn(columnIndex)}${sheetRow}`;
+        const style = sheetRow === headerRow ? ' s="1"' : "";
+        if (typeof value === "number" && Number.isFinite(value)) return `<c r="${reference}"${style}><v>${value}</v></c>`;
+        const text = escapeXml(String(value));
+        return `<c r="${reference}"${style} t="inlineStr"><is><t xml:space="preserve">${text}</t></is></c>`;
+      }).join("");
+      return `<row r="${sheetRow}">${cells}</row>`;
+    }),
+  ].join("");
   const freezeRows = headerRow;
-  const xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${lastColumn}${lastRow}"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="${freezeRows}" topLeftCell="A${freezeRows + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/><cols>${Array.from({ length: columnCount }, (_, index) => `<col min="${index + 1}" max="${index + 1}" width="${index === 0 ? 8 : index === 1 ? 20 : index === 2 ? 30 : 14}" customWidth="1"/>`).join("")}</cols><sheetData>${sheetRows}</sheetData><autoFilter ref="A${headerRow}:${lastColumn}${lastRow}"/><pageMargins left="0.25" right="0.25" top="0.5" bottom="0.5" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="${orientation}" fitToWidth="1" fitToHeight="0"/></worksheet>`;
-  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`;
+  const xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"${logoImage ? ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"' : ""}><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${lastColumn}${lastRow}"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="${freezeRows}" topLeftCell="A${freezeRows + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/><cols>${Array.from({ length: columnCount }, (_, index) => `<col min="${index + 1}" max="${index + 1}" width="${index === 0 ? 8 : index === 1 ? 20 : index === 2 ? 30 : 14}" customWidth="1"/>`).join("")}</cols><sheetData>${sheetRows}</sheetData><autoFilter ref="A${headerRow}:${lastColumn}${lastRow}"/><pageMargins left="0.25" right="0.25" top="0.5" bottom="0.5" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="${orientation}" fitToWidth="1" fitToHeight="0"/></worksheet>`;
+  const imageExtension = logoImage?.format === "jpeg" ? "jpg" : "png";
+  const imageContentType = logoImage?.format === "jpeg" ? "image/jpeg" : "image/png";
+  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${logoImage ? `<Default Extension="${imageExtension}" ContentType="${imageContentType}"/>` : ""}</Types>`;
   const workbook = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${escapeXml(sheetName)}" sheetId="1" r:id="rId1"/></sheets></workbook>`;
   const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1D4E4D"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
-  const logoBytes = options.logo?.startsWith("data:image/") ? (() => {
-    try {
-      const encoded = options.logo.split(",", 2)[1] ?? "";
-      const binary = globalThis.atob(encoded);
-      return Uint8Array.from(binary, (char) => char.charCodeAt(0));
-    } catch { return null; }
-  })() : null;
-  const hasLogo = Boolean(logoBytes?.length);
+  const hasLogo = Boolean(logoImage);
   const worksheetXml = hasLogo ? xml.replace("</worksheet>", '<drawing r:id="rId1"/></worksheet>') : xml;
-  const contentTypesWithLogo = hasLogo ? contentTypes.replace("</Types>", '<Default Extension="png" ContentType="image/png"/></Types>') : contentTypes;
   const worksheetRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>`;
-  const drawing = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><xdr:oneCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="1000000" cy="700000"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="1" name="School logo"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>`;
-  const drawingRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/></Relationships>`;
+  const drawing = `<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><xdr:oneCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="${logoImage?.cx ?? 0}" cy="${logoImage?.cy ?? 0}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="1" name="School logo"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>`;
+  const drawingRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.${imageExtension}"/></Relationships>`;
   const files: Record<string, Uint8Array> = {
-    "[Content_Types].xml": strToU8(contentTypesWithLogo),
+    "[Content_Types].xml": strToU8(contentTypes),
     "_rels/.rels": strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`),
     "xl/workbook.xml": strToU8(workbook),
     "xl/_rels/workbook.xml.rels": strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`),
     "xl/worksheets/sheet1.xml": strToU8(worksheetXml),
     "xl/styles.xml": strToU8(styles),
-    ...(hasLogo ? { "xl/worksheets/_rels/sheet1.xml.rels": strToU8(worksheetRels), "xl/drawings/drawing1.xml": strToU8(drawing), "xl/drawings/_rels/drawing1.xml.rels": strToU8(drawingRels), "xl/media/image1.png": logoBytes! } : {}),
+    ...(logoImage ? { "xl/worksheets/_rels/sheet1.xml.rels": strToU8(worksheetRels), "xl/drawings/drawing1.xml": strToU8(drawing), "xl/drawings/_rels/drawing1.xml.rels": strToU8(drawingRels), [`xl/media/image1.${imageExtension}`]: logoImage.bytes } : {}),
   };
   return zipSync(files, { level: 6 });
+}
+
+function decodeLogo(dataUrl: string) {
+  const format = imageFormatFromDataUrl(dataUrl);
+  if (!format) return null;
+  try {
+    const encoded = dataUrl.split(",", 2)[1] ?? "";
+    const binary = globalThis.atob(encoded);
+    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    if (!bytes.length) return null;
+    const dimensions = rasterDimensions(bytes, format);
+    const scale = Math.min(1_200_000 / dimensions.width, 850_000 / dimensions.height);
+    return { bytes, format, cx: Math.round(dimensions.width * scale), cy: Math.round(dimensions.height * scale) };
+  } catch {
+    return null;
+  }
+}
+
+function rasterDimensions(bytes: Uint8Array, format: "png" | "jpeg") {
+  if (format === "png" && bytes.length >= 24) {
+    const read = (offset: number) => bytes[offset] * 0x1000000 + bytes[offset + 1] * 0x10000 + bytes[offset + 2] * 0x100 + bytes[offset + 3];
+    const width = read(16);
+    const height = read(20);
+    if (width > 0 && height > 0) return { width, height };
+  }
+  if (format === "jpeg") {
+    const startOfFrame = new Set([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf]);
+    let offset = 2;
+    while (offset + 8 < bytes.length) {
+      if (bytes[offset] !== 0xff) { offset += 1; continue; }
+      const marker = bytes[offset + 1];
+      offset += 2;
+      if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd9)) continue;
+      const segmentLength = bytes[offset] * 256 + bytes[offset + 1];
+      if (segmentLength < 2) break;
+      if (startOfFrame.has(marker) && offset + 7 < bytes.length) {
+        const height = bytes[offset + 3] * 256 + bytes[offset + 4];
+        const width = bytes[offset + 5] * 256 + bytes[offset + 6];
+        if (width > 0 && height > 0) return { width, height };
+      }
+      offset += segmentLength;
+    }
+  }
+  return { width: 4, height: 3 };
 }

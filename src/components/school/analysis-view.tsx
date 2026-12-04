@@ -412,7 +412,7 @@ export function AnalysisView({ ws, flash }: Gate) {
       ["Stream", "Learners", "Mean", "Top learner"],
       ...downloadStreamSummary.map((item) => [item.name, item.learnerCount, item.meanLabel, item.topLearner]),
     ];
-    const bytes = writeXlsxFromMatrix(quoteRows, { sheetName: "Merit list", headerRow: 9, orientation: meritOrientation, logo: ws.profile.logoData || "/logo.png" });
+    const bytes = writeXlsxFromMatrix(quoteRows, { sheetName: "Merit list", headerRow: 9, orientation: meritOrientation, logo: await logoDataUrl(ws.profile.logoData) });
     const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
     const link = document.createElement("a"); link.href = url; link.download = `${grade?.name ?? "class"}-${currentMode}-${meritOrientation}-merit-list.xlsx`.replace(/[^a-zA-Z0-9._-]+/g, "_"); link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 0); notifyDownloadReady();
     flash(`Merit list Excel workbook downloaded with ${downloadRows.length} learners, ${includeUnmarked ? "including" : "excluding"} those without marks.`);

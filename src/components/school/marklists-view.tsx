@@ -44,7 +44,7 @@ export function MarklistsView({ ws, flash }: Gate) {
     }));
   }
 
-  function exportExcel() {
+  async function exportExcel() {
     if (!canDownload) return;
     if (!grade || !stream) return;
     const learners = getLearners();
@@ -63,7 +63,7 @@ export function MarklistsView({ ws, flash }: Gate) {
       [],
       columns,
       ...values,
-    ], { sheetName: `${grade.name} ${stream.name}`, orientation, headerRow: 6 });
+    ], { sheetName: `${grade.name} ${stream.name}`, orientation, headerRow: 6, logo: await logoDataUrl(ws.profile.logoData) });
     const blob = new Blob([workbook], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");

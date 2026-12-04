@@ -789,14 +789,14 @@ function ProfileCard({ profile, flash, refresh }: { profile: Profile; flash: Gat
       catch (error) { flash(errText(error), true); }
     }}>
       <h2 className="font-serif text-xl text-navy">Report card and school details</h2>
-      <p className="text-sm text-muted">What you save here is what prints between the two logos, and what a scanned QR code opens. Leave the public address blank to use this website.</p>
+      <p className="text-sm text-muted">What you save here is what prints between the two logos, and what a scanned QR code opens. For crisp printing, use an original PNG or JPEG at least 800 pixels wide (up to 1 MB). Leave the public address blank to use this website.</p>
       <div className="flex items-center gap-3">
         <img src={form.logoData || "/logo.png"} alt="" className="size-16 rounded-full bg-white object-contain" />
         <label className="text-sm">Replace logo
           <input className="mt-1 block text-sm" type="file" accept="image/png,image/jpeg" onChange={(event) => {
             const file = event.target.files?.[0];
             if (!file) return;
-            if (file.size > 250000) { flash("Use a logo under 250KB.", true); return; }
+            if (file.size > 1000000) { flash("Use a logo under 1 MB.", true); return; }
             const reader = new FileReader();
             reader.onload = () => setForm({ ...form, logoData: String(reader.result) });
             reader.readAsDataURL(file);

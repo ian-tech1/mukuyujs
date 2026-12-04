@@ -4,6 +4,7 @@ import { inputClass } from "@/components/school/gate";
 import { btnDownload } from "@/components/school/download-button";
 import { buildBoards, isAdmin, learnersForYear, type Exam, type Learner, type Mark } from "@/lib/school/model";
 import { logoDataUrl } from "@/lib/school/brand";
+import { paintPdfLogo } from "@/lib/school/pdf-logo";
 
 export function StudentsProgressView({ ws: sourceWs, flash, beginActivity }: Gate) {
   const defaultYear = sourceWs.profile.activeYearId || sourceWs.years[0]?.id || "";
@@ -95,18 +96,8 @@ export function StudentsProgressView({ ws: sourceWs, flash, beginActivity }: Gat
       let y = 40;
       let page = 1;
       const drawHeader = () => {
-        const logoSize = 18;
-        try {
-          doc.addImage(logo, "PNG", margin, 4, logoSize, logoSize);
-          doc.addImage(logo, "PNG", pageWidth - margin - logoSize, 4, logoSize, logoSize);
-        } catch {
-          try {
-            doc.addImage(logo, "JPEG", margin, 4, logoSize, logoSize);
-            doc.addImage(logo, "JPEG", pageWidth - margin - logoSize, 4, logoSize, logoSize);
-          } catch {
-            /* A broken custom upload should not stop the progress download. */
-          }
-        }
+        paintPdfLogo(doc, logo, margin, 4, 28, 21);
+        paintPdfLogo(doc, logo, pageWidth - margin - 28, 4, 28, 21);
         doc.setTextColor(14, 42, 74);
         doc.setFont("helvetica", "bold");
         doc.setFontSize(13);
