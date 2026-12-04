@@ -144,7 +144,7 @@ export function ResultsView({ ws, flash }: Gate) {
             }], pdfOrientation);
           } catch (error) { flash(errText(error), true); }
         }}>{combinedLoading ? "Preparing report…" : "Download report card (PDF)"}</button> : null}
-        {row ? <button className={`${btnClass} border border-line bg-card text-navy`} type="button" onClick={() => window.print()}>Print / Save as PDF</button> : null}
+        {row ? <button className={`${btnClass} print-action-button`} type="button" onClick={() => window.print()}>Print / Save as PDF</button> : null}
       </header>
       <div className="print:hidden">
         <ReportRangeOptions

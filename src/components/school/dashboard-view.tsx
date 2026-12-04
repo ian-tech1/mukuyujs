@@ -412,7 +412,7 @@ export function DashboardView({ ws: sourceWs, refresh, flash, beginActivity, unr
           <div className="flex flex-wrap gap-2">
             <button type="button" className="rounded-lg bg-navy px-3 py-2 text-xs font-semibold text-paper" onClick={() => void refreshDashboard()}>Refresh data</button>
             <button type="button" className={btnDownload.emerald} onClick={exportFocusCsv}>Export filtered CSV</button>
-            <button type="button" className="rounded-lg border border-line px-3 py-2 text-xs font-semibold text-navy" onClick={() => window.print()}>Print dashboard</button>
+            <button type="button" className="print-action-button rounded-lg border border-line px-3 py-2 text-xs font-semibold text-navy" onClick={() => window.print()}>Print dashboard</button>
             <button type="button" className="rounded-lg border border-line px-3 py-2 text-xs font-semibold text-navy" onClick={saveSnapshot}>{snapshotSavedAt ? `Snapshot saved ${snapshotSavedAt}` : "Save snapshot"}</button>
             <button type="button" className={`rounded-lg border px-3 py-2 text-xs font-semibold ${focusDensity === "compact" ? "border-info bg-info/10 text-info" : "border-line text-navy"}`} onClick={() => setFocusDensity((value) => value === "compact" ? "comfortable" : "compact")} aria-pressed={focusDensity === "compact"}>{focusDensity === "compact" ? "Compact rows ✓" : "Comfortable rows"}</button>
           </div>

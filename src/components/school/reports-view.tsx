@@ -193,7 +193,7 @@ export function ReportsView({ ws, flash, refresh, beginActivity }: Gate) {
             try { await navigator.clipboard.writeText(link); flash("Report link copied."); }
             catch { flash(link); }
           }}>Copy report link</button> : null}
-          {canDownload ? <button className={btnGhost} type="button" disabled={!current} onClick={() => window.print()}>Print this card</button> : null}
+          {canDownload ? <button className={`${btnGhost} print-action-button`} type="button" disabled={!current} onClick={() => window.print()}>Print this card</button> : null}
         </div>
       </header>
       <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-card p-3">

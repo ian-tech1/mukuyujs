@@ -2260,3 +2260,22 @@ html[data-portal-motion="reduced"] .welcome-static.welcome-hero::after {
   animation: none !important;
   will-change: auto !important;
 }
+
+
+/* Keep print controls legible regardless of animated or themed portal backgrounds. */
+.print-action-button,
+.print-action-button:focus-visible {
+  color: #ffffff !important;
+  background-color: #0e2a4a !important;
+  background-image: none !important;
+  border-color: #0e2a4a !important;
+}
+.print-action-button:hover:not(:disabled) {
+  color: #ffffff !important;
+  background-color: #16385f !important;
+  background-image: none !important;
+}
+.print-action-button:focus-visible {
+  outline: 3px solid #1d4e89 !important;
+  outline-offset: 3px;
+}
