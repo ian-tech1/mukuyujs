@@ -172,15 +172,15 @@ export function renderWebManifest(hostHeader, appNameOverride, iconPath) {
     ? [{ src: iconPath, sizes: "512x512", type: "image/png", purpose: "any" }]
     : iconPath === "/icons/mukuyu-app-192.png"
       ? [
-          { src: "/icons/mukuyu-app-192.png?v=7", sizes: "192x192", type: "image/png", purpose: "any" },
-          { src: "/icons/mukuyu-app-512.png?v=7", sizes: "512x512", type: "image/png", purpose: "any maskable" },
+          { src: "/icons/mukuyu-app-192.png?v=8", sizes: "192x192", type: "image/png", purpose: "any" },
+          { src: "/icons/mukuyu-app-512.png?v=8", sizes: "512x512", type: "image/png", purpose: "any maskable" },
         ]
       : iconPath === "/__grok/school-icon.svg"
         ? [
             { src: iconPath, sizes: "any", type: "image/svg+xml", purpose: "any maskable" },
-            { src: "/__grok/icon-180.png?v=7", sizes: "180x180", type: "image/png" },
+            { src: "/__grok/icon-180.png?v=8", sizes: "180x180", type: "image/png" },
           ]
-        : [{ src: "/__grok/icon-180.png?v=7", sizes: "180x180", type: "image/png" }];
+        : [{ src: "/__grok/icon-180.png?v=8", sizes: "180x180", type: "image/png" }];
   return JSON.stringify(
     {
       name,

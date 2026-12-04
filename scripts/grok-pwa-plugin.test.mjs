@@ -517,7 +517,7 @@ test("renders the manifest with the per-app name", () => {
   const manifest = JSON.parse(renderWebManifest("wild-race.grok.me"));
   assert.equal(manifest.name, "Wild Race");
   assert.equal(manifest.short_name, "Wild Race");
-  assert.equal(manifest.icons[0].src, "/__grok/icon-180.png?v=7");
+  assert.equal(manifest.icons[0].src, "/__grok/icon-180.png?v=8");
 });
 
 test("renders a school-branded manifest and initials icon when runtime identity is supplied", () => {
@@ -537,8 +537,8 @@ test("renders a school-branded manifest and initials icon when runtime identity 
 test("uses the 192px and maskable 512px school icons in the install manifest", () => {
   const manifest = JSON.parse(renderWebManifest("preview.local", "Mukuyu Junior School", "/icons/mukuyu-app-192.png"));
   assert.deepEqual(manifest.icons, [
-    { src: "/icons/mukuyu-app-192.png?v=7", sizes: "192x192", type: "image/png", purpose: "any" },
-    { src: "/icons/mukuyu-app-512.png?v=7", sizes: "512x512", type: "image/png", purpose: "any maskable" },
+    { src: "/icons/mukuyu-app-192.png?v=8", sizes: "192x192", type: "image/png", purpose: "any" },
+    { src: "/icons/mukuyu-app-512.png?v=8", sizes: "512x512", type: "image/png", purpose: "any maskable" },
   ]);
   assert.equal(manifest.background_color, "#030914");
   assert.equal(manifest.theme_color, "#030914");
@@ -557,10 +557,10 @@ test("uses a content-versioned uploaded PNG in the PWA manifest", () => {
 test("ships a compact Mukuyu app-icon source and synchronized raster sizes", () => {
   const icon = readFileSync(join(TEMPLATE_ROOT, "public/icons/mukuyu-app-icon.svg"), "utf8");
   assert.match(icon, /viewBox="0 0 512 512"/);
-  assert.match(icon, /<image href="\/icons\/mukuyu-app-512\.png"/);
+  assert.match(icon, /<image href="\/icons\/mukuyu-app-512\.png\?v=8"/);
   assert.doesNotMatch(icon, /<text\b|DEVELOPED BY|IAN TECH/);
   const favicon = readFileSync(join(TEMPLATE_ROOT, "public/favicon.svg"), "utf8");
-  assert.match(favicon, /<image href="\/icons\/mukuyu-app-512\.png"/);
+  assert.match(favicon, /<image href="\/icons\/mukuyu-app-512\.png\?v=8"/);
   for (const [file, edge] of [
     ["public/icons/mukuyu-app-180.png", 180],
     ["public/icons/mukuyu-app-192.png", 192],

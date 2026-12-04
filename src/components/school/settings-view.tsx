@@ -312,7 +312,7 @@ function AppIconCard({ flash }: Pick<Gate, "flash">) {
     <h2 className="font-serif text-xl text-navy">School app icon</h2>
     <p className="text-sm text-muted">Super Admin only. This icon is separate from the welcome-page and school-profile logos. It is used for the browser tab and app install; the redesigned default icon stays active until you save a custom one.</p>
     <div className="flex flex-wrap items-center gap-4 rounded-lg border border-line bg-paper p-3">
-      <img src={iconData || "/icons/mukuyu-app-512.png?v=7"} alt={iconData ? "Custom school app icon preview" : "Redesigned default school app icon preview"} width={112} height={112} className="size-28 rounded-2xl border border-line bg-white object-contain shadow-sm" />
+      <img src={iconData || "/icons/mukuyu-app-512.png?v=8"} alt={iconData ? "Custom school app icon preview" : "Redesigned default school app icon preview"} width={112} height={112} className="size-28 rounded-2xl border border-line bg-white object-contain shadow-sm" />
       <div className="min-w-0 flex-1">
         <p className="font-semibold text-navy">{iconData ? "Custom app icon preview" : "Redesigned default icon"}</p>
         <p className="mt-1 text-xs text-muted">Upload a square 512 × 512 PNG, up to 250 KB. Your selection is only published when you save.</p>
