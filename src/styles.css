@@ -71,7 +71,7 @@
   .report-print-area, .report-print-area .overflow-x-auto { break-inside: avoid; box-shadow: none !important; overflow: visible !important; }
   .report-print-area { border-radius: 0 !important; }
   .report-print-area header { grid-template-columns: 26mm minmax(0, 1fr) 26mm !important; gap: 1mm !important; padding: 2mm !important; }
-  .report-print-area header img { width: 24mm !important; height: 24mm !important; max-width: 24mm !important; max-height: 24mm !important; padding: 0.6mm !important; border: 0.35mm solid #0e2a4a !important; border-radius: 0 !important; background: #fff !important; object-fit: contain !important; }
+  .report-print-area header img { width: 24mm !important; height: 24mm !important; max-width: 24mm !important; max-height: 24mm !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; object-fit: contain !important; }
   .report-print-area .min-w-\[40rem\] { min-width: 0 !important; }
   .report-print-area th, .report-print-area td { overflow-wrap: anywhere !important; }
   .analysis-print-area table, .report-print-area table { width: 100% !important; min-width: 0 !important; font-size: 8pt !important; }
