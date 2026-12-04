@@ -96,7 +96,7 @@ function serveGrokPwa(middlewares, getSchoolName, getSchoolAppIcon) {
       void getSchoolAppIcon().then((iconBytes) => {
         if (!iconBytes) {
           res.statusCode = 302;
-          res.setHeader("location", "/icons/mukuyu-app-512.png?v=6");
+          res.setHeader("location", "/icons/mukuyu-app-512.png?v=7");
           res.setHeader("cache-control", "no-cache");
           res.end();
           return;

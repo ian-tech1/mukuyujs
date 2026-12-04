@@ -517,7 +517,7 @@ test("renders the manifest with the per-app name", () => {
   const manifest = JSON.parse(renderWebManifest("wild-race.grok.me"));
   assert.equal(manifest.name, "Wild Race");
   assert.equal(manifest.short_name, "Wild Race");
-  assert.equal(manifest.icons[0].src, "/__grok/icon-180.png?v=6");
+  assert.equal(manifest.icons[0].src, "/__grok/icon-180.png?v=7");
 });
 
 test("renders a school-branded manifest and initials icon when runtime identity is supplied", () => {
@@ -537,8 +537,8 @@ test("renders a school-branded manifest and initials icon when runtime identity 
 test("uses the 192px and maskable 512px school icons in the install manifest", () => {
   const manifest = JSON.parse(renderWebManifest("preview.local", "Mukuyu Junior School", "/icons/mukuyu-app-192.png"));
   assert.deepEqual(manifest.icons, [
-    { src: "/icons/mukuyu-app-192.png?v=6", sizes: "192x192", type: "image/png", purpose: "any" },
-    { src: "/icons/mukuyu-app-512.png?v=6", sizes: "512x512", type: "image/png", purpose: "any maskable" },
+    { src: "/icons/mukuyu-app-192.png?v=7", sizes: "192x192", type: "image/png", purpose: "any" },
+    { src: "/icons/mukuyu-app-512.png?v=7", sizes: "512x512", type: "image/png", purpose: "any maskable" },
   ]);
   assert.equal(manifest.background_color, "#030914");
   assert.equal(manifest.theme_color, "#030914");
@@ -570,6 +570,7 @@ test("ships a compact Mukuyu app-icon source and synchronized raster sizes", () 
     const png = readFileSync(join(TEMPLATE_ROOT, file));
     assert.equal(png.readUInt32BE(16), edge, `${file} width`);
     assert.equal(png.readUInt32BE(20), edge, `${file} height`);
+    if (edge === 512) assert.ok(png.byteLength <= 250_000, "512px default icon remains below the upload limit");
   }
 });
 

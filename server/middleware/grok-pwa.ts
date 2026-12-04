@@ -112,7 +112,7 @@ export default async function grokPwaMiddleware(
       return new Response(null, {
         status: 302,
         headers: {
-          location: "/icons/mukuyu-app-512.png?v=6",
+          location: "/icons/mukuyu-app-512.png?v=7",
           "cache-control": "no-cache",
         },
       });
