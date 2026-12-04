@@ -70,8 +70,8 @@
   .analysis-print-area article, .analysis-print-area section, .analysis-print-area .overflow-x-auto,
   .report-print-area, .report-print-area .overflow-x-auto { break-inside: avoid; box-shadow: none !important; overflow: visible !important; }
   .report-print-area { border-radius: 0 !important; }
-  .report-print-area header { grid-template-columns: 26mm minmax(0, 1fr) 26mm !important; gap: 1mm !important; padding: 2mm !important; }
-  .report-print-area header img { width: 24mm !important; height: 24mm !important; max-width: 24mm !important; max-height: 24mm !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; object-fit: contain !important; }
+  .report-print-area header { grid-template-columns: 28mm minmax(0, 1fr) 28mm !important; gap: 1mm !important; padding: 2mm !important; }
+  .report-print-area header img { width: 26mm !important; height: 26mm !important; max-width: 26mm !important; max-height: 26mm !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; object-fit: contain !important; }
   .report-print-area .min-w-\[40rem\] { min-width: 0 !important; }
   .report-print-area th, .report-print-area td { overflow-wrap: anywhere !important; }
   .analysis-print-area table, .report-print-area table { width: 100% !important; min-width: 0 !important; font-size: 8pt !important; }

@@ -96,16 +96,16 @@ export function StudentsProgressView({ ws: sourceWs, flash, beginActivity }: Gat
       let y = 40;
       let page = 1;
       const drawHeader = () => {
-        paintPdfLogo(doc, logo, margin, 4, 28, 21);
-        paintPdfLogo(doc, logo, pageWidth - margin - 28, 4, 28, 21);
+        paintPdfLogo(doc, logo, margin, 4, 30, 22.5);
+        paintPdfLogo(doc, logo, pageWidth - margin - 30, 4, 30, 22.5);
         doc.setTextColor(14, 42, 74);
         doc.setFont("helvetica", "bold");
-        doc.setFontSize(13);
+        doc.setFontSize(14);
         doc.text(sourceWs.profile.name, pageWidth / 2, 8, { align: "center" });
         doc.setFont("helvetica", "normal");
-        doc.setFontSize(8);
+        doc.setFontSize(8.5);
         doc.text(`P.O. BOX ${sourceWs.profile.poBox} · ${sourceWs.profile.location}`, pageWidth / 2, 13, { align: "center" });
-        doc.setFontSize(7);
+        doc.setFontSize(7.5);
         doc.text(`MOTTO: ${sourceWs.profile.motto}`, pageWidth / 2, 18, { align: "center" });
         doc.setFont("helvetica", "bold");
         doc.setFontSize(9);

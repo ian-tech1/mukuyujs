@@ -63,7 +63,7 @@ test("generated XLSX reopens through the worksheet reader", async () => {
   assert.equal(matrix[2][1], "A <Learner> & Co.");
 });
 
-test("XLSX logo packaging detects JPEG bytes, preserves a clear header band, and shifts the table safely", async () => {
+test("XLSX logo packaging detects JPEG bytes, enlarges the logo and title slightly, and shifts the table safely", async () => {
   const bytes = writeXlsxFromMatrix([["School & Trust"], ["Roll", "Learner"], [1, "Amina Yusuf"]], {
     headerRow: 2,
     logo: "data:image/png;base64,/9j/2Q==",
@@ -74,9 +74,10 @@ test("XLSX logo packaging detects JPEG bytes, preserves a clear header band, and
   const worksheet = strFromU8(files["xl/worksheets/sheet1.xml"]);
   assert.match(worksheet, /ySplit="6"/);
   assert.match(worksheet, /autoFilter ref="A6:B7"/);
-  assert.match(worksheet, /r="A5"/);
+  assert.match(worksheet, /r="A5" s="2"/);
+  assert.match(strFromU8(files["xl/styles.xml"]), /<fonts count="3">[\s\S]*<sz val="13"\/>/);
   const drawing = strFromU8(files["xl/drawings/drawing1.xml"]);
-  assert.match(drawing, /<xdr:ext cx="\d+" cy="\d+"\/>/);
+  assert.match(drawing, /<xdr:ext cx="1190000" cy="892500"\/>/);
   const matrix = await readXlsxMatrix(bytes);
   assert.equal(matrix[4][0], "School & Trust");
   assert.equal(matrix[5][0], "Roll");

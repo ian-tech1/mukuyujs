@@ -216,6 +216,7 @@ export function writeXlsxFromMatrix(
   const lastColumn = excelColumn(columnCount - 1);
   const lastRow = rows.length + logoHeaderRows;
   const headerRow = Math.min(rows.length, Math.max(1, options.headerRow ?? 1)) + logoHeaderRows;
+  const titleRow = logoImage && (options.headerRow ?? 1) > 1 ? logoHeaderRows + 1 : -1;
   const orientation = options.orientation === "portrait" ? "portrait" : "landscape";
   const sheetName = (options.sheetName ?? "Mark list").replace(/[\\/?*:[\]]/g, " ").trim().slice(0, 31) || "Mark list";
   const sheetRows = [
@@ -225,7 +226,7 @@ export function writeXlsxFromMatrix(
       const cells = row.map((value, columnIndex) => {
         if (value == null || value === "") return "";
         const reference = `${excelColumn(columnIndex)}${sheetRow}`;
-        const style = sheetRow === headerRow ? ' s="1"' : "";
+        const style = sheetRow === headerRow ? ' s="1"' : sheetRow === titleRow ? ' s="2"' : "";
         if (typeof value === "number" && Number.isFinite(value)) return `<c r="${reference}"${style}><v>${value}</v></c>`;
         const text = escapeXml(String(value));
         return `<c r="${reference}"${style} t="inlineStr"><is><t xml:space="preserve">${text}</t></is></c>`;
@@ -239,7 +240,7 @@ export function writeXlsxFromMatrix(
   const imageContentType = logoImage?.format === "jpeg" ? "image/jpeg" : "image/png";
   const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${logoImage ? `<Default Extension="${imageExtension}" ContentType="${imageContentType}"/>` : ""}</Types>`;
   const workbook = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${escapeXml(sheetName)}" sheetId="1" r:id="rId1"/></sheets></workbook>`;
-  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1D4E4D"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="13"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1D4E4D"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
   const hasLogo = Boolean(logoImage);
   const worksheetXml = hasLogo ? xml.replace("</worksheet>", '<drawing r:id="rId1"/></worksheet>') : xml;
   const worksheetRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>`;
@@ -266,7 +267,7 @@ function decodeLogo(dataUrl: string) {
     const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
     if (!bytes.length) return null;
     const dimensions = rasterDimensions(bytes, format);
-    const scale = Math.min(1_200_000 / dimensions.width, 850_000 / dimensions.height);
+    const scale = Math.min(1_260_000 / dimensions.width, 892_500 / dimensions.height);
     return { bytes, format, cx: Math.round(dimensions.width * scale), cy: Math.round(dimensions.height * scale) };
   } catch {
     return null;

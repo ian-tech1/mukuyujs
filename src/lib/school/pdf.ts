@@ -87,13 +87,13 @@ function prepareMeritPdfLetterhead(
     fontSize: number;
     color: [number, number, number];
   }> = [
-    { key: "school", text: profile.name, font: "times", style: "bold", fontSize: 11.2, color: [14, 42, 74] },
-    { key: "address", text: `P.O. BOX ${profile.poBox} · ${profile.location}`, font: "helvetica", style: "normal", fontSize: 6.4, color: [14, 42, 74] },
-    { key: "vision", text: `VISION: ${profile.vision}`, font: "helvetica", style: "normal", fontSize: 5.6, color: [14, 42, 74] },
-    { key: "mission", text: `MISSION: ${profile.mission}`, font: "helvetica", style: "normal", fontSize: 5.6, color: [14, 42, 74] },
-    { key: "motto", text: `MOTTO: ${profile.motto}`, font: "times", style: "bold", fontSize: 7.2, color: [14, 42, 74] },
-    { key: "title", text: title, font: "helvetica", style: "bold", fontSize: 8.1, color: [14, 42, 74] },
-    { key: "period", text: periodLabel, font: "helvetica", style: "normal", fontSize: 6.2, color: [14, 42, 74] },
+    { key: "school", text: profile.name, font: "times", style: "bold", fontSize: 12, color: [14, 42, 74] },
+    { key: "address", text: `P.O. BOX ${profile.poBox} · ${profile.location}`, font: "helvetica", style: "normal", fontSize: 6.8, color: [14, 42, 74] },
+    { key: "vision", text: `VISION: ${profile.vision}`, font: "helvetica", style: "normal", fontSize: 6, color: [14, 42, 74] },
+    { key: "mission", text: `MISSION: ${profile.mission}`, font: "helvetica", style: "normal", fontSize: 6, color: [14, 42, 74] },
+    { key: "motto", text: `MOTTO: ${profile.motto}`, font: "times", style: "bold", fontSize: 7.6, color: [14, 42, 74] },
+    { key: "title", text: title, font: "helvetica", style: "bold", fontSize: 8.5, color: [14, 42, 74] },
+    { key: "period", text: periodLabel, font: "helvetica", style: "normal", fontSize: 6.6, color: [14, 42, 74] },
   ];
   const lineCounts = {} as MeritPdfLetterheadLineCounts;
   const blocks: MeritPdfLetterheadBlock[] = specs.map((spec) => {
@@ -116,8 +116,8 @@ function drawMeritPdfLetterhead(
   doc.rect(0, 0, pageW, letterhead.layout.headerBottom + 3, "F");
   doc.setDrawColor(154, 116, 48);
   doc.rect(4, 2, pageW - 8, letterhead.layout.headerBottom);
-  paintPdfLogo(doc, logo, 6, 4, 28, 21);
-  paintPdfLogo(doc, logo, pageW - 34, 4, 28, 21);
+  paintPdfLogo(doc, logo, 6, 4, 30, 22.5);
+  paintPdfLogo(doc, logo, pageW - 36, 4, 30, 22.5);
   for (const block of letterhead.blocks) {
     doc.setTextColor(...block.color);
     doc.setFont(block.font, block.style);
@@ -145,22 +145,22 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   doc.rect(5, 5, 287, 36, "F");
   doc.setDrawColor(...brass);
   doc.rect(5, 5, 287, 36);
-  paintPdfLogo(doc, logo, 8, 8, 36, 27);
-  paintPdfLogo(doc, logo, 253, 8, 36, 27);
+  paintPdfLogo(doc, logo, 8, 7.5, 38, 28.5);
+  paintPdfLogo(doc, logo, 251, 7.5, 38, 28.5);
   doc.setTextColor(...navy);
   doc.setFont("times", "bold");
-  doc.setFontSize(15);
+  doc.setFontSize(16);
   doc.text(profile.name, 148.5, 12, { align: "center" });
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(8);
+  doc.setFontSize(8.5);
   doc.text(`P.O. BOX ${profile.poBox}`, 148.5, 17, { align: "center" });
-  doc.setFontSize(6);
+  doc.setFontSize(6.3);
   const vision = doc.splitTextToSize(`VISION: ${profile.vision}`, 170);
   doc.text(vision, 148.5, 21, { align: "center" });
   const mission = doc.splitTextToSize(`MISSION: ${profile.mission}`, 170);
   doc.text(mission, 148.5, 27.2, { align: "center" });
   doc.setFont("times", "bold");
-  doc.setFontSize(8);
+  doc.setFontSize(8.5);
   doc.setTextColor(...brass);
   doc.text(`MOTTO: ${profile.motto}`, 148.5, 37.5, { align: "center" });
 
@@ -293,11 +293,14 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
     });
   }
 
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(7);
   exams.forEach((exam, index) => {
     const position = row.byExam[exam.id];
     doc.text(`${exam.name} TOTAL: ${row.totals[exam.id] ?? "—"}   POSITION: ${position?.position ?? "—"} / ${position?.outOf ?? row.overall.outOf}`, 78, foot + 5 + index * 4);
   });
   const summaryY = foot + 5 + exams.length * 4;
+  doc.setFont("helvetica", "normal");
   doc.setFontSize(7.5);
   doc.text(`AVERAGE TOTAL: ${fmt(row.avgTotal)}   MEAN: ${fmt(row.avgMean)}`, 78, summaryY);
   doc.text(`OVERALL POSITION: ${row.overall.position ?? "—"} / ${row.overall.outOf}   TOTAL POINTS: ${row.totalPoints ?? "—"}`, 78, summaryY + 5);
@@ -436,18 +439,18 @@ export async function downloadMarklist(options: {
     doc.rect(0, 0, pageW, 33, "F");
     doc.setDrawColor(154, 116, 48);
     doc.rect(4, 2, pageW - 8, 29);
-    paintPdfLogo(doc, options.logo, 6, 4, 28, 21);
-    paintPdfLogo(doc, options.logo, pageW - 34, 4, 28, 21);
+    paintPdfLogo(doc, options.logo, 6, 4, 30, 22.5);
+    paintPdfLogo(doc, options.logo, pageW - 36, 4, 30, 22.5);
     doc.setTextColor(14, 42, 74);
     doc.setFont("times", "bold");
-    doc.setFontSize(13);
+    doc.setFontSize(14);
     doc.text(options.profile.name, pageW / 2, 9, { align: "center" });
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(7);
+    doc.setFontSize(7.5);
     doc.text(`VISION: ${options.profile.vision}`, pageW / 2, 13, { align: "center", maxWidth: pageW - 80 });
     doc.text(`MISSION: ${options.profile.mission}`, pageW / 2, 17, { align: "center", maxWidth: pageW - 80 });
     doc.setFont("times", "bold");
-    doc.setFontSize(8);
+    doc.setFontSize(8.5);
     doc.text(`MOTTO: ${options.profile.motto}`, pageW / 2, 21, { align: "center" });
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);

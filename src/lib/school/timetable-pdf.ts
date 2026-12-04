@@ -85,13 +85,13 @@ function drawSheet(doc: import("jspdf").jsPDF, options: TimetablePdfOptions, she
 
   doc.setFillColor(255, 255, 255);
   doc.rect(0, 0, pageWidth, pageHeight, "F");
-  paintPdfLogo(doc, options.logo ?? "", 8, 4, 28, 18);
-  paintPdfLogo(doc, options.logo ?? "", pageWidth - 36, 4, 28, 18);
+  paintPdfLogo(doc, options.logo ?? "", 8, 4, 30, 19.3);
+  paintPdfLogo(doc, options.logo ?? "", pageWidth - 38, 4, 30, 19.3);
   doc.setTextColor(25, 25, 25);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(13);
+  doc.setFontSize(14);
   doc.text(options.schoolName.toUpperCase(), pageWidth / 2, 9, { align: "center", maxWidth: pageWidth - 80 });
-  doc.setFontSize(15);
+  doc.setFontSize(16);
   doc.text(`${options.termName} ${options.yearName} ${sheet.title}`.replace(/\s+/g, " ").toUpperCase(), pageWidth / 2, 19, { align: "center", maxWidth: pageWidth - 80 });
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7);
@@ -202,13 +202,13 @@ function drawSummaryDay(doc: import("jspdf").jsPDF, options: TimetablePdfOptions
   const rowHeight = Math.min(21, (pageHeight - top - headerHeight - 12) / Math.max(periods.length, 1));
   doc.setFillColor(255, 255, 255);
   doc.rect(0, 0, pageWidth, pageHeight, "F");
-  paintPdfLogo(doc, options.logo ?? "", 8, 4, 28, 18);
-  paintPdfLogo(doc, options.logo ?? "", pageWidth - 36, 4, 28, 18);
+  paintPdfLogo(doc, options.logo ?? "", 8, 4, 30, 19.3);
+  paintPdfLogo(doc, options.logo ?? "", pageWidth - 38, 4, 30, 19.3);
   doc.setTextColor(25, 25, 25);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(13);
+  doc.setFontSize(14);
   doc.text(options.schoolName.toUpperCase(), pageWidth / 2, 9, { align: "center", maxWidth: pageWidth - 80 });
-  doc.setFontSize(15);
+  doc.setFontSize(16);
   doc.text(`${options.termName.toUpperCase()} · WHOLE-SCHOOL SUMMARY · ${DAYS[day - 1].toUpperCase()}`, pageWidth / 2, 19, { align: "center", maxWidth: pageWidth - 80 });
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7);

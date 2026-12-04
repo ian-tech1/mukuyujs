@@ -60,11 +60,11 @@ export function ReportSheet({
       <header className="grid grid-cols-[4.5rem_1fr_4.5rem] items-center gap-2 border-b border-brass bg-card px-3 py-3 text-navy sm:grid-cols-[5.5rem_1fr_5.5rem] sm:px-5">
         <SchoolLogo src={logo} className="size-16 sm:size-20" />
         <div className="text-center">
-          <h3 className="font-serif text-lg leading-tight sm:text-2xl">{profile.name}</h3>
-          <p className="mt-1 text-xs">P.O. BOX {profile.poBox}</p>
-          <p className="mt-1 text-[11px] leading-snug sm:text-xs">VISION: {profile.vision}</p>
-          <p className="text-[11px] leading-snug sm:text-xs">MISSION: {profile.mission}</p>
-          <p className="mt-1 font-serif text-sm tracking-wide text-brass">MOTTO: {profile.motto}</p>
+          <h3 className="font-serif text-xl leading-tight sm:text-[1.625rem]">{profile.name}</h3>
+          <p className="mt-1 text-[13px]">P.O. BOX {profile.poBox}</p>
+          <p className="mt-1 text-[12px] leading-snug">VISION: {profile.vision}</p>
+          <p className="text-[12px] leading-snug">MISSION: {profile.mission}</p>
+          <p className="mt-1 font-serif text-[15px] tracking-wide text-brass">MOTTO: {profile.motto}</p>
           {profile.showSubjectTeacherInitials ? <p className="mt-1 text-[9px] font-semibold tracking-wide">SUBJECT TEACHER INITIALS: {subjects.map((subject) => extras?.initials[subject.id] ? `${subject.shortName}: ${extras.initials[subject.id]}` : "").filter(Boolean).join(" · ") || "NOT RECORDED"}</p> : null}
         </div>
         <SchoolLogo src={logo} className="size-16 sm:size-20" />
@@ -134,10 +134,10 @@ export function ReportSheet({
               </div>
             ) : null}
             <div className="mt-3 grid grid-cols-2 gap-x-6 gap-y-1 sm:grid-cols-4">
-              {exams.map((exam) => <Stat key={exam.id + "-total"} label={`${exam.name} total`} value={String(row.totals[exam.id] ?? "—")} />)}
+              {exams.map((exam) => <Stat key={exam.id + "-total"} label={`${exam.name} total`} value={String(row.totals[exam.id] ?? "—")} emphasized />)}
               <Stat label="Average total" value={fmt(row.avgTotal)} />
               <Stat label="Mean" value={fmt(row.avgMean)} />
-              {exams.map((exam) => <Stat key={exam.id + "-position"} label={`${exam.name} position`} value={String(row.byExam[exam.id]?.position ?? "—")} />)}
+              {exams.map((exam) => <Stat key={exam.id + "-position"} label={`${exam.name} position`} value={String(row.byExam[exam.id]?.position ?? "—")} emphasized />)}
               <Stat label="Out of" value={String(row.overall.outOf)} />
               <Stat label="Total points" value={String(row.totalPoints ?? "—")} />
             </div>
@@ -163,11 +163,11 @@ export function ReportSheet({
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({ label, value, emphasized = false }: { label: string; value: string; emphasized?: boolean }) {
   return (
     <p>
       <span className="block text-xs text-muted">{label}</span>
-      <span className="font-semibold">{value}</span>
+      <span className={emphasized ? "font-bold underline underline-offset-2" : "font-semibold"}>{value}</span>
     </p>
   );
 }
