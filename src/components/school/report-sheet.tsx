@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { SchoolLogo } from "@/components/school/logo";
 import { liveReportLink } from "@/lib/school/brand";
-import type { Decorated, Exam, Grade, Profile, ReportExtras, Stream, Subject } from "@/lib/school/model";
-import { fmt } from "@/lib/school/model";
+import type { Band, Decorated, Exam, Grade, Profile, ReportExtras, Stream, Subject } from "@/lib/school/model";
+import { fmt, formatReportMark } from "@/lib/school/model";
 import { remarkBody, reportFootnote } from "@/lib/school/extras";
 
 export function ReportSheet({
@@ -10,6 +10,7 @@ export function ReportSheet({
   grade,
   stream,
   subjects,
+  bands = [],
   exams: allExams,
   row,
   closingDate,
@@ -23,6 +24,7 @@ export function ReportSheet({
   grade: Grade;
   stream?: Stream;
   subjects: Subject[];
+  bands?: Band[];
   exams: Exam[];
   row: Decorated;
   closingDate?: string;
@@ -94,7 +96,7 @@ export function ReportSheet({
                 return (
                   <tr key={subject.id} className="border-b border-line">
                     <td className="px-2 py-1.5">{subject.name}</td>
-                    {exams.map((exam) => <td key={exam.id} className="px-2 py-1.5">{show(cell?.byExam[exam.id])}</td>)}
+                    {exams.map((exam) => <td key={exam.id} className="px-2 py-1.5">{formatReportMark(cell?.byExam[exam.id], bands, profile.showMarkLevels !== false, Boolean(profile.showMarkPoints))}</td>)}
                     <td className="px-2 py-1.5">{cell?.avg == null ? "—" : fmt(cell.avg)}</td>
                     <td className="px-2 py-1.5">{cell?.points ?? "—"}</td>
                     <td className="px-2 py-1.5 font-semibold">{cell?.level ?? "—"}</td>

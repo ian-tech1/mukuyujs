@@ -133,7 +133,7 @@ export function PublicReport({ code }: { code: string }) {
       const qr = data.profile.showQr ? await qrFor(url) : "";
       const safeName = data.row.learner.fullName.trim().replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase() || "learner";
       const logo = await logoDataUrl(data.profile.logoData || "");
-      await downloadReportPdf(`${safeName}-${data.profile.academicYear}-${data.profile.termName}-report.pdf`.replace(/[^a-z0-9._-]+/gi, "-"), [{ profile: data.profile, grade: data.grade, stream: data.stream, subjects: data.subjects, exams: data.exams, row: data.row, extras: data.extras, closingDate: combined ? "" : data.calendar?.closingDate ?? "", openingDate: combined ? "" : data.calendar?.openingDate ?? "", title: reportTitle, periodLabel, showDates: !combined, includeAllExams: combined, qr, logo }], pdfOrientation);
+      await downloadReportPdf(`${safeName}-${data.profile.academicYear}-${data.profile.termName}-report.pdf`.replace(/[^a-z0-9._-]+/gi, "-"), [{ profile: data.profile, grade: data.grade, stream: data.stream, subjects: data.subjects, bands: data.bands, exams: data.exams, row: data.row, extras: data.extras, closingDate: combined ? "" : data.calendar?.closingDate ?? "", openingDate: combined ? "" : data.calendar?.openingDate ?? "", title: reportTitle, periodLabel, showDates: !combined, includeAllExams: combined, qr, logo }], pdfOrientation);
     } catch { window.print(); }
     finally { setDownloading(false); }
   }
@@ -179,6 +179,7 @@ export function PublicReport({ code }: { code: string }) {
           grade={data.grade}
           stream={data.stream}
           subjects={data.subjects}
+          bands={data.bands}
           exams={data.exams}
           row={data.row}
           closingDate={isCombined ? "" : data.calendar?.closingDate ?? ""}

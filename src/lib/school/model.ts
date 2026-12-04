@@ -80,6 +80,8 @@ export type Profile = {
   showTeacherInitials: boolean;
   showSubjectTeacherInitials: boolean;
   showSubjectRank: boolean;
+  showMarkLevels?: boolean;
+  showMarkPoints?: boolean;
   showSubjectSpotlight: boolean;
   showPreviousTerm: boolean;
   showAttendance: boolean;
@@ -352,6 +354,13 @@ export function bandFor(score: number, bands: Band[]): Band | null {
   const sorted = [...bands].sort((a, b) => b.minScore - a.minScore);
   for (const band of sorted) if (score + 1e-9 >= band.minScore) return band;
   return sorted[sorted.length - 1] ?? null;
+}
+
+export function formatReportMark(score: number | null | undefined, bands: Band[], showLevel = true, showPoints = false) {
+  if (score == null) return "—";
+  const band = bandFor(score, bands);
+  const details = [showLevel ? band?.code : null, showPoints && band ? `${band.points} pts` : null].filter(Boolean);
+  return details.length ? `${score} (${details.join(" · ")})` : String(score);
 }
 
 export function fmt(n: number | null | undefined, digits = 2) {

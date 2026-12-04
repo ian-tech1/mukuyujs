@@ -740,6 +740,7 @@ export const getWorkspace = createServerFn({ method: "GET" }).handler(async (): 
       show_qr as "showQr", show_chart as "showChart", show_remarks as "showRemarks", show_positions as "showPositions",
       report_exam_count as "reportExamCount", show_teacher_initials as "showTeacherInitials",
       show_subject_teacher_initials as "showSubjectTeacherInitials", show_subject_rank as "showSubjectRank",
+      show_mark_levels as "showMarkLevels", show_mark_points as "showMarkPoints",
       show_subject_spotlight as "showSubjectSpotlight", show_previous_term as "showPreviousTerm",
       show_attendance as "showAttendance", show_custom_remarks as "showCustomRemarks",
       color_t1 as "term1Color", color_t2 as "term2Color", color_t3 as "term3Color",
@@ -2034,6 +2035,7 @@ export const getPublicReport = createServerFn({ method: "GET" })
       showQr: boolean; showChart: boolean; showRemarks: boolean; showPositions: boolean;
       reportExamCount: number; showTeacherInitials: boolean;
       showSubjectTeacherInitials: boolean; showSubjectRank: boolean; showSubjectSpotlight: boolean;
+      showMarkLevels: boolean; showMarkPoints: boolean;
       showPreviousTerm: boolean; showAttendance: boolean; showCustomRemarks: boolean;
       term1Color: string; term2Color: string; term3Color: string; whatsappGroupEnabled: boolean; whatsappGroupUrl: string; whatsappGroupLabel: string;
     }>`
@@ -2046,6 +2048,7 @@ export const getPublicReport = createServerFn({ method: "GET" })
         show_qr as "showQr", show_chart as "showChart", show_remarks as "showRemarks", show_positions as "showPositions",
         report_exam_count as "reportExamCount", show_teacher_initials as "showTeacherInitials",
       show_subject_teacher_initials as "showSubjectTeacherInitials", show_subject_rank as "showSubjectRank",
+      show_mark_levels as "showMarkLevels", show_mark_points as "showMarkPoints",
       show_subject_spotlight as "showSubjectSpotlight", show_previous_term as "showPreviousTerm",
       show_attendance as "showAttendance", show_custom_remarks as "showCustomRemarks",
         color_t1 as "term1Color", color_t2 as "term2Color", color_t3 as "term3Color", whatsapp_group_enabled as "whatsappGroupEnabled", whatsapp_group_url as "whatsappGroupUrl", whatsapp_group_label as "whatsappGroupLabel"
@@ -2108,6 +2111,7 @@ export const getPublicReport = createServerFn({ method: "GET" })
       reportStreams = book.streams;
       placed = { ...learner, gradeId: reportGradeId, streamId: reportStreamId };
     }
+    if (!reportBands.length) reportBands = await sql<Band>`select min_score as "minScore", code, points, subject_remark as "subjectRemark", head_remark as "headRemark", class_remark as "classRemark" from grading_bands order by min_score desc`;
     const grades = await sql<{ id: string; name: string; level: number; reportTitle: string }>`
       select id, name, level, report_title as "reportTitle" from grades where id = ${reportGradeId}`;
     if (!row || !grades[0]) return null;
@@ -2145,7 +2149,7 @@ export const getPublicReport = createServerFn({ method: "GET" })
     const extras: ReportExtras = { initials, previousMean, termNote: notes[0] ?? null, customRemarks };
     const feedbackSettings = (await sql<{ recipientScope: "teacher" | "class_teacher" | "admin" | "super_admin"; allowTeacherSelection: boolean; autoreplyEnabled: boolean }>`select recipient_scope as "recipientScope", allow_teacher_selection as "allowTeacherSelection", autoreply_enabled as "autoreplyEnabled" from qr_feedback_settings where id=1`)[0] ?? { recipientScope: "class_teacher" as const, allowTeacherSelection: true, autoreplyEnabled: false };
     const feedbackTeachers = feedbackSettings.allowTeacherSelection ? await sql<{id:string;fullName:string;subjectName:string}>`select u.id,u.full_name as "fullName",string_agg(distinct case when a.kind='class_teacher' then 'Class teacher' when a.kind='subject_teacher' then coalesce(sb.name,'Subject') || ' teacher' when a.kind='hod' then 'Head of department' else 'Teacher' end, ', ' order by case when a.kind='class_teacher' then 'Class teacher' when a.kind='subject_teacher' then coalesce(sb.name,'Subject') || ' teacher' when a.kind='hod' then 'Head of department' else 'Teacher' end) as "subjectName" from assignments a join users u on u.id=a.user_id and u.active=true left join subjects sb on sb.id=a.subject_id where (a.grade_id is null or a.grade_id=${reportGradeId}) and (a.stream_id is null or a.stream_id=${reportStreamId}) and a.kind in ('class_teacher','subject_teacher','hod') group by u.id,u.full_name order by u.full_name` : [];
-    return { profile, grade: grades[0], stream, subjects: reportSubjects, exams: reportExams, row, extras, calendar: reportCalendar[0] ?? null, reportPeriods: { years, terms, exams: allExamsForOptions, termAssessments }, feedbackSettings, feedbackTeachers };
+    return { profile, grade: grades[0], stream, subjects: reportSubjects, exams: reportExams, bands: reportBands, row, extras, calendar: reportCalendar[0] ?? null, reportPeriods: { years, terms, exams: allExamsForOptions, termAssessments }, feedbackSettings, feedbackTeachers };
   });
 
 export const getParentReportOptions = createServerFn({ method: "GET" })
@@ -2350,6 +2354,8 @@ export const saveReportOptions = createServerFn({ method: "POST" })
     showTeacherInitials: boolean;
     showSubjectTeacherInitials?: boolean;
     showSubjectRank?: boolean;
+    showMarkLevels?: boolean;
+    showMarkPoints?: boolean;
     showSubjectSpotlight?: boolean;
     showPreviousTerm?: boolean;
     showAttendance?: boolean;
@@ -2367,6 +2373,8 @@ export const saveReportOptions = createServerFn({ method: "POST" })
       show_teacher_initials = ${Boolean(data.showTeacherInitials)},
       show_subject_teacher_initials = ${Boolean(data.showSubjectTeacherInitials)},
       show_subject_rank = ${Boolean(data.showSubjectRank)},
+      show_mark_levels = ${data.showMarkLevels !== false},
+      show_mark_points = ${Boolean(data.showMarkPoints)},
       show_subject_spotlight = ${Boolean(data.showSubjectSpotlight)},
       show_previous_term = ${Boolean(data.showPreviousTerm)},
       show_attendance = ${Boolean(data.showAttendance)},

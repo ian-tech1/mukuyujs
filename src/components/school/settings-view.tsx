@@ -638,6 +638,8 @@ function ReportOptionsCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "
   const [showInitials, setShowInitials] = useState(Boolean(ws.profile.showTeacherInitials));
   const [showSubjectInitials, setShowSubjectInitials] = useState(Boolean(ws.profile.showSubjectTeacherInitials));
   const [showRank, setShowRank] = useState(Boolean(ws.profile.showSubjectRank));
+  const [showMarkLevels, setShowMarkLevels] = useState(ws.profile.showMarkLevels !== false);
+  const [showMarkPoints, setShowMarkPoints] = useState(Boolean(ws.profile.showMarkPoints));
   const [showSpotlight, setShowSpotlight] = useState(Boolean(ws.profile.showSubjectSpotlight));
   const [showPrevious, setShowPrevious] = useState(Boolean(ws.profile.showPreviousTerm));
   const [showAttendance, setShowAttendance] = useState(Boolean(ws.profile.showAttendance));
@@ -657,6 +659,8 @@ function ReportOptionsCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "
         showTeacherInitials: showInitials,
         showSubjectTeacherInitials: showSubjectInitials,
         showSubjectRank: showRank,
+        showMarkLevels,
+        showMarkPoints,
         showSubjectSpotlight: showSpotlight,
         showPreviousTerm: showPrevious,
         showAttendance,
@@ -666,7 +670,7 @@ function ReportOptionsCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "
     } catch (error) { flash(errText(error), true); }
   }}>
     <h2 className="font-serif text-xl text-navy">Advanced report layout</h2>
-    <p className="text-sm text-muted">Super admin and deputy super admins can control how many CAT/exam columns appear on report cards. Add the CAT entries under Exams first. New lines below stay off until you tick them, so cards you already print do not change.</p>
+    <p className="text-sm text-muted">Super admin and deputy super admins can control report-card columns and details. Add CAT entries under Exams first. CAT mark levels are shown by default; CAT mark points and other optional details stay hidden unless enabled.</p>
     <label className="block text-sm font-medium">Number of CATs/exams to show on report cards
       <select className={inputClass + " mt-1 block w-full max-w-xs"} value={count} onChange={(event) => setCount(event.target.value)}>
         {Array.from({ length: Math.max(1, Math.min(10, ws.exams.length)) }, (_, i) => String(i + 1)).map((n) => <option key={n} value={n}>{n} {Number(n) === 1 ? "CAT" : "CATs"}</option>)}
@@ -675,6 +679,8 @@ function ReportOptionsCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showInitials} onChange={(event) => setShowInitials(event.target.checked)} /> Show assigned class-teacher initials after the remarks section</label>
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showSubjectInitials} onChange={(event) => setShowSubjectInitials(event.target.checked)} /> Show each subject teacher's initials after that subject's remarks</label>
     <p className="text-xs text-muted">Class-teacher initials stay where they are, after the class-teacher remarks. Subject-teacher initials are different: they sit at the end of each subject row, after that subject's remark. Untick the box to remove them.</p>
+    <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showMarkLevels} onChange={(event) => setShowMarkLevels(event.target.checked)} /> Show each CAT/exam mark's grade level beside the mark</label>
+    <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showMarkPoints} onChange={(event) => setShowMarkPoints(event.target.checked)} /> Show each CAT/exam mark's points beside the mark</label>
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showRank} onChange={(event) => setShowRank(event.target.checked)} /> Show each subject's position in the stream</label>
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showSpotlight} onChange={(event) => setShowSpotlight(event.target.checked)} /> Show the best subject and the subject that needs attention</label>
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showPrevious} onChange={(event) => setShowPrevious(event.target.checked)} /> Show the previous term mean</label>

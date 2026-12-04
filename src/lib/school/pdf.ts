@@ -1,5 +1,5 @@
-import type { Decorated, Exam, Grade, Profile, ReportExtras, Stream, Subject } from "@/lib/school/model";
-import { fmt } from "@/lib/school/model";
+import type { Band, Decorated, Exam, Grade, Profile, ReportExtras, Stream, Subject } from "@/lib/school/model";
+import { fmt, formatReportMark } from "@/lib/school/model";
 import { remarkBody, reportFootnote } from "@/lib/school/extras";
 import { chunkMarklistRows } from "@/lib/school/marklist.ts";
 import { meritPdfLetterheadLayout, paginateMeritAnalyticsItems, paginateMeritTextLines, paginateSubjectLevelRows, subjectLevelBandCode, subjectLevelSubjectColumnWidth, subjectLevelSubjectSections, SUBJECT_LEVEL_ROW_HEIGHT_MM, type MeritPdfLetterheadLineCounts } from "@/lib/school/merit-pdf-layout.ts";
@@ -9,6 +9,7 @@ type DrawInput = {
   grade: Grade;
   stream: Stream | undefined;
   subjects: Subject[];
+  bands?: Band[];
   exams: Exam[];
   row: Decorated;
   qr: string;
@@ -141,6 +142,7 @@ function drawMeritPdfLetterhead(
 
 function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   const { profile, grade, stream, subjects, row, qr, logo } = input;
+  const bands = input.bands ?? [];
   const exams = input.includeAllExams ? input.exams : input.exams.slice(0, Math.max(1, Math.min(profile.reportExamCount || 2, input.exams.length)));
   const navy: [number, number, number] = [14, 42, 74];
   const info: [number, number, number] = [29, 78, 137];
@@ -249,7 +251,7 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
     const rank = row.subjectRanks?.[subject.id];
     const values = [
       subject.name,
-      ...exams.map((exam) => cell?.byExam[exam.id] == null ? "" : String(cell.byExam[exam.id])),
+      ...exams.map((exam) => cell?.byExam[exam.id] == null ? "" : formatReportMark(cell.byExam[exam.id], bands, profile.showMarkLevels !== false, Boolean(profile.showMarkPoints))),
       cell?.avg == null ? "" : fmt(cell.avg),
       cell?.points == null ? "" : String(cell.points),
       cell?.level ?? "",
@@ -303,33 +305,36 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
     });
   }
 
-  doc.setFontSize(5.8);
-  doc.text(doc.splitTextToSize(`CAT TOTALS: ${exams.map((exam) => `${exam.name} ${row.totals[exam.id] ?? 0}`).join(" | ")}`, 130), 78, foot + 5);
+  exams.forEach((exam, index) => {
+    const position = row.byExam[exam.id];
+    doc.text(`${exam.name} TOTAL: ${row.totals[exam.id] ?? "—"}   POSITION: ${position?.position ?? "—"} / ${position?.outOf ?? row.overall.outOf}`, 78, foot + 5 + index * 4);
+  });
+  const summaryY = foot + 5 + exams.length * 4;
   doc.setFontSize(7.5);
-  doc.text(`AVERAGE TOTAL: ${fmt(row.avgTotal)}   MEAN: ${fmt(row.avgMean)}`, 78, foot + 11);
-  doc.text(`OVERALL POSITION: ${row.overall.position ?? "—"} / ${row.overall.outOf}   TOTAL POINTS: ${row.totalPoints ?? "—"}`, 78, foot + 16);
+  doc.text(`AVERAGE TOTAL: ${fmt(row.avgTotal)}   MEAN: ${fmt(row.avgMean)}`, 78, summaryY);
+  doc.text(`OVERALL POSITION: ${row.overall.position ?? "—"} / ${row.overall.outOf}   TOTAL POINTS: ${row.totalPoints ?? "—"}`, 78, summaryY + 5);
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(7);
-  doc.text("HEADTEACHER /", 78, foot + 22);
-  doc.text("DEPUTY HEADTEACHER", 78, foot + 26);
+  doc.text("HEADTEACHER /", 78, summaryY + 11);
+  doc.text("DEPUTY HEADTEACHER", 78, summaryY + 15);
   doc.setFont("helvetica", "italic");
   doc.setFontSize(7.5);
-  doc.text(row.headRemark ?? "", 120, foot + 24);
+  doc.text(row.headRemark ?? "", 120, summaryY + 13);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(7);
-  doc.text("CLASS TEACHER'S NAME", 78, foot + 32);
+  doc.text("CLASS TEACHER'S NAME", 78, summaryY + 21);
   doc.setFont("helvetica", "normal");
-  doc.text(stream?.classTeacherLabel || "—", 120, foot + 32);
+  doc.text(stream?.classTeacherLabel || "—", 120, summaryY + 21);
   doc.setFont("helvetica", "bold");
-  doc.text("REMARKS", 78, foot + 37);
+  doc.text("REMARKS", 78, summaryY + 26);
   doc.setFont("helvetica", "italic");
-  doc.text(row.classRemark ?? "", 120, foot + 37);
+  doc.text(row.classRemark ?? "", 120, summaryY + 26);
   if (profile.showTeacherInitials) {
     doc.setFont("helvetica", "bold");
-    doc.text("TEACHER INITIALS", 78, foot + 42);
+    doc.text("TEACHER INITIALS", 78, summaryY + 31);
     doc.setFont("helvetica", "normal");
-    doc.text(stream?.classTeacherInitials || "Not recorded", 120, foot + 42);
+    doc.text(stream?.classTeacherInitials || "Not recorded", 120, summaryY + 31);
   }
   doc.setFont("helvetica", "normal");
   doc.text("PARENT'S SIGN  ______________________________", 8, 200);
