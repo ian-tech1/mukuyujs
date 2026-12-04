@@ -9,7 +9,9 @@ import {
   listPortalCommunications,
   listSentCommunications,
   markCommunicationRead,
+  markPortalCommunicationsRead,
   publishNewsletter,
+  replyToCommunication,
   sendParentTeacherMessage,
 } from "@/lib/school/api";
 
@@ -41,6 +43,7 @@ type Message = {
   createdAt: string;
   readAt: string | null;
   senderName: string;
+  senderEmail: string;
 };
 type SentMessage = Message & { recipientCount: number; readCount: number };
 type Receipt = { userId: string; fullName: string; role: string; readAt: string | null };
@@ -60,6 +63,9 @@ export function CommunicationsView({
   const [receipts, setReceipts] = useState<Record<string, Receipt[]>>({});
   const [receiptOpen, setReceiptOpen] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
+  const [replyOpen, setReplyOpen] = useState<Record<string, boolean>>({});
+  const [replyText, setReplyText] = useState<Record<string, string>>({});
+  const [replyEmail, setReplyEmail] = useState<Record<string, boolean>>({});
 
   const [noticeTitle, setNoticeTitle] = useState("");
   const [noticeBody, setNoticeBody] = useState("");
@@ -93,7 +99,18 @@ export function CommunicationsView({
       listSentCommunications({ data: { kind } }),
     ]);
     setOptions(nextOptions as Options);
-    setInbox(nextInbox as Message[]);
+    let nextMessages = nextInbox as Message[];
+    const unreadIds = kind === "notification" ? nextMessages.filter((message) => !message.readAt).map((message) => message.id) : [];
+    if (unreadIds.length) {
+      try {
+        await markPortalCommunicationsRead({ data: { ids: unreadIds } });
+        const readAt = new Date().toISOString();
+        nextMessages = nextMessages.map((message) => unreadIds.includes(message.id) ? { ...message, readAt } : message);
+      } catch (error) {
+        flash(errText(error), true);
+      }
+    }
+    setInbox(nextMessages);
     setSent(nextSent as SentMessage[]);
     onCountsChanged?.();
   }
@@ -105,10 +122,22 @@ export function CommunicationsView({
       listPortalCommunications({ data: { kind } }),
       listSentCommunications({ data: { kind } }),
     ])
-      .then(([nextOptions, nextInbox, nextSent]) => {
+      .then(async ([nextOptions, nextInbox, nextSent]) => {
         if (!active) return;
         setOptions(nextOptions as Options);
-        setInbox(nextInbox as Message[]);
+        let nextMessages = nextInbox as Message[];
+        const unreadIds = kind === "notification" ? nextMessages.filter((message) => !message.readAt).map((message) => message.id) : [];
+        if (unreadIds.length) {
+          try {
+            await markPortalCommunicationsRead({ data: { ids: unreadIds } });
+            const readAt = new Date().toISOString();
+            nextMessages = nextMessages.map((message) => unreadIds.includes(message.id) ? { ...message, readAt } : message);
+          } catch (error) {
+            if (active) flash(errText(error), true);
+          }
+        }
+        if (!active) return;
+        setInbox(nextMessages);
         setSent(nextSent as SentMessage[]);
         onCountsChanged?.();
       })
@@ -126,6 +155,32 @@ export function CommunicationsView({
       await reload();
     } catch (error) {
       flash(errText(error), true);
+    }
+  }
+
+  async function submitReply(event: FormEvent<HTMLFormElement>, message: Message) {
+    event.preventDefault();
+    const body = (replyText[message.id] ?? "").trim();
+    if (!body) {
+      flash("Write a reply first.", true);
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await replyToCommunication({
+        data: { id: message.id, body, alsoEmail: Boolean(replyEmail[message.id]) },
+      });
+      setReplyText((current) => ({ ...current, [message.id]: "" }));
+      setReplyEmail((current) => ({ ...current, [message.id]: false }));
+      setReplyOpen((current) => ({ ...current, [message.id]: false }));
+      flash(
+        `Reply sent to ${message.senderName} in the portal.${result.emailRequested ? ` Email: ${result.emailSent} sent, ${result.emailFailed} failed.` : " You can also reply using your email app."}`,
+      );
+      await reload();
+    } catch (error) {
+      flash(errText(error), true);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -270,6 +325,52 @@ export function CommunicationsView({
                   <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-6 text-ink">
                     {message.body}
                   </p>
+                  {!sentList && message.kind !== "newsletter" ? (
+                    <div className="mt-3 space-y-3 border-t border-line pt-3">
+                      <div className="flex flex-wrap items-center gap-3 text-sm">
+                        <button
+                          type="button"
+                          className="font-semibold text-info underline"
+                          aria-expanded={Boolean(replyOpen[message.id])}
+                          onClick={() => setReplyOpen((current) => ({ ...current, [message.id]: !current[message.id] }))}
+                        >
+                          {replyOpen[message.id] ? "Close portal reply" : "Reply in portal"}
+                        </button>
+                        {message.senderEmail ? (
+                          <a
+                            className="font-semibold text-info underline"
+                            href={`mailto:${encodeURIComponent(message.senderEmail)}?subject=${encodeURIComponent(`Re: ${message.title}`)}&body=${encodeURIComponent(`Replying to: ${message.title}\n\n`)}`}
+                          >
+                            Reply by email
+                          </a>
+                        ) : null}
+                      </div>
+                      {replyOpen[message.id] ? (
+                        <form className="space-y-2" onSubmit={(event) => void submitReply(event, message)}>
+                          <textarea
+                            className={inputTall}
+                            value={replyText[message.id] ?? ""}
+                            onChange={(event) => setReplyText((current) => ({ ...current, [message.id]: event.target.value }))}
+                            placeholder={`Reply to ${message.senderName}`}
+                            maxLength={4000}
+                            required
+                          />
+                          <label className="flex items-start gap-2 text-sm text-muted">
+                            <input
+                              type="checkbox"
+                              className="mt-1 size-4 accent-navy"
+                              checked={Boolean(replyEmail[message.id])}
+                              onChange={(event) => setReplyEmail((current) => ({ ...current, [message.id]: event.target.checked }))}
+                            />
+                            <span>Also email a copy of this reply to the sender.</span>
+                          </label>
+                          <button className={btnClass} type="submit" disabled={busy}>
+                            {busy ? "Sending…" : "Send reply"}
+                          </button>
+                        </form>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
                 {!sentList && !message.readAt ? (
                   <button
@@ -352,7 +453,7 @@ export function CommunicationsView({
         <p className="mt-1 max-w-3xl text-sm text-muted">
           {isNewsletter
             ? "School and class updates for parents and students, published directly to their portals."
-            : "Read portal notices and messages. Unread counts are personal to your account; senders can see per-recipient read receipts."}
+            : "Opening this page marks visible notifications as read. Reply in the portal or use your email app; senders can see per-recipient read receipts."}
         </p>
       </header>
 

@@ -3582,9 +3582,9 @@ export const listPortalCommunications = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     const me = await requireActor();
     const sql = await getSql();
-    return sql<{ id: string; title: string; body: string; kind: CommunicationKind; scopeLabel: string; createdAt: string; readAt: string | null; senderName: string }>`
+    return sql<{ id: string; title: string; body: string; kind: CommunicationKind; scopeLabel: string; createdAt: string; readAt: string | null; senderName: string; senderEmail: string }>`
       select n.id, n.title, n.body, n.kind, n.scope_label as "scopeLabel", n.created_at as "createdAt",
-        nr.read_at as "readAt", coalesce(u.full_name, 'School staff') as "senderName"
+        nr.read_at as "readAt", coalesce(u.full_name, 'School staff') as "senderName", coalesce(u.email, '') as "senderEmail"
       from notification_recipients nr join notifications n on n.id = nr.notification_id
       left join users u on u.id = n.from_user
       where nr.user_id = ${me.id} and (${data.kind} = 'newsletter' and n.kind = 'newsletter'
@@ -3617,6 +3617,67 @@ export const markCommunicationRead = createServerFn({ method: "POST" })
       where notification_id = ${data.id} and user_id = ${me.id} returning notification_id`;
     if (!rows[0]) throw new Error("This message is not addressed to your account.");
     return { ok: true };
+  });
+
+export const markPortalCommunicationsRead = createServerFn({ method: "POST" })
+  .validator((input: { ids: string[] }) => input)
+  .handler(async ({ data }) => {
+    const me = await requireActor();
+    if (!Array.isArray(data.ids)) throw new Error("Choose notifications to mark as read.");
+    const ids = [...new Set(data.ids.filter((id) => typeof id === "string").map((id) => id.trim()).filter(Boolean))];
+    if (ids.length > 200) throw new Error("Open no more than 200 notifications at a time.");
+    if (!ids.length) return { ok: true, readCount: 0 };
+    const sql = await getSql();
+    const rows = await sql<{ notificationId: string }>`
+      update notification_recipients nr set read_at = coalesce(nr.read_at, now())
+      from notifications n
+      where n.id = nr.notification_id and nr.user_id = ${me.id}
+        and nr.notification_id = any(${ids}::text[]) and n.kind <> 'newsletter'
+      returning nr.notification_id as "notificationId"`;
+    return { ok: true, readCount: rows.length };
+  });
+
+export const replyToCommunication = createServerFn({ method: "POST" })
+  .validator((input: { id: string; body: string; recipientId?: string; alsoEmail?: boolean }) => input)
+  .handler(async ({ data }) => {
+    const me = await requireActor();
+    const body = data.body?.trim() ?? "";
+    if (!body || body.length > 4000) throw new Error("Write a reply of up to 4,000 characters.");
+    const sql = await getSql();
+    const original = await sql<{ fromUser: string; title: string; kind: CommunicationKind }>`
+      select from_user as "fromUser", title, kind from notifications where id = ${data.id}`;
+    if (!original[0]) throw new Error("Notification not found.");
+    if (original[0].kind === "newsletter") throw new Error("Newsletters cannot be replied to as notifications.");
+
+    let targetId: string;
+    if (original[0].fromUser === me.id) {
+      if (!data.recipientId) throw new Error("Choose a recipient for this reply.");
+      const recipientRow = await sql<{ userId: string }>`select user_id as "userId" from notification_recipients
+        where notification_id = ${data.id} and user_id = ${data.recipientId}`;
+      if (!recipientRow[0]) throw new Error("That person did not receive this notification.");
+      targetId = data.recipientId;
+    } else {
+      const recipientRow = await sql<{ userId: string }>`select user_id as "userId" from notification_recipients
+        where notification_id = ${data.id} and user_id = ${me.id}`;
+      if (!recipientRow[0]) throw new Error("You cannot reply to a notification that was not sent to your account.");
+      targetId = original[0].fromUser;
+    }
+    if (targetId === me.id) throw new Error("Choose another person to reply to.");
+
+    const recipients = await sql<CommunicationRecipient>`select id, email, full_name as "fullName", role
+      from users where id = ${targetId} and active = true`;
+    if (!recipients[0]) throw new Error("The person you are replying to is no longer active.");
+    const title = original[0].title.startsWith("Re: ") ? original[0].title : `Re: ${original[0].title}`;
+    const id = await saveCommunication(sql, me, recipients, {
+      title,
+      body,
+      kind: "notification",
+      scopeLabel: `Reply to: ${original[0].title}`,
+      toRole: recipients[0].role,
+      toUser: recipients[0].id,
+    });
+    const delivery = await optionallyEmailCommunication(sql, recipients, title, body, Boolean(data.alsoEmail));
+    return { ok: true, id, ...delivery };
   });
 
 export const listCommunicationReceipts = createServerFn({ method: "GET" })
