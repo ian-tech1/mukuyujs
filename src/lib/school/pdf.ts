@@ -386,11 +386,19 @@ function drawChart(
       exams[1] ? cell?.byExam[exams[1].id] : null,
       cell?.avg ?? null,
     ];
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(4);
+    doc.setTextColor(25, 35, 48);
     scores.forEach((score, series) => {
-      const height = Math.max(0, Math.min(100, score ?? 0)) / 100 * (h - 8);
+      const height = Math.max(0, Math.min(100, score ?? 0)) / 100 * (h - 10);
       doc.setFillColor(...colors[series]);
       const bx = x + index * gap + 1.2 + series * 2.3;
-      doc.rect(bx, y + h - 5 - height, 2.1, height, "F");
+      const barTop = y + h - 5 - height;
+      doc.rect(bx, barTop, 2.1, height, "F");
+      if (score != null) {
+        const label = Number.isInteger(score) ? String(score) : String(Number(score.toFixed(1)));
+        doc.text(label, bx + 1.05, barTop - 0.8, { align: "center", maxWidth: gap / 3 });
+      }
     });
     doc.setFillColor(255, 255, 255);
     doc.rect(x + index * gap, y + h - 5.2, gap, 5.2, "F");

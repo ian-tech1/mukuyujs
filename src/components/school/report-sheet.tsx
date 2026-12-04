@@ -188,9 +188,16 @@ function MiniChart({ subjects, exams, row }: { subjects: Subject[]; exams: Exam[
           const colors = ["bg-info", "bg-brass", "bg-muted"];
           return (
             <div key={subject.id} className="flex h-full flex-1 items-end gap-px">
-              {bars.map((score, index) => (
-                <span key={index} className={`${colors[index]} w-full`} style={{ height: `${Math.max(2, score ?? 0)}%` }} />
-              ))}
+              {bars.map((score, index) => {
+                const barHeight = Math.max(2, Math.min(100, score ?? 0) * 0.78);
+                const label = score == null ? "" : Number.isInteger(score) ? String(score) : String(Number(score.toFixed(1)));
+                return (
+                  <div key={index} className="relative flex h-full min-w-0 flex-1 items-end justify-center">
+                    {label ? <span className="absolute z-10 whitespace-nowrap text-[6px] font-semibold leading-none text-ink" style={{ bottom: `${barHeight + 1}%` }}>{label}</span> : null}
+                    <span className={`${colors[index]} w-full`} style={{ height: `${barHeight}%` }} />
+                  </div>
+                );
+              })}
             </div>
           );
         })}
