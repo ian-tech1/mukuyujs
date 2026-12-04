@@ -20,6 +20,7 @@ export function ResultsView({ ws, flash }: Gate) {
   const allExams = useMemo(() => [...ws.exams].sort((a, b) => a.sort - b.sort), [ws.exams]);
   const period = useSchoolPeriod(ws);
   const profileForPeriod = { ...ws.profile, activeYearId: period.yearId, activeTermId: period.termId, academicYear: ws.years.find((year) => year.id === period.yearId)?.name ?? ws.profile.academicYear, termName: ws.terms.find((term) => term.id === period.termId)?.name ?? ws.profile.termName, reportTitle: period.calendar?.reportTitle || ws.profile.reportTitle };
+  const [markOptions, setMarkOptions] = useState(() => ({ showMarkLevels: ws.profile.showMarkLevels !== false, showMarkPoints: Boolean(ws.profile.showMarkPoints) }));
   const configuredAssessments = ws.termAssessments.filter((item) => item.yearId === period.yearId && item.termId === period.termId);
   const activeExamIds = configuredAssessments.length ? new Set(configuredAssessments.filter((item) => item.active).map((item) => item.examId)) : null;
   const exams = allExams.filter((exam) => !activeExamIds || activeExamIds.has(exam.id));
@@ -135,7 +136,7 @@ export function ResultsView({ ws, flash }: Gate) {
             const qr = ws.profile.showQr ? await qrFor(link) : "";
             const logo = await logoDataUrl(ws.profile.logoData);
             await downloadReportPdf(`${row.learner.fullName}.pdf`.replace(/\s+/g, "_"), [{
-              profile: reportProfile, grade, stream, subjects, bands: ws.bands, exams: reportExams, row, qr, logo,
+              profile: { ...reportProfile, ...markOptions }, grade, stream, subjects, bands: ws.bands, exams: reportExams, row, qr, logo,
               closingDate: isCombined ? "" : calendar?.closingDate ?? "", openingDate: isCombined ? "" : calendar?.openingDate ?? "", title: reportTitle,
               periodLabel: isCombined ? showTermNames ? `${yearName} · ${selectedTermNames.join(", ")}` : `ACADEMIC YEAR ${yearName}` : `${yearName} · ${profileForPeriod.termName}`,
               showDates: !isCombined, includeAllExams: isCombined,
@@ -165,7 +166,7 @@ export function ResultsView({ ws, flash }: Gate) {
         />
       </div>
       {ws.profile.whatsappGroupEnabled && ws.profile.whatsappGroupUrl ? <a className="block rounded-xl border-2 border-[#128C7E] bg-[#25D366] px-4 py-4 text-center text-base font-extrabold text-white shadow-lg ring-2 ring-[#25D366]/30 transition hover:brightness-95" aria-label={ws.profile.whatsappGroupLabel || `Tap to join ${ws.profile.name} WhatsApp group`} href={ws.profile.whatsappGroupUrl} target="_blank" rel="noreferrer"><span className="block text-xs uppercase tracking-widest text-white/90">School community</span><span className="mt-1 block">{ws.profile.whatsappGroupLabel || `Tap to join ${ws.profile.name} WhatsApp group`}</span></a> : null}
-      {row ? <ReportSheet profile={reportProfile} grade={grade} stream={stream} subjects={subjects} bands={ws.bands} exams={reportExams} row={row} closingDate={isCombined ? "" : calendar?.closingDate ?? ""} openingDate={isCombined ? "" : calendar?.openingDate ?? ""} title={reportTitle} extras={extras} includeAllExams={isCombined} showDates={!isCombined} /> : <p className="text-sm text-muted">{combinedLoading ? "Building the selected report card…" : combinedError || (isCombined ? "Choose at least one term and exam to display a combined report card." : "Marks for this term have not been entered.")}</p>}
+      {row ? <ReportSheet profile={reportProfile} grade={grade} stream={stream} subjects={subjects} bands={ws.bands} exams={reportExams} row={row} closingDate={isCombined ? "" : calendar?.closingDate ?? ""} openingDate={isCombined ? "" : calendar?.openingDate ?? ""} title={reportTitle} extras={extras} includeAllExams={isCombined} showDates={!isCombined} markOptions={markOptions} onMarkOptionsChange={setMarkOptions} /> : <p className="text-sm text-muted">{combinedLoading ? "Building the selected report card…" : combinedError || (isCombined ? "Choose at least one term and exam to display a combined report card." : "Marks for this term have not been entered.")}</p>}
       {ws.me.role === "parent" && row && learner.publicCode && parentOptions ? <QrParentFeedback code={learner.publicCode} learnerName={learner.fullName} gradeName={grade.name} streamName={stream?.name ?? "Stream not listed"} settings={parentOptions.feedbackSettings} teachers={parentOptions.feedbackTeachers} /> : null}
     </div>
   );

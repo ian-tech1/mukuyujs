@@ -19,6 +19,8 @@ export function ReportSheet({
   extras,
   includeAllExams = false,
   showDates = true,
+  markOptions,
+  onMarkOptionsChange,
 }: {
   profile: Profile;
   grade: Grade;
@@ -33,8 +35,11 @@ export function ReportSheet({
   extras?: ReportExtras;
   includeAllExams?: boolean;
   showDates?: boolean;
+  markOptions?: { showMarkLevels: boolean; showMarkPoints: boolean };
+  onMarkOptionsChange?: (options: { showMarkLevels: boolean; showMarkPoints: boolean }) => void;
 }) {
   const exams = includeAllExams ? allExams : allExams.slice(0, Math.max(1, Math.min(profile.reportExamCount || 2, allExams.length)));
+  const visibleMarkOptions = markOptions ?? { showMarkLevels: profile.showMarkLevels !== false, showMarkPoints: Boolean(profile.showMarkPoints) };
   const termColor = profile.activeTermId === "t1" ? (profile.term1Color || "#1d4e89") : profile.activeTermId === "t2" ? (profile.term2Color || "#9a7430") : (profile.term3Color || "#1f7a4d");
   const link = liveReportLink(profile.publicBaseUrl, row.learner.publicCode || "");
   const qr = useQr(profile.showQr ? link : "");
@@ -45,6 +50,12 @@ export function ReportSheet({
   const footnote = reportFootnote(profile, row, subjects, extras);
   const showRank = Boolean(profile.showSubjectRank);
   return (
+    <div>
+    {onMarkOptionsChange ? <div className="mb-2 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-md border border-line bg-card px-3 py-2 text-xs print:hidden" role="group" aria-label="Report card mark display settings">
+      <span className="font-semibold text-navy">Mark display:</span>
+      <label className="flex items-center gap-1.5"><input type="checkbox" checked={visibleMarkOptions.showMarkLevels} onChange={(event) => onMarkOptionsChange({ ...visibleMarkOptions, showMarkLevels: event.target.checked })} /> Show levels</label>
+      <label className="flex items-center gap-1.5"><input type="checkbox" checked={visibleMarkOptions.showMarkPoints} onChange={(event) => onMarkOptionsChange({ ...visibleMarkOptions, showMarkPoints: event.target.checked })} /> Show points</label>
+    </div> : null}
     <article className="report-print-area overflow-hidden rounded-md border border-ink bg-card text-ink shadow-card">
       <header className="grid grid-cols-[4.5rem_1fr_4.5rem] items-center gap-2 border-b border-brass bg-card px-3 py-3 text-navy sm:grid-cols-[5.5rem_1fr_5.5rem] sm:px-5">
         <SchoolLogo src={logo} className="size-16 sm:size-20" />
@@ -96,7 +107,7 @@ export function ReportSheet({
                 return (
                   <tr key={subject.id} className="border-b border-line">
                     <td className="px-2 py-1.5">{subject.name}</td>
-                    {exams.map((exam) => <td key={exam.id} className="px-2 py-1.5">{formatReportMark(cell?.byExam[exam.id], bands, profile.showMarkLevels !== false, Boolean(profile.showMarkPoints))}</td>)}
+                    {exams.map((exam) => <td key={exam.id} className="px-2 py-1.5">{formatReportMark(cell?.byExam[exam.id], bands, visibleMarkOptions.showMarkLevels, visibleMarkOptions.showMarkPoints)}</td>)}
                     <td className="px-2 py-1.5">{cell?.avg == null ? "—" : fmt(cell.avg)}</td>
                     <td className="px-2 py-1.5">{cell?.points ?? "—"}</td>
                     <td className="px-2 py-1.5 font-semibold">{cell?.level ?? "—"}</td>
@@ -148,6 +159,7 @@ export function ReportSheet({
         </div>
       </div>
     </article>
+    </div>
   );
 }
 

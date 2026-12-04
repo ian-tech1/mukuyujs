@@ -19,6 +19,7 @@ export function ReportsView({ ws, flash, refresh, beginActivity }: Gate) {
   const period = useSchoolPeriod(ws);
   const reportExamChoices = useMemo(() => buildReportExamChoices(period.yearId, ws.terms, allExams, ws.termAssessments), [period.yearId, ws.terms, allExams, ws.termAssessments]);
   const profileForPeriod = { ...ws.profile, activeYearId: period.yearId, activeTermId: period.termId, academicYear: ws.years.find((year) => year.id === period.yearId)?.name ?? ws.profile.academicYear, termName: ws.terms.find((term) => term.id === period.termId)?.name ?? ws.profile.termName, reportTitle: period.calendar?.reportTitle || ws.profile.reportTitle };
+  const [markOptions, setMarkOptions] = useState(() => ({ showMarkLevels: ws.profile.showMarkLevels !== false, showMarkPoints: Boolean(ws.profile.showMarkPoints) }));
   const configuredAssessments = ws.termAssessments.filter((item) => item.yearId === period.yearId && item.termId === period.termId);
   const activeExamIds = configuredAssessments.length ? new Set(configuredAssessments.filter((item) => item.active).map((item) => item.examId)) : null;
   const exams = allExams.filter((exam) => !activeExamIds || activeExamIds.has(exam.id));
@@ -106,7 +107,7 @@ export function ReportsView({ ws, flash, refresh, beginActivity }: Gate) {
         const link = liveReportLink(ws.profile.publicBaseUrl, row.learner.publicCode);
         const qr = ws.profile.showQr ? await qrFor(link) : "";
         pages.push({
-          profile: exportProfile,
+          profile: { ...exportProfile, ...markOptions },
           grade,
           stream,
           subjects,
@@ -280,7 +281,7 @@ export function ReportsView({ ws, flash, refresh, beginActivity }: Gate) {
       </div>
       {current && grade ? (
         <>
-          <ReportSheet profile={profileForPeriod} grade={grade} stream={ws.streams.find((stream) => stream.id === current.learner.streamId)} subjects={subjects} bands={ws.bands} exams={displayExams} row={current} closingDate={period.calendar?.closingDate ?? ""} openingDate={period.calendar?.openingDate ?? ""} title={period.calendar?.reportTitle} extras={currentExtras} />
+          <ReportSheet profile={profileForPeriod} grade={grade} stream={ws.streams.find((stream) => stream.id === current.learner.streamId)} subjects={subjects} bands={ws.bands} exams={displayExams} row={current} closingDate={period.calendar?.closingDate ?? ""} openingDate={period.calendar?.openingDate ?? ""} title={period.calendar?.reportTitle} extras={currentExtras} markOptions={markOptions} onMarkOptionsChange={setMarkOptions} />
           {canEditLearner(ws.me, ws.assignments, current.learner.streamId) ? <AttendanceEditor key={`${current.learner.id}-${period.yearId}-${period.termId}`} ws={ws} flash={flash} refresh={refresh} beginActivity={beginActivity} learnerId={current.learner.id} learnerName={current.learner.fullName} yearId={period.yearId} termId={period.termId} note={currentExtras?.termNote ?? null} /> : null}
         </>
       ) : <p className="text-sm text-muted">{query.trim() ? "No learner matches that name or admission number." : "No learners in this class yet."}</p>}
