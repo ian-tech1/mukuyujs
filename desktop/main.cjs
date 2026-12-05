@@ -1,0 +1,297 @@
+const { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } = require("electron");
+const { spawn } = require("node:child_process");
+const { createServer } = require("node:net");
+const { createHmac, randomBytes } = require("node:crypto");
+const { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } = require("node:fs");
+const path = require("node:path");
+
+const SCHOOL_URL = "https://mukuyujs.vercel.app";
+const TOKEN_FILE = "offline-sync-token.bin";
+const SECRET_FILE = "desktop-session-secret";
+let embeddedServer = null;
+let localOrigin = "";
+let mainWindow = null;
+let quitting = false;
+
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
+if (!hasSingleInstanceLock) app.quit();
+
+function userDataFile(name) {
+  return path.join(app.getPath("userData"), name);
+}
+
+function ensurePrivateDirectory(directory) {
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  if (process.platform !== "win32") chmodSync(directory, 0o700);
+}
+
+function prepareLocalStorage() {
+  ensurePrivateDirectory(app.getPath("userData"));
+  ensurePrivateDirectory(userDataFile("school-database"));
+}
+
+function getSessionSecret() {
+  const secretPath = userDataFile(SECRET_FILE);
+  if (existsSync(secretPath)) {
+    if (process.platform !== "win32") chmodSync(secretPath, 0o600);
+    return readFileSync(secretPath, "utf8").trim();
+  }
+  const secret = randomBytes(32).toString("hex");
+  writeFileSync(secretPath, `${secret}\n`, { mode: 0o600 });
+  return secret;
+}
+
+function minimalServerEnvironment() {
+  const home = app.getPath("home");
+  const temp = app.getPath("temp");
+  const env = {
+    PATH: process.env.PATH || "",
+    HOME: home,
+    USERPROFILE: process.env.USERPROFILE || home,
+    TMPDIR: temp,
+    TEMP: process.env.TEMP || temp,
+    TMP: process.env.TMP || temp,
+    LANG: process.env.LANG || "en_US.UTF-8",
+    NODE_ENV: "production",
+    MUKUYU_DESKTOP_BUILD: "1",
+    ELECTRON_RUN_AS_NODE: "1",
+    SESSION_SECRET: getSessionSecret(),
+    MUKUYU_PGLITE_DATA_DIR: userDataFile("school-database"),
+    VITE_AUTH_ENABLED: "false",
+    BETTER_AUTH_URL: "http://127.0.0.1",
+  };
+  for (const key of ["SystemRoot", "SYSTEMROOT", "WINDIR", "APPDATA", "LOCALAPPDATA", "COMSPEC"]) {
+    if (process.env[key]) env[key] = process.env[key];
+  }
+  return env;
+}
+
+function getFreeLoopbackPort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      if (!address || typeof address === "string") {
+        server.close(() => reject(new Error("Could not select a local portal port.")));
+        return;
+      }
+      const { port } = address;
+      server.close((error) => (error ? reject(error) : resolve(port)));
+    });
+  });
+}
+
+async function waitForPortal(child, url, healthSecret, timeoutMs = 60_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (child.startupError) throw child.startupError;
+    if (child.exitCode !== null || child.signalCode) {
+      throw new Error("The embedded school portal stopped before it was ready.");
+    }
+    try {
+      const nonce = randomBytes(32).toString("hex");
+      const expected = createHmac("sha256", healthSecret).update(nonce).digest("hex");
+      const health = await fetch(`${url}/api/desktop-health`, {
+        headers: { "x-mukuyu-desktop-nonce": nonce },
+        signal: AbortSignal.timeout(2_000),
+      });
+      const result = await health.json();
+      if (health.ok && result?.proof === expected) {
+        const home = await fetch(url, { signal: AbortSignal.timeout(2_000) });
+        if (home.status === 200) return;
+      }
+    } catch {
+      // A free-port race or an early server failure is retried until the child exits.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error("The embedded school portal did not start in time.");
+}
+
+async function startEmbeddedPortal() {
+  const appRoot = app.getAppPath();
+  const serverEntry = path.join(appRoot, ".output", "server", "index.mjs");
+  if (!existsSync(serverEntry)) throw new Error("The local school server is missing from this installation.");
+  const port = await getFreeLoopbackPort();
+  localOrigin = `http://127.0.0.1:${port}`;
+  const childEnv = minimalServerEnvironment();
+  const healthSecret = randomBytes(32).toString("hex");
+  childEnv.MUKUYU_DESKTOP_HEALTH_SECRET = healthSecret;
+  childEnv.BETTER_AUTH_URL = localOrigin;
+  childEnv.HOST = "127.0.0.1";
+  childEnv.NITRO_HOST = "127.0.0.1";
+  childEnv.PORT = String(port);
+  childEnv.NITRO_PORT = String(port);
+
+  const logPath = userDataFile("desktop-server.log");
+  const logFd = openSync(logPath, "a", 0o600);
+  if (process.platform !== "win32") chmodSync(logPath, 0o600);
+  const previousUmask = process.platform === "win32" ? null : process.umask(0o077);
+  try {
+    embeddedServer = spawn(process.execPath, [serverEntry], {
+      cwd: appRoot,
+      env: childEnv,
+      stdio: ["ignore", logFd, logFd],
+      windowsHide: true,
+    });
+    embeddedServer.once("error", (error) => { embeddedServer.startupError = error; });
+  } finally {
+    if (previousUmask !== null) process.umask(previousUmask);
+    closeSync(logFd);
+  }
+  await waitForPortal(embeddedServer, `${localOrigin}/`, healthSecret);
+}
+
+function isTrustedLocalSender(event) {
+  const senderUrl = event.senderFrame?.url || event.sender.getURL();
+  return Boolean(localOrigin) && senderUrl.startsWith(`${localOrigin}/`);
+}
+
+function readSyncToken() {
+  if (!safeStorage.isEncryptionAvailable()) return null;
+  const tokenPath = userDataFile(TOKEN_FILE);
+  if (!existsSync(tokenPath)) return null;
+  return safeStorage.decryptString(readFileSync(tokenPath));
+}
+
+function clearSyncToken() {
+  const tokenPath = userDataFile(TOKEN_FILE);
+  if (existsSync(tokenPath)) unlinkSync(tokenPath);
+}
+
+function sendSyncRequest(pathname, body, token) {
+  return fetch(`${SCHOOL_URL}${pathname}`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(45_000),
+  }).then(async (response) => {
+    let data;
+    try {
+      data = await response.json();
+    } catch {
+      data = { error: "The school server returned an unreadable response." };
+    }
+    return { ok: response.ok, status: response.status, data };
+  });
+}
+
+ipcMain.handle("mukuyu:desktop-status", (event) => {
+  if (!isTrustedLocalSender(event)) throw new Error("Untrusted desktop page.");
+  return {
+    isDesktop: true,
+    paired: Boolean(readSyncToken()),
+    secureTokenStorage: safeStorage.isEncryptionAvailable(),
+    schoolUrl: SCHOOL_URL,
+  };
+});
+
+ipcMain.handle("mukuyu:desktop-pair", async (event, input) => {
+  if (!isTrustedLocalSender(event)) throw new Error("Untrusted desktop page.");
+  if (!safeStorage.isEncryptionAvailable()) throw new Error("Secure device storage is unavailable on this computer.");
+  const code = typeof input?.code === "string" ? input.code.trim() : "";
+  const deviceName = typeof input?.deviceName === "string" ? input.deviceName.trim().slice(0, 80) : "";
+  if (!/^[-A-Za-z0-9]{8,32}$/.test(code)) throw new Error("Enter the pairing code shown by the school Super Admin.");
+  const result = await sendSyncRequest("/api/offline-sync/pair", { code, deviceName: deviceName || app.getName() }, null);
+  if (!result.ok || typeof result.data?.token !== "string" || !result.data.token) {
+    return { ok: false, status: result.status, error: result.data?.error || "Device pairing failed." };
+  }
+  const tokenPath = userDataFile(TOKEN_FILE);
+  writeFileSync(tokenPath, safeStorage.encryptString(result.data.token), { mode: 0o600 });
+  return { ok: true, deviceName: result.data.deviceName || deviceName || app.getName() };
+});
+
+ipcMain.handle("mukuyu:desktop-sync", async (event, payload) => {
+  if (!isTrustedLocalSender(event)) throw new Error("Untrusted desktop page.");
+  if (!readSyncToken()) return { ok: false, status: 401, error: "Pair this laptop with the school server first." };
+  let encoded;
+  try {
+    encoded = JSON.stringify(payload);
+  } catch {
+    throw new Error("The sync request must be valid JSON.");
+  }
+  if (Buffer.byteLength(encoded, "utf8") > 8 * 1024 * 1024) throw new Error("This sync batch exceeds the 8 MB safety limit.");
+  return sendSyncRequest("/api/offline-sync", payload, readSyncToken());
+});
+
+ipcMain.handle("mukuyu:desktop-unpair", (event) => {
+  if (!isTrustedLocalSender(event)) throw new Error("Untrusted desktop page.");
+  clearSyncToken();
+  return { ok: true };
+});
+
+ipcMain.handle("mukuyu:open-external", async (event, url) => {
+  if (!isTrustedLocalSender(event)) throw new Error("Untrusted desktop page.");
+  const parsed = new URL(String(url));
+  if (parsed.protocol !== "https:") throw new Error("Only secure HTTPS links can be opened externally.");
+  await shell.openExternal(parsed.toString());
+  return { ok: true };
+});
+
+function createMainWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1360,
+    height: 900,
+    minWidth: 920,
+    minHeight: 640,
+    show: false,
+    backgroundColor: "#f5f7fb",
+    icon: path.join(app.getAppPath(), ".output", "public", "icons", "mukuyu-app-512.png"),
+    webPreferences: {
+      preload: path.join(__dirname, "preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  mainWindow.once("ready-to-show", () => mainWindow?.show());
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith("https://")) void shell.openExternal(url);
+    return { action: "deny" };
+  });
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    if (url.startsWith(`${localOrigin}/`)) return;
+    event.preventDefault();
+    if (url.startsWith("https://")) void shell.openExternal(url);
+  });
+  mainWindow.on("closed", () => {
+    mainWindow = null;
+    if (!quitting) app.quit();
+  });
+  void mainWindow.loadURL(`${localOrigin}/`);
+}
+
+app.on("second-instance", () => {
+  if (mainWindow) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  }
+});
+
+app.whenReady().then(async () => {
+  if (!hasSingleInstanceLock) return;
+  try {
+    prepareLocalStorage();
+    await startEmbeddedPortal();
+    createMainWindow();
+  } catch (error) {
+    dialog.showErrorBox(
+      "MUKUYU JUNIOR SCHOOL could not start",
+      `${error instanceof Error ? error.message : "An unexpected error occurred."}\n\nYour school database remains in this computer's application data folder. Local diagnostics: ${userDataFile("desktop-server.log")}. Restart the app or contact the school office if the problem continues.`,
+    );
+    app.quit();
+  }
+});
+
+app.on("before-quit", () => {
+  quitting = true;
+  if (embeddedServer && embeddedServer.exitCode === null && !embeddedServer.killed) {
+    embeddedServer.kill();
+  }
+});
+
+app.on("window-all-closed", () => app.quit());

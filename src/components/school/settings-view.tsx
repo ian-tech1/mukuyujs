@@ -8,7 +8,7 @@ import { ACCESS_AREAS, ACCESS_GROUPS, canActorAccess, type AccessArea, type Acce
 import { DEFAULT_APPEARANCE, can, isAdmin } from "@/lib/school/model";
 import { DEFAULT_WELCOME_DISPLAY, hexToRgba, normalizeWelcomeDisplay, type WelcomeDisplayOptions } from "@/lib/school/welcome-display";
 import { applyPortalBackdropColors, DISPLAY_PALETTES, NATURE_BACKDROP_SCENE_LABELS, PORTAL_BACKDROP_THEMES } from "@/lib/school/display";
-import { addExam, addSubject, deleteSubject, addYear, changePassword, deleteStream, deleteExam, deleteYear, exportParentContacts, exportSchoolBackup, getWelcomePage, getSuperAdminAppIcon, listBackupSnapshots, restoreSchoolBackup, saveAppearance, saveBands, saveExams, saveProfile, saveReportOptions, saveStream, saveSubjects, saveTermAssessments, saveTermDate, saveWelcomePage, saveSuperAdminAppIcon, setActivePeriod, getMarkAuditHistory, saveMarkControl, saveRoleAccessPolicy, getParentLoginAudit, getPortalColorTypes, savePortalColorType } from "@/lib/school/api";
+import { addExam, addSubject, deleteSubject, addYear, changePassword, deleteStream, deleteExam, deleteYear, exportParentContacts, exportSchoolBackup, getWelcomePage, getSuperAdminAppIcon, listBackupSnapshots, restoreSchoolBackup, saveAppearance, saveBands, saveExams, saveProfile, saveReportOptions, saveStream, saveSubjects, saveTermAssessments, saveTermDate, saveWelcomePage, saveSuperAdminAppIcon, setActivePeriod, getMarkAuditHistory, saveMarkControl, saveRoleAccessPolicy, getParentLoginAudit, getPortalColorTypes, savePortalColorType, createDesktopSyncPairingCode, getDesktopSyncDevices, revokeDesktopSyncDevice, getDesktopLocalSyncChanges, applyDesktopRemoteSyncResponse, getDesktopLocalSyncConflicts, resolveDesktopLocalSyncConflict } from "@/lib/school/api";
 import { DEFAULT_MUSIC_OPTIONS, formatPlaylistText, normalizeMusicOptions, parseMusicSetting, parsePlaylistText, type MusicOptions } from "@/lib/school/music";
 import { MusicStudioCard } from "@/components/school/music-studio";
 import { AdminAutomationCards } from "@/components/school/admin-automation-cards";
@@ -27,6 +27,7 @@ export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChang
         <p className="text-sm text-muted">{can(ws.me, "settings") ? "School identity, the printed report, streams, subjects, exams and the grading scale." : "Change the password for this account."}</p>
       </header>
       <PasswordCard flash={flash} />
+      <DesktopSyncClientCard flash={flash} />
       {isAdmin(ws.me.role) ? <section className="rounded-xl border border-sky-200 bg-gradient-to-r from-sky-50 to-indigo-50 p-4">
         <h2 className="font-serif text-xl text-navy">School records backup</h2>
         <p className="mt-1 text-sm text-muted">This export includes private school and learner records, parent and guardian contact details, and support information. Passwords and password hashes are excluded. Downloads are available only when the Super Admin has enabled parent-detail downloads for your role.</p>
@@ -48,6 +49,7 @@ export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChang
       {canDownloadParentDetails ? <ParentContactsExportCard flash={flash} /> : null}
       {ws.me.role === "super_admin" ? <RoleAccessCard policy={ws.roleAccess} refresh={refresh} flash={flash} /> : null}
       {ws.me.role === "super_admin" ? <ParentLoginAuditCard flash={flash} /> : null}
+      {ws.me.role === "super_admin" ? <DesktopSyncAdminCard flash={flash} /> : null}
       {ws.me.role === "super_admin" ? <AdmissionNumberFormatCard flash={flash} /> : null}
       {ws.me.role === "super_admin" ? <WelcomePageCard flash={flash} refresh={refresh} beginActivity={beginActivity} onWelcomeChange={onWelcomeChange} /> : null}
       {ws.me.role === "super_admin" ? <AppIconCard flash={flash} /> : null}
@@ -69,6 +71,121 @@ export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChang
       {can(ws.me, "calendar") ? <CalendarCard ws={ws} flash={flash} refresh={refresh} /> : null}
     </div>
   );
+}
+
+function DesktopSyncAdminCard({ flash }: Pick<Gate, "flash">) {
+  const [isDesktopBuild, setIsDesktopBuild] = useState(false);
+  const [devices, setDevices] = useState<Awaited<ReturnType<typeof getDesktopSyncDevices>>>([]);
+  const [pairCode, setPairCode] = useState<{ code: string; expiresAt: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const load = useCallback(async () => {
+    try { setDevices(await getDesktopSyncDevices()); }
+    catch (error) { flash(errText(error), true); }
+    finally { setLoaded(true); }
+  }, [flash]);
+  useEffect(() => {
+    const bridge = desktopBridge();
+    if (bridge) { bridge.getStatus().then((status) => setIsDesktopBuild(status.isDesktop)).catch(() => undefined); return; }
+    void load();
+  }, [load]);
+  if (isDesktopBuild) return null;
+  return <section className="space-y-4 rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50 via-white to-sky-50 p-5 shadow-card">
+    <div><p className="text-xs font-bold uppercase tracking-[.18em] text-indigo-800">Super Admin · offline laptop access</p><h2 className="font-serif text-2xl text-navy">Laptop synchronization</h2><p className="mt-1 text-sm text-muted">Create a one-use code that expires in 10 minutes, then enter it in the installed school desktop app while online. The laptop receives a revocable device token; Neon credentials are never placed in the installer. Core academics, attendance and term notes are the intended sync scope. Parent contacts, messaging and confidential learner-support records are excluded.</p></div>
+    <div className="flex flex-wrap gap-2"><button className={btnClass} type="button" disabled={busy} onClick={async () => { setBusy(true); try { const result = await createDesktopSyncPairingCode(); setPairCode(result); flash("A one-use pairing code is ready. Share it only with the school laptop being paired."); } catch (error) { flash(errText(error), true); } finally { setBusy(false); } }}>{busy ? "Creating code…" : "Create laptop pairing code"}</button><button className={btnGhost} type="button" disabled={busy} onClick={() => void load()}>Refresh devices</button></div>
+    {pairCode ? <div className="rounded-xl border-2 border-indigo-300 bg-white p-4"><p className="text-xs font-semibold uppercase tracking-wide text-muted">One-time pairing code · expires {new Date(pairCode.expiresAt).toLocaleTimeString()}</p><p className="mt-1 select-all font-mono text-2xl font-extrabold tracking-[.18em] text-indigo-950">{pairCode.code}</p><p className="mt-2 text-xs text-muted">This code is shown once and is not stored in plaintext. Create a new one if it expires or is exposed.</p></div> : null}
+    <div><h3 className="font-semibold text-navy">Paired laptops</h3>{devices.length ? <div className="mt-2 space-y-2">{devices.map((device) => <article key={device.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-white/80 p-3"><div><p className="font-semibold">{device.name}{device.revokedAt ? <span className="ml-2 text-xs font-bold text-rose-700">REVOKED</span> : null}</p><p className="text-xs text-muted">Added {new Date(device.createdAt).toLocaleString()} · Last sync {device.lastSeenAt ? new Date(device.lastSeenAt).toLocaleString() : "never"}</p></div>{!device.revokedAt ? <button className="rounded-md border border-rose-300 px-3 py-2 text-sm font-semibold text-rose-800 hover:bg-rose-50" type="button" disabled={busy} onClick={async () => { setBusy(true); try { await revokeDesktopSyncDevice({ data: { deviceId: device.id } }); await load(); flash(`Access revoked for ${device.name}.`); } catch (error) { flash(errText(error), true); } finally { setBusy(false); } }}>Revoke access</button> : null}</article>)}</div> : <p className="mt-2 rounded-lg border border-dashed border-line p-3 text-sm text-muted">{loaded ? "No laptops have been paired." : "Loading paired laptops…"}</p>}</div>
+  </section>;
+}
+
+type DesktopBridge = {
+  getStatus: () => Promise<{ isDesktop: boolean; paired: boolean; secureTokenStorage: boolean; schoolUrl: string }>;
+  pair: (input: { code: string; deviceName: string }) => Promise<{ ok: boolean; error?: string }>;
+  sync: (payload: unknown) => Promise<{ ok: boolean; status: number; data: { error?: string; snapshot?: unknown; conflicts?: unknown[]; applied?: unknown[] } }>;
+  unpair: () => Promise<{ ok: boolean }>;
+};
+
+function desktopBridge(): DesktopBridge | undefined {
+  return (window as Window & { mukuyuDesktop?: DesktopBridge }).mukuyuDesktop;
+}
+
+function DesktopSyncClientCard({ flash }: Pick<Gate, "flash">) {
+  const [desktop, setDesktop] = useState(false);
+  const [status, setStatus] = useState<{ paired: boolean; secureTokenStorage: boolean } | null>(null);
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [conflicts, setConflicts] = useState<Awaited<ReturnType<typeof getDesktopLocalSyncConflicts>>>([]);
+  const [lastSync, setLastSync] = useState("");
+  const refreshConflicts = useCallback(async () => {
+    setConflicts(await getDesktopLocalSyncConflicts());
+  }, []);
+  useEffect(() => {
+    const bridge = desktopBridge();
+    if (!bridge) return;
+    let active = true;
+    bridge.getStatus().then(async (value) => {
+      if (!active || !value.isDesktop) return;
+      setDesktop(true);
+      setStatus(value);
+      if (value.paired) {
+        try { await refreshConflicts(); } catch (error) { flash(errText(error), true); }
+      }
+    }).catch((error) => { if (active) flash(errText(error), true); });
+    return () => { active = false; };
+  }, [flash, refreshConflicts]);
+  if (!desktop) return null;
+
+  async function pairLaptop(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const bridge = desktopBridge();
+    if (!bridge) return;
+    setBusy(true);
+    try {
+      const result = await bridge.pair({ code: code.trim(), deviceName: "MUKUYU JUNIOR SCHOOL laptop" });
+      if (!result.ok) throw new Error(result.error || "Laptop pairing failed.");
+      setCode("");
+      setStatus({ paired: true, secureTokenStorage: true });
+      flash("This laptop is paired. Sync once while online to download the current school data.");
+    } catch (error) { flash(errText(error), true); }
+    finally { setBusy(false); }
+  }
+
+  async function synchronize() {
+    const bridge = desktopBridge();
+    if (!bridge) return;
+    setBusy(true);
+    try {
+      const changes = await getDesktopLocalSyncChanges();
+      const response = await bridge.sync({ changes });
+      if (!response.ok) throw new Error(response.data?.error || (response.status === 401 ? "Laptop access was revoked. Ask the Super Admin to pair it again." : "The school server could not be reached."));
+      const result = await applyDesktopRemoteSyncResponse({ data: { result: response.data } });
+      await refreshConflicts();
+      setLastSync(new Date().toLocaleString());
+      flash(`Synchronization finished: ${changes.length} local change(s) sent; ${result.conflicts} conflict(s) need review.`);
+    } catch (error) { flash(errText(error), true); }
+    finally { setBusy(false); }
+  }
+
+  async function resolve(conflict: Awaited<ReturnType<typeof getDesktopLocalSyncConflicts>>[number], choice: "local" | "remote") {
+    const message = choice === "local"
+      ? "Keep this laptop's version? It will be eligible to upload during the next sync."
+      : "Replace this laptop's version with the school server version? This cannot be undone from this screen.";
+    if (!window.confirm(message)) return;
+    setBusy(true);
+    try {
+      await resolveDesktopLocalSyncConflict({ data: { entity: conflict.entity, key: conflict.key, choice } });
+      await refreshConflicts();
+      flash(choice === "local" ? "Local version retained; run Sync now to send it." : "School server version applied to this laptop.");
+    } catch (error) { flash(errText(error), true); }
+    finally { setBusy(false); }
+  }
+
+  return <section className="space-y-4 rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 via-white to-cyan-50 p-5 shadow-card">
+    <div><p className="text-xs font-bold uppercase tracking-[.18em] text-emerald-800">Installed laptop · local database</p><h2 className="font-serif text-2xl text-navy">Offline school data sync</h2><p className="mt-1 text-sm text-muted">The school database remains stored on this laptop and works offline. Sync requires internet access, including a phone hotspot or Wi-Fi. Only academic setup, learner/mark records, attendance and term notes are synchronized. Parent contacts, communications and confidential learner-support records are not included. Conflicting edits are held for a Super Admin to choose; syncing never places Neon credentials on this computer.</p></div>
+    {!status?.secureTokenStorage ? <p className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-900">Secure token storage is not available on this computer. This laptop cannot be paired until secure OS credential storage is enabled.</p> : null}
+    {status?.paired ? <div className="flex flex-wrap items-center gap-2"><span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">PAIRED</span><button className={btnClass} type="button" disabled={busy} onClick={() => void synchronize()}>{busy ? "Synchronizing…" : "Sync now"}</button><button className={btnGhost} type="button" disabled={busy} onClick={async () => { const bridge = desktopBridge(); if (!bridge || !window.confirm("Unpair this laptop? Its local database will remain, but online sync will stop until paired again.")) return; await bridge.unpair(); setStatus({ paired: false, secureTokenStorage: true }); flash("Laptop unpaired. Local school data is unchanged."); }}>Unpair laptop</button>{lastSync ? <span className="text-xs text-muted">Last completed sync this session: {lastSync}</span> : null}</div> : <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => void pairLaptop(event)}><label className="min-w-[240px] flex-1 text-sm font-semibold">One-use pairing code<input className={inputClass + " mt-1 font-mono uppercase tracking-widest"} value={code} onChange={(event) => setCode(event.target.value.toUpperCase().replace(/[^A-F0-9]/g, "").slice(0, 24))} minLength={24} maxLength={24} placeholder="24-CHARACTER CODE" required /></label><button className={btnClass} type="submit" disabled={busy || !status?.secureTokenStorage || code.length !== 24}>{busy ? "Pairing…" : "Pair this laptop"}</button><p className="w-full text-xs text-muted">Create the code in the online portal under Settings → Laptop synchronization. Pairing must happen while this laptop can reach the school server.</p></form>}
+    {status?.paired && conflicts.length ? <div className="space-y-3 rounded-xl border border-amber-300 bg-amber-50/70 p-4"><h3 className="font-semibold text-amber-950">{conflicts.length} sync conflict(s) · review required</h3><p className="text-xs text-amber-900">The selected version replaces the other version on the next sync. The competing record is shown so the Super Admin can make an explicit choice.</p>{conflicts.map((conflict) => <article key={`${conflict.entity}:${conflict.key}`} className="space-y-2 rounded-lg border border-amber-200 bg-white p-3 text-sm"><p className="font-semibold text-navy">{conflict.entity} · <code className="break-all text-xs">{conflict.key}</code></p><div className="grid gap-2 md:grid-cols-2"><div className="rounded-md bg-sky-50 p-2"><p className="text-xs font-bold uppercase text-sky-900">This laptop</p><pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words text-xs">{conflict.localDeleted ? "Record was deleted on this laptop. Local deletions are not yet synchronized." : JSON.stringify(conflict.local, null, 2)}</pre></div><div className="rounded-md bg-indigo-50 p-2"><p className="text-xs font-bold uppercase text-indigo-900">School server</p><pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words text-xs">{conflict.remote ? JSON.stringify(conflict.remote, null, 2) : "Record was removed on the school server."}</pre></div></div><div className="flex flex-wrap gap-2"><button className={btnClass} type="button" disabled={busy || conflict.localDeleted} onClick={() => void resolve(conflict, "local")}>Keep this laptop's version</button><button className="rounded-md border border-indigo-300 px-3 py-2 text-sm font-semibold text-indigo-900 hover:bg-indigo-50" type="button" disabled={busy || (!conflict.remote && !["marks", "dailyAttendance", "learnerTermNotes"].includes(conflict.entity))} onClick={() => void resolve(conflict, "remote")}>Use school server version</button></div></article>)}</div> : status?.paired ? <p className="rounded-lg border border-dashed border-emerald-300 p-3 text-sm text-muted">No unresolved conflicts.</p> : null}
+  </section>;
 }
 
 function ParentLoginAuditCard({ flash }: Pick<Gate, "flash">) {

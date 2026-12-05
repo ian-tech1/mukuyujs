@@ -22,6 +22,20 @@ function hasGlobbedMigrations(root: string): boolean {
   }
 }
 
+/** Desktop builds stage a sanitized migration copy outside the public source tree. */
+function desktopMigrationGlobPlugin(): Plugin {
+  return {
+    name: "mukuyu:desktop-sanitized-migrations",
+    enforce: "pre",
+    transform(code, id) {
+      if (!id.split("?", 1)[0]?.endsWith("/src/lib/db.ts")) return null;
+      const original = 'import.meta.glob("/migrations/*.sql"';
+      if (!code.includes(original)) return null;
+      return code.replace(original, 'import.meta.glob("/desktop-migrations/*.sql"');
+    },
+  };
+}
+
 /**
  * Finish PGLite bootstrap during dev-server setup (before traffic). Vite awaits
  * async `configureServer` hooks. Production: `src/lib/db` kicks `ensureDbReady`
@@ -170,6 +184,7 @@ export default defineConfig(({ command, isPreview }) => ({
   },
   resolve: { tsconfigPaths: true },
   plugins: [
+    ...(process.env.MUKUYU_DESKTOP_BUILD === "1" ? [desktopMigrationGlobPlugin()] : []),
     pgliteBootstrapPlugin(),
     // Before tanstackStart so /auth/popup never falls through to the SPA.
     authPopupPlugin(),
@@ -182,7 +197,7 @@ export default defineConfig(({ command, isPreview }) => ({
     ...(command === "build" || isPreview
       ? [
           nitro({
-            preset: "vercel",
+            preset: process.env.MUKUYU_DESKTOP_BUILD === "1" ? "node-server" : "vercel",
             // Auto-registers server/middleware/* (the PWA install page +
             // manifest + head-tag middleware). Nitro v3 defaults serverDir to
             // false, so removing this silently unwires /?install=1 on deploys.

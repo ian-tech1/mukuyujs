@@ -1,4 +1,5 @@
 import { pendingMigrations } from "../../scripts/migration-plan.mjs";
+import { stripDesktopPersonalDataSeeds } from "../../scripts/desktop-migration-sanitizer.mjs";
 
 /** Which database backend is active. PGLite in preview, Neon when published. */
 export type DbSource = "neon" | "pglite";
@@ -9,6 +10,13 @@ const rawDatabaseUrl =
   typeof process !== "undefined" ? process.env.DATABASE_URL : undefined;
 const databaseUrl =
   rawDatabaseUrl && rawDatabaseUrl.trim() ? rawDatabaseUrl : undefined;
+
+// The desktop installer sets this server-only path inside the user's profile.
+// Without it, preview keeps the existing in-memory PGlite behavior.
+const rawPgliteDataDir =
+  typeof process !== "undefined" ? process.env.MUKUYU_PGLITE_DATA_DIR : undefined;
+const pgliteDataDir =
+  rawPgliteDataDir && rawPgliteDataDir.trim() ? rawPgliteDataDir.trim() : undefined;
 
 /**
  * Active backend: real **Neon** when `DATABASE_URL` is set (deployed / configured
@@ -127,11 +135,12 @@ function createNeonSql(): Promise<Sql> {
 
 async function createPgliteSql(): Promise<Sql> {
   // Embedded Postgres, imported on demand so it never loads on the Neon path.
-  // One in-memory instance per process, shared across HMR module instances, so
-  // data survives source edits (it resets on dev-server restart).
+  // One instance per process, shared across HMR module instances. Laptop builds
+  // opt into persistent storage with MUKUYU_PGLITE_DATA_DIR; default preview
+  // behavior remains in-memory.
   globalRef.__pgliteInstance__ ??= (async () => {
     const { PGlite } = await import("@electric-sql/pglite");
-    const pg = new PGlite({
+    const pg = new PGlite(pgliteDataDir, {
       parsers: {
         [OID_INT8]: Number,
         [OID_DATE]: identity,
@@ -170,7 +179,10 @@ async function createPgliteSql(): Promise<Sql> {
       // Apply + record atomically (parity with scripts/migrate.mjs) so a failed
       // statement can't leave a file half-applied but untracked.
       await pg.transaction(async (tx) => {
-        await tx.exec(migrations[path]);
+        const migrationSql = process.env.MUKUYU_DESKTOP_BUILD === "1"
+          ? stripDesktopPersonalDataSeeds(path, migrations[path])
+          : migrations[path];
+        await tx.exec(migrationSql);
         await tx.query("insert into _migrations (name) values ($1)", [name]);
       });
     }

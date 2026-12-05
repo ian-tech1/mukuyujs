@@ -1,8 +1,11 @@
 {
   "name": "app-builder-workspace",
+  "version": "1.0.0",
   "private": true,
   "sideEffects": false,
   "type": "module",
+  "main": "desktop/main.cjs",
+  "packageManager": "pnpm@11.25.0",
   "overrides": {
     "nf3": "0.3.17"
   },
@@ -14,9 +17,15 @@
     "preview": "node scripts/with-app-env.mjs vite preview",
     "preview:restart": "node scripts/preview.mjs restart",
     "preview:stop": "node scripts/preview.mjs stop",
+    "build:desktop": "node scripts/build-desktop.mjs",
+    "desktop": "electron .",
+    "desktop:pack": "pnpm run build:desktop && electron-builder --dir --publish never",
+    "desktop:dist": "pnpm run build:desktop && electron-builder --publish never",
+    "desktop:dist:linux": "pnpm run build:desktop && electron-builder --linux AppImage deb --publish never",
+    "desktop:dist:win": "pnpm run build:desktop && electron-builder --win nsis --publish never",
     "typecheck": "tsc --noEmit",
     "check:auth": "node scripts/check-auth-invariant.mjs",
-    "test": "node --test 'scripts/**/*.test.mjs' && node --experimental-strip-types --test src/lib/app-version.test.ts src/lib/welcome-copy.test.ts src/lib/pwa-install.test.ts src/lib/app-data/app-data.test.ts src/lib/app-data/readiness-schedule.test.ts src/lib/auth/gate-identity.test.ts src/lib/auth/sign-in-gate.test.ts src/lib/preview-path-prefix.test.ts src/lib/school/app-icon.test.ts src/lib/school/music.test.ts src/lib/school/music-catalogs/jamendo.test.ts src/lib/school/music-catalogs/youtube.test.ts src/lib/school/music-catalogs/soundcloud.test.ts src/lib/school/radio.test.ts src/lib/school/spotify.test.ts src/lib/school/sheet.test.ts src/lib/school/pdf-logo.test.ts src/lib/school/subject-header.test.ts src/lib/school/marklist.test.ts src/lib/school/timetable-engine.test.ts src/lib/school/timetable-advanced.test.ts src/lib/school/admission-number.test.ts src/lib/school/report-code.test.ts src/lib/school/report-link.test.ts src/lib/school/report-period.test.ts src/lib/school/parent-access.test.ts src/lib/school/subject-position.test.ts src/lib/school/merit-pdf-layout.test.ts src/lib/school/analysis-merit-rows.test.ts src/lib/school/analysis-level-distribution.test.ts src/lib/school/dashboard-assessments.test.ts src/lib/school/qr-feedback-status.test.ts",
+    "test": "node --test 'scripts/**/*.test.mjs' && node --experimental-strip-types --test src/lib/app-version.test.ts src/lib/welcome-copy.test.ts src/lib/pwa-install.test.ts src/lib/app-data/app-data.test.ts src/lib/app-data/readiness-schedule.test.ts src/lib/auth/gate-identity.test.ts src/lib/auth/sign-in-gate.test.ts src/lib/preview-path-prefix.test.ts src/lib/school/app-icon.test.ts src/lib/school/music.test.ts src/lib/school/music-catalogs/jamendo.test.ts src/lib/school/music-catalogs/youtube.test.ts src/lib/school/music-catalogs/soundcloud.test.ts src/lib/school/radio.test.ts src/lib/school/spotify.test.ts src/lib/school/sheet.test.ts src/lib/school/pdf-logo.test.ts src/lib/school/subject-header.test.ts src/lib/school/marklist.test.ts src/lib/school/timetable-engine.test.ts src/lib/school/timetable-advanced.test.ts src/lib/school/admission-number.test.ts src/lib/school/report-code.test.ts src/lib/school/report-link.test.ts src/lib/school/report-period.test.ts src/lib/school/parent-access.test.ts src/lib/school/subject-position.test.ts src/lib/school/merit-pdf-layout.test.ts src/lib/school/analysis-merit-rows.test.ts src/lib/school/analysis-level-distribution.test.ts src/lib/school/dashboard-assessments.test.ts src/lib/school/qr-feedback-status.test.ts src/lib/school/offline-sync.test.ts",
     "lint": "eslint .",
     "format": "prettier --write ."
   },
@@ -87,6 +96,8 @@
     "@types/pg": "^8.11.10",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
     "eslint": "^9.20.0",
     "eslint-config-prettier": "^10.1.1",
     "eslint-plugin-prettier": "^5.2.6",
@@ -96,5 +107,40 @@
     "playwright": "^1.62.0",
     "prettier": "^3.4.0",
     "typescript-eslint": "^8.56.1"
+  },
+  "build": {
+    "appId": "com.mukuyujuniorschool.desktop",
+    "productName": "MUKUYU JUNIOR SCHOOL",
+    "copyright": "Copyright 2026 MUKUYU JUNIOR SCHOOL",
+    "asar": false,
+    "directories": {
+      "output": "desktop-dist"
+    },
+    "files": [
+      "desktop/main.cjs",
+      "desktop/preload.cjs",
+      ".output/**/*",
+      "package.json",
+      "node_modules/**/*",
+      "!**/*.test.*",
+      "!**/__tests__/**",
+      "!**/.git/**",
+      "!**/.grok/**",
+      "!**/artifacts/**"
+    ],
+    "linux": {
+      "target": ["AppImage", "deb"],
+      "category": "Education",
+      "icon": "public/icons/mukuyu-app-512.png"
+    },
+    "win": {
+      "target": ["nsis"]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
   }
 }

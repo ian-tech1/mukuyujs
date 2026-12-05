@@ -14,6 +14,9 @@ import { Route as PortalRouteImport } from './routes/portal'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as ApiAppVersionRouteImport } from './routes/api/app-version'
 import { Route as ApiCronBackupRouteImport } from './routes/api/cron-backup'
+import { Route as ApiDesktopHealthRouteImport } from './routes/api/desktop-health'
+import { Route as ApiOfflineSyncIndexRouteImport } from './routes/api/offline-sync/index'
+import { Route as ApiOfflineSyncPairRouteImport } from './routes/api/offline-sync/pair'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -40,6 +43,21 @@ const ApiCronBackupRoute = ApiCronBackupRouteImport.update({
   path: '/api/cron-backup',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiDesktopHealthRoute = ApiDesktopHealthRouteImport.update({
+  id: '/api/desktop-health',
+  path: '/api/desktop-health',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiOfflineSyncIndexRoute = ApiOfflineSyncIndexRouteImport.update({
+  id: '/api/offline-sync/',
+  path: '/api/offline-sync/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiOfflineSyncPairRoute = ApiOfflineSyncPairRouteImport.update({
+  id: '/api/offline-sync/pair',
+  path: '/api/offline-sync/pair',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -47,6 +65,9 @@ export interface FileRoutesByFullPath {
   '/setup': typeof SetupRoute
   '/api/app-version': typeof ApiAppVersionRoute
   '/api/cron-backup': typeof ApiCronBackupRoute
+  '/api/desktop-health': typeof ApiDesktopHealthRoute
+  '/api/offline-sync/pair': typeof ApiOfflineSyncPairRoute
+  '/api/offline-sync/': typeof ApiOfflineSyncIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -54,6 +75,9 @@ export interface FileRoutesByTo {
   '/setup': typeof SetupRoute
   '/api/app-version': typeof ApiAppVersionRoute
   '/api/cron-backup': typeof ApiCronBackupRoute
+  '/api/desktop-health': typeof ApiDesktopHealthRoute
+  '/api/offline-sync/pair': typeof ApiOfflineSyncPairRoute
+  '/api/offline-sync': typeof ApiOfflineSyncIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -62,13 +86,31 @@ export interface FileRoutesById {
   '/setup': typeof SetupRoute
   '/api/app-version': typeof ApiAppVersionRoute
   '/api/cron-backup': typeof ApiCronBackupRoute
+  '/api/desktop-health': typeof ApiDesktopHealthRoute
+  '/api/offline-sync/pair': typeof ApiOfflineSyncPairRoute
+  '/api/offline-sync/': typeof ApiOfflineSyncIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/portal' | '/setup' | '/api/app-version' | '/api/cron-backup'
+    | '/'
+    | '/portal'
+    | '/setup'
+    | '/api/app-version'
+    | '/api/cron-backup'
+    | '/api/desktop-health'
+    | '/api/offline-sync/pair'
+    | '/api/offline-sync/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/portal' | '/setup' | '/api/app-version' | '/api/cron-backup'
+  to:
+    | '/'
+    | '/portal'
+    | '/setup'
+    | '/api/app-version'
+    | '/api/cron-backup'
+    | '/api/desktop-health'
+    | '/api/offline-sync/pair'
+    | '/api/offline-sync'
   id:
     | '__root__'
     | '/'
@@ -76,6 +118,9 @@ export interface FileRouteTypes {
     | '/setup'
     | '/api/app-version'
     | '/api/cron-backup'
+    | '/api/desktop-health'
+    | '/api/offline-sync/pair'
+    | '/api/offline-sync/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -84,6 +129,9 @@ export interface RootRouteChildren {
   SetupRoute: typeof SetupRoute
   ApiAppVersionRoute: typeof ApiAppVersionRoute
   ApiCronBackupRoute: typeof ApiCronBackupRoute
+  ApiDesktopHealthRoute: typeof ApiDesktopHealthRoute
+  ApiOfflineSyncPairRoute: typeof ApiOfflineSyncPairRoute
+  ApiOfflineSyncIndexRoute: typeof ApiOfflineSyncIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -123,6 +171,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCronBackupRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/desktop-health': {
+      id: '/api/desktop-health'
+      path: '/api/desktop-health'
+      fullPath: '/api/desktop-health'
+      preLoaderRoute: typeof ApiDesktopHealthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/offline-sync/': {
+      id: '/api/offline-sync/'
+      path: '/api/offline-sync'
+      fullPath: '/api/offline-sync/'
+      preLoaderRoute: typeof ApiOfflineSyncIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/offline-sync/pair': {
+      id: '/api/offline-sync/pair'
+      path: '/api/offline-sync/pair'
+      fullPath: '/api/offline-sync/pair'
+      preLoaderRoute: typeof ApiOfflineSyncPairRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -132,6 +201,9 @@ const rootRouteChildren: RootRouteChildren = {
   SetupRoute: SetupRoute,
   ApiAppVersionRoute: ApiAppVersionRoute,
   ApiCronBackupRoute: ApiCronBackupRoute,
+  ApiDesktopHealthRoute: ApiDesktopHealthRoute,
+  ApiOfflineSyncPairRoute: ApiOfflineSyncPairRoute,
+  ApiOfflineSyncIndexRoute: ApiOfflineSyncIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

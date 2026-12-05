@@ -24,6 +24,7 @@ import { sendSchoolBackupEmail } from "@/lib/school/backup-email";
 import { MAX_EXPANDED_BACKUP_JSON_BYTES, MAX_GZIPPED_BACKUP_BASE64_CHARS, MAX_GZIPPED_BACKUP_BYTES, MAX_WEB_BACKUP_JSON_BYTES } from "@/lib/school/backup-format";
 import { isValidSchoolAppIconDataUrl } from "@/lib/school/app-icon";
 import { nextQrFeedbackStatus } from "@/lib/school/qr-feedback-status";
+import { applyDesktopSyncResponse, createDesktopPairingCode as createPairCode, getDesktopLocalSyncChanges as buildLocalSyncChanges, listDesktopLocalConflicts, listDesktopSyncDevices as listSyncDevices, resolveDesktopLocalConflict, revokeDesktopSyncDevice as revokeSyncDevice } from "@/lib/school/offline-sync";
 
 type SessionData = { userId: string; v: number };
 let spotifyTokenCache: { accessToken: string; expiresAt: number } | null = null;
@@ -500,7 +501,7 @@ export const requestParentLoginCode = createServerFn({ method: "POST" })
     if (normalizeLearnerName(learnerName).replace(/\s/g, "").length < 2) throw new Error("Enter at least two letters of one learner's name.");
     if (parentName.length < 2) throw new Error("Enter your full name.");
     if (!/^[+()\d .-]{6,40}$/.test(phoneNumber) || phoneNumber.replace(/\D/g, "").length < 6) throw new Error("Enter a valid contact number with at least six digits.");
-    if (process.env.NODE_ENV === "production" && !process.env.DATABASE_URL?.trim()) {
+    if (process.env.NODE_ENV === "production" && !process.env.DATABASE_URL?.trim() && !process.env.MUKUYU_PGLITE_DATA_DIR?.trim()) {
       return { matched: false, reason: "database_unavailable" as const };
     }
     let sql: Sql;
@@ -4825,3 +4826,63 @@ export const reviewStaffAbsenceRequest = createServerFn({method:"POST"}).validat
 
 export const saveLearnerSupportEvent = createServerFn({method:"POST"}).validator((input:{id?:string;learnerId:string;eventDate:string;category:string;summary:string;followUpOwner?:string;dueDate?:string;status:"open"|"in_progress"|"closed";outcome:string})=>input).handler(async({data})=>{const me=await requireActor();requirePowerfulService(me,"manage confidential learner support records");if(!data.summary.trim()||data.summary.length>1500||!/^\d{4}-\d{2}-\d{2}$/.test(data.eventDate))throw new Error("Enter a dated, factual summary under 1500 characters.");const sql=await getSql();const id=data.id||newId("sup");if(data.id){await sql`update learner_support_events set status=${data.status},outcome=${data.outcome.slice(0,1000)},follow_up_owner=${data.followUpOwner||null},due_date=${data.dueDate||null}::date,updated_at=now() where id=${id}`;}else await sql`insert into learner_support_events(id,learner_id,event_date,category,summary,follow_up_owner,due_date,status,outcome,created_by) values(${id},${data.learnerId},${data.eventDate}::date,${data.category.slice(0,80)},${data.summary.trim()},${data.followUpOwner||null},${data.dueDate||null}::date,${data.status},${data.outcome.slice(0,1000)},${me.id})`;await writeServiceAudit(sql,me,"support_followup_saved","learner_support",id,`Confidential support follow-up ${data.status}.`);return{id};});
 export const saveLearnerEmergencyProfile = createServerFn({method:"POST"}).validator((input:{learnerId:string;contactName:string;relationship:string;phone:string;criticalNote:string})=>input).handler(async({data})=>{const me=await requireActor();const sql=await getSql();await requireLearnerContactAccess(sql,me,data.learnerId);if(data.criticalNote.length>500)throw new Error("Keep urgent-response information under 500 characters.");await sql`insert into learner_emergency_profiles(learner_id,contact_name,relationship,phone,critical_note,updated_by) values(${data.learnerId},${data.contactName.slice(0,120)},${data.relationship.slice(0,80)},${data.phone.slice(0,60)},${data.criticalNote.trim()},${me.id}) on conflict(learner_id) do update set contact_name=excluded.contact_name,relationship=excluded.relationship,phone=excluded.phone,critical_note=excluded.critical_note,updated_by=excluded.updated_by,updated_at=now()`;await writeServiceAudit(sql,me,"emergency_profile_saved","learner",data.learnerId,"Emergency contact/critical response profile updated.");return{ok:true};});
+
+export const createDesktopSyncPairingCode = createServerFn({ method: "POST" }).handler(async () => {
+  const me = await requireActor();
+  if (!isTrueSuper(me)) throw new Error("Only the Super Admin can pair offline school laptops.");
+  const sql = await getSql();
+  return createPairCode(sql, me.id);
+});
+
+export const getDesktopSyncDevices = createServerFn({ method: "GET" }).handler(async () => {
+  const me = await requireActor();
+  if (!isTrueSuper(me)) throw new Error("Only the Super Admin can manage offline school laptops.");
+  return listSyncDevices(await getSql(), me.id);
+});
+
+export const revokeDesktopSyncDevice = createServerFn({ method: "POST" })
+  .validator((input: { deviceId: string }) => input)
+  .handler(async ({ data }) => {
+    const me = await requireActor();
+    if (!isTrueSuper(me)) throw new Error("Only the Super Admin can revoke offline school laptops.");
+    if (!/^[A-Za-z0-9_-]{8,40}$/.test(data.deviceId)) throw new Error("Invalid laptop device identifier.");
+    const removed = await revokeSyncDevice(await getSql(), me.id, data.deviceId);
+    if (!removed) throw new Error("That laptop is not registered to this Super Admin.");
+    return { ok: true };
+  });
+
+function requireDesktopBuild() {
+  if (process.env.MUKUYU_DESKTOP_BUILD !== "1") throw new Error("This operation is available only in the installed school desktop application.");
+}
+
+export const getDesktopLocalSyncChanges = createServerFn({ method: "GET" }).handler(async () => {
+  requireDesktopBuild();
+  const me = await requireActor();
+  if (!isTrueSuper(me)) throw new Error("Only the local Super Admin can synchronize school data.");
+  return buildLocalSyncChanges(await getSql());
+});
+
+export const applyDesktopRemoteSyncResponse = createServerFn({ method: "POST" })
+  .validator((input: { result: unknown }) => input)
+  .handler(async ({ data }) => {
+    requireDesktopBuild();
+    const me = await requireActor();
+    if (!isTrueSuper(me)) throw new Error("Only the local Super Admin can apply synchronization results.");
+    return applyDesktopSyncResponse(await getSql(), me.id, data.result);
+  });
+
+export const getDesktopLocalSyncConflicts = createServerFn({ method: "GET" }).handler(async () => {
+  requireDesktopBuild();
+  const me = await requireActor();
+  if (!isTrueSuper(me)) throw new Error("Only the local Super Admin can view synchronization conflicts.");
+  return listDesktopLocalConflicts(await getSql());
+});
+
+export const resolveDesktopLocalSyncConflict = createServerFn({ method: "POST" })
+  .validator((input: { entity: string; key: string; choice: "local" | "remote" }) => input)
+  .handler(async ({ data }) => {
+    requireDesktopBuild();
+    const me = await requireActor();
+    if (!isTrueSuper(me)) throw new Error("Only the local Super Admin can resolve synchronization conflicts.");
+    return resolveDesktopLocalConflict(await getSql(), me.id, data.entity, data.key, data.choice);
+  });

@@ -3,6 +3,8 @@ dist/
 build/
 .output/
 .vercel/
+desktop-dist/
+desktop-migrations/
 .env
 .env.*
 !.env.example

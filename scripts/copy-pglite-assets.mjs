@@ -3,7 +3,7 @@
  * Nitro bundles @electric-sql/pglite into one file and drops the sibling
  * pglite.data / wasm blobs that the module loads via import.meta.url.
  * Copy them next to every bundled electric-sql__pglite.mjs so the PGLite
- * fallback can boot in `vite preview` (no DATABASE_URL).
+ * fallback can boot from either the Vercel preview or the desktop Node server.
  */
 import { copyFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -27,8 +27,8 @@ function findBundles(dir, hits) {
   }
 }
 
-export function copyPgliteAssets(root = ROOT) {
-  const out = join(root, ".vercel/output");
+export function copyPgliteAssets(root = ROOT, outputDirectory = ".vercel/output") {
+  const out = join(root, outputDirectory);
   const dist = join(root, "node_modules/@electric-sql/pglite/dist");
   const bundles = [];
   findBundles(out, bundles);
@@ -59,6 +59,7 @@ if (isMain) {
     console.error("[pglite] package dist is missing — skip");
     process.exit(0);
   }
-  const { bundles, copied } = copyPgliteAssets();
-  console.log(`[pglite] ${bundles} bundle(s), copied ${copied} asset(s)`);
+  const outputDirectory = process.argv[2] ?? ".vercel/output";
+  const { bundles, copied } = copyPgliteAssets(ROOT, outputDirectory);
+  console.log(`[pglite] ${bundles} bundle(s), copied ${copied} asset(s) into ${outputDirectory}`);
 }
