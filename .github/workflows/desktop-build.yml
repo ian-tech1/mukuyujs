@@ -25,7 +25,7 @@ jobs:
   build-installer:
     name: Build ${{ matrix.label }} installer
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -52,16 +52,83 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build the local Node-server portal bundle
         run: pnpm run build:desktop
-      - name: Package Linux AppImage
+      - name: Package and name Linux AppImage
         if: matrix.target == 'linux'
-        run: pnpm exec electron-builder --linux AppImage --publish never
-      - name: Package Windows installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm exec electron-builder --linux AppImage --publish never
+          source_file="$(find desktop-dist -maxdepth 1 -type f -iname '*.AppImage' -print -quit)"
+          test -n "$source_file"
+          cp "$source_file" desktop-dist/Mukuyu-Junior-School-Desktop-Linux-x64.AppImage
+      - name: Package and name Windows setup and portable apps
         if: matrix.target == 'windows'
-        run: pnpm exec electron-builder --win nsis --publish never
-      - name: Upload laptop installer artifacts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          pnpm exec electron-builder --win nsis portable --publish never
+          $executables = @(Get-ChildItem -LiteralPath 'desktop-dist' -Filter '*.exe' -File)
+          $setup = $executables | Where-Object { $_.Name -match 'Setup.*\.exe$' } | Select-Object -First 1
+          if (-not $setup) { throw 'NSIS setup executable was not created.' }
+          $portable = $executables | Where-Object { $_.FullName -ne $setup.FullName } | Select-Object -First 1
+          if (-not $portable) { throw 'Portable Windows executable was not created.' }
+          Copy-Item -LiteralPath $setup.FullName -Destination 'desktop-dist/Mukuyu-Junior-School-Desktop-Setup.exe' -Force
+          Copy-Item -LiteralPath $portable.FullName -Destination 'desktop-dist/Mukuyu-Junior-School-Desktop-Portable.exe' -Force
+      - name: Upload Linux AppImage artifact
+        if: matrix.target == 'linux'
         uses: actions/upload-artifact@v4
         with:
-          name: mukuyu-junior-school-desktop-${{ matrix.label }}
-          path: desktop-dist/*
+          name: mukuyu-junior-school-desktop-linux-x64
+          path: desktop-dist/Mukuyu-Junior-School-Desktop-Linux-x64.AppImage
           if-no-files-found: error
           retention-days: 30
+      - name: Upload Windows installer artifacts
+        if: matrix.target == 'windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mukuyu-junior-school-desktop-windows-x64
+          path: |
+            desktop-dist/Mukuyu-Junior-School-Desktop-Setup.exe
+            desktop-dist/Mukuyu-Junior-School-Desktop-Portable.exe
+          if-no-files-found: error
+          retention-days: 30
+
+  publish-release:
+    name: Publish desktop installers to GitHub Releases
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build-installer
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all platform installer artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: mukuyu-junior-school-desktop-*
+          path: release-assets
+          merge-multiple: true
+      - name: Verify release payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s release-assets/Mukuyu-Junior-School-Desktop-Setup.exe
+          test -s release-assets/Mukuyu-Junior-School-Desktop-Portable.exe
+          test -s release-assets/Mukuyu-Junior-School-Desktop-Linux-x64.AppImage
+          chmod +x release-assets/Mukuyu-Junior-School-Desktop-Linux-x64.AppImage
+          sha256sum release-assets/Mukuyu-Junior-School-Desktop-* > release-assets/SHA256SUMS.txt
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="desktop-v1.0.0-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" \
+            release-assets/Mukuyu-Junior-School-Desktop-Setup.exe \
+            release-assets/Mukuyu-Junior-School-Desktop-Portable.exe \
+            release-assets/Mukuyu-Junior-School-Desktop-Linux-x64.AppImage \
+            release-assets/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "MUKUYU JUNIOR SCHOOL Desktop ${GITHUB_RUN_NUMBER}" \
+            --notes "Windows 64-bit setup, Windows portable executable, and Linux 64-bit AppImage. SHA-256 checksums are included. Installers were built from this repository; sync is limited to academic setup, learners and marks, attendance, and term notes. Hard deletions are conflict-based rather than automatically propagated." \
+            --latest
