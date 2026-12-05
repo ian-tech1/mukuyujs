@@ -6,8 +6,12 @@ const { createHmac, randomBytes } = require("node:crypto");
 const { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } = require("node:fs");
 const path = require("node:path");
 const { isAllowedPortalUrl, isSafeHttpsUrl, isTrustedLocalUrl } = require("./navigation-policy.cjs");
+const { isNewerDesktopRelease } = require("./update-checker.cjs");
 
 const SCHOOL_URL = "https://mukuyujs.vercel.app";
+const DESKTOP_RELEASE_API = "https://api.github.com/repos/ian-tech1/mukuyujs/releases/latest";
+const DESKTOP_RELEASES_URL = "https://github.com/ian-tech1/mukuyujs/releases/latest";
+const BUILD_INFO_FILE = path.join(__dirname, "build-info.json");
 const TOKEN_FILE = "offline-sync-token.bin";
 const SECRET_FILE = "desktop-session-secret";
 let embeddedServer = null;
@@ -42,6 +46,77 @@ function getSessionSecret() {
   const secret = randomBytes(32).toString("hex");
   writeFileSync(secretPath, `${secret}\n`, { mode: 0o600 });
   return secret;
+}
+
+function getInstalledBuildTag() {
+  try {
+    const buildInfo = JSON.parse(readFileSync(BUILD_INFO_FILE, "utf8"));
+    return typeof buildInfo.tag === "string" ? buildInfo.tag : null;
+  } catch {
+    return null;
+  }
+}
+
+async function checkForDesktopUpdate({ manual = false } = {}) {
+  try {
+    const response = await fetch(DESKTOP_RELEASE_API, {
+      headers: { Accept: "application/vnd.github+json", "User-Agent": "Mukuyu-Junior-School-Desktop" },
+      signal: AbortSignal.timeout(6_000),
+    });
+    if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}.`);
+    const release = await response.json();
+    const latestTag = typeof release.tag_name === "string" ? release.tag_name : "";
+    const releaseUrl = DESKTOP_RELEASES_URL;
+    const installedTag = getInstalledBuildTag();
+    const isNewer = isNewerDesktopRelease(latestTag, installedTag);
+
+    if (!isNewer) {
+      if (manual) {
+        const { response: choice } = await dialog.showMessageBox(mainWindow || undefined, {
+          type: "info",
+          buttons: ["OK", "Open GitHub Releases"],
+          defaultId: 0,
+          cancelId: 0,
+          title: "No newer desktop build found",
+          message: "This desktop app is up to date.",
+          detail: `Installed build: ${installedTag || "local development build"}. Latest published build: ${latestTag || "not available"}.`,
+        });
+        if (choice === 1) await shell.openExternal(releaseUrl);
+      }
+      return;
+    }
+
+    const stateFile = userDataFile("desktop-update-notice.json");
+    let lastNotifiedTag = "";
+    try { lastNotifiedTag = JSON.parse(readFileSync(stateFile, "utf8")).lastNotifiedTag || ""; } catch { /* first check */ }
+    if (!manual && lastNotifiedTag === latestTag) return;
+
+    const { response: choice } = await dialog.showMessageBox(mainWindow || undefined, {
+      type: "info",
+      buttons: ["Open Release / Download", "Later"],
+      defaultId: 0,
+      cancelId: 1,
+      title: "A desktop update is available",
+      message: `A newer desktop build (${latestTag}) is available.`,
+      detail: "The app will not install updates silently. Open the official GitHub release page to download the Windows setup or portable app; close the app before installing.",
+    });
+    if (!manual) writeFileSync(stateFile, JSON.stringify({ lastNotifiedTag: latestTag }), { mode: 0o600 });
+    if (choice === 0) await shell.openExternal(releaseUrl);
+  } catch {
+    // Never interrupt normal startup when the network or GitHub API is unavailable.
+    if (manual) {
+      const { response: choice } = await dialog.showMessageBox(mainWindow || undefined, {
+        type: "warning",
+        buttons: ["OK", "Open GitHub Releases"],
+        defaultId: 0,
+        cancelId: 0,
+        title: "Could not check for updates",
+        message: "The latest desktop release could not be checked right now.",
+        detail: "Check your internet connection and try again, or open the official release page to check manually.",
+      });
+      if (choice === 1) await shell.openExternal(DESKTOP_RELEASES_URL);
+    }
+  }
 }
 
 function minimalServerEnvironment() {
@@ -263,6 +338,10 @@ function createApplicationMenu() {
             if (result === 1) createMainWindow("local");
           },
         },
+        {
+          label: "Check for updates…",
+          click: () => { void checkForDesktopUpdate({ manual: true }); },
+        },
         { type: "separator" },
         { role: "quit", label: "Exit" },
       ],
@@ -347,6 +426,7 @@ app.whenReady().then(async () => {
     await startEmbeddedPortal();
     createApplicationMenu();
     createMainWindow("online");
+    void checkForDesktopUpdate();
   } catch (error) {
     dialog.showErrorBox(
       "MUKUYU JUNIOR SCHOOL could not start",
