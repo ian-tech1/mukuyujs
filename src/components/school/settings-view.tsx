@@ -110,6 +110,8 @@ function DesktopSyncAdminCard({ flash }: Pick<Gate, "flash">) {
 
 type DesktopBridge = {
   getStatus: () => Promise<{ isDesktop: boolean; paired: boolean; secureTokenStorage: boolean; schoolUrl: string }>;
+  getSyncSettings: () => Promise<{ autoSync: boolean; lastSync: string }>;
+  setSyncSettings: (input: { autoSync: boolean; lastSync?: string }) => Promise<{ autoSync: boolean; lastSync: string }>;
   pair: (input: { code: string; deviceName: string }) => Promise<{ ok: boolean; error?: string }>;
   sync: (payload: unknown) => Promise<{ ok: boolean; status: number; data: { error?: string; snapshot?: unknown; conflicts?: unknown[]; applied?: unknown[] } }>;
   unpair: () => Promise<{ ok: boolean }>;
@@ -129,12 +131,23 @@ function DesktopSyncClientCard({ flash }: Pick<Gate, "flash">) {
     try { return window.localStorage.getItem("mukuyu-desktop-auto-refresh") === "true"; }
     catch { return false; }
   });
+  const [autoSync, setAutoSync] = useState(false);
+  const [syncSettingsLoaded, setSyncSettingsLoaded] = useState(false);
   const [conflicts, setConflicts] = useState<Awaited<ReturnType<typeof getDesktopLocalSyncConflicts>>>([]);
+  const [pendingChanges, setPendingChanges] = useState<number | null>(null);
   const [lastSync, setLastSync] = useState("");
   const syncInFlight = useRef(false);
   const refreshConflicts = useCallback(async () => {
     setConflicts(await getDesktopLocalSyncConflicts());
   }, []);
+  const refreshPendingChanges = useCallback(async () => {
+    setPendingChanges((await getDesktopLocalSyncChanges()).length);
+  }, []);
+  const recordSuccessfulTransfer = useCallback(() => {
+    const timestamp = new Date().toISOString();
+    setLastSync(timestamp);
+    void desktopBridge()?.setSyncSettings({ autoSync, lastSync: timestamp }).catch((error) => flash(errText(error), true));
+  }, [autoSync, flash]);
   const refreshFromSchool = useCallback(async (quiet = false) => {
     const bridge = desktopBridge();
     if (!bridge || syncInFlight.current) return;
@@ -146,7 +159,8 @@ function DesktopSyncClientCard({ flash }: Pick<Gate, "flash">) {
       if (!response.ok) throw new Error(response.data?.error || (response.status === 401 ? "Laptop access was revoked. Ask the Super Admin to pair it again." : "The school server could not be reached."));
       const result = await applyDesktopRemoteSyncResponse({ data: { result: response.data } });
       await refreshConflicts();
-      setLastSync(new Date().toLocaleString());
+      await refreshPendingChanges();
+      recordSuccessfulTransfer();
       if (!quiet) flash(`School data refreshed: ${result.conflicts} conflict(s) need review. No laptop edits were uploaded.`);
     } catch (error) {
       flash(errText(error), true);
@@ -154,26 +168,36 @@ function DesktopSyncClientCard({ flash }: Pick<Gate, "flash">) {
       syncInFlight.current = false;
       setBusy(false);
     }
-  }, [flash, refreshConflicts]);
+  }, [flash, recordSuccessfulTransfer, refreshConflicts, refreshPendingChanges]);
   useEffect(() => {
     const bridge = desktopBridge();
     if (!bridge) return;
     let active = true;
     bridge.getStatus().then(async (value) => {
       if (!active || !value.isDesktop) return;
+      const savedSettings = await bridge.getSyncSettings();
+      if (!active) return;
+      setAutoSync(savedSettings.autoSync);
+      setLastSync(savedSettings.lastSync);
+      setSyncSettingsLoaded(true);
       setDesktop(true);
       setStatus(value);
       if (value.paired) {
-        try { await refreshConflicts(); } catch (error) { flash(errText(error), true); }
+        try { await Promise.all([refreshConflicts(), refreshPendingChanges()]); } catch (error) { flash(errText(error), true); }
       }
     }).catch((error) => { if (active) flash(errText(error), true); });
     return () => { active = false; };
-  }, [flash, refreshConflicts]);
+  }, [flash, refreshConflicts, refreshPendingChanges]);
   useEffect(() => {
     if (!desktop) return;
     try { window.localStorage.setItem("mukuyu-desktop-auto-refresh", String(autoRefresh)); }
     catch { flash("This device could not save the automatic-refresh preference.", true); }
   }, [autoRefresh, desktop, flash]);
+  useEffect(() => {
+    if (!desktop || !syncSettingsLoaded) return;
+    const bridge = desktopBridge();
+    if (bridge) void bridge.setSyncSettings({ autoSync }).catch((error) => flash(errText(error), true));
+  }, [autoSync, desktop, flash, syncSettingsLoaded]);
   useEffect(() => {
     if (!desktop || !status?.paired || !autoRefresh) return;
     void refreshFromSchool(true);
@@ -182,7 +206,6 @@ function DesktopSyncClientCard({ flash }: Pick<Gate, "flash">) {
     }, 15 * 60 * 1000);
     return () => window.clearInterval(timer);
   }, [autoRefresh, desktop, refreshFromSchool, status?.paired]);
-  if (!desktop) return null;
 
   async function pairLaptop(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -199,7 +222,7 @@ function DesktopSyncClientCard({ flash }: Pick<Gate, "flash">) {
     finally { setBusy(false); }
   }
 
-  async function synchronize() {
+  const synchronize = useCallback(async (automatic = false) => {
     const bridge = desktopBridge();
     if (!bridge || syncInFlight.current) return;
     syncInFlight.current = true;
@@ -209,12 +232,26 @@ function DesktopSyncClientCard({ flash }: Pick<Gate, "flash">) {
       const response = await bridge.sync({ changes });
       if (!response.ok) throw new Error(response.data?.error || (response.status === 401 ? "Laptop access was revoked. Ask the Super Admin to pair it again." : "The school server could not be reached."));
       const result = await applyDesktopRemoteSyncResponse({ data: { result: response.data } });
-      await refreshConflicts();
-      setLastSync(new Date().toLocaleString());
-      flash(`Synchronization finished: ${changes.length} local change(s) sent; ${result.conflicts} conflict(s) need review.`);
+      await Promise.all([refreshConflicts(), refreshPendingChanges()]);
+      recordSuccessfulTransfer();
+      if (!automatic) flash(`Synchronization finished: ${changes.length} local change(s) sent; ${result.conflicts} conflict(s) need review.`);
     } catch (error) { flash(errText(error), true); }
     finally { syncInFlight.current = false; setBusy(false); }
-  }
+  }, [flash, recordSuccessfulTransfer, refreshConflicts, refreshPendingChanges]);
+
+  useEffect(() => {
+    if (!desktop || !status?.paired || !autoSync) return;
+    const syncWhenOnline = () => {
+      if (document.visibilityState === "visible" && navigator.onLine) void synchronize(true);
+    };
+    syncWhenOnline();
+    window.addEventListener("online", syncWhenOnline);
+    document.addEventListener("visibilitychange", syncWhenOnline);
+    return () => {
+      window.removeEventListener("online", syncWhenOnline);
+      document.removeEventListener("visibilitychange", syncWhenOnline);
+    };
+  }, [autoSync, desktop, status?.paired, synchronize]);
 
   async function resolve(conflict: Awaited<ReturnType<typeof getDesktopLocalSyncConflicts>>[number], choice: "local" | "remote") {
     const message = choice === "local"
@@ -227,19 +264,23 @@ function DesktopSyncClientCard({ flash }: Pick<Gate, "flash">) {
     try {
       await resolveDesktopLocalSyncConflict({ data: { entity: conflict.entity, key: conflict.key, choice } });
       await refreshConflicts();
+      await refreshPendingChanges();
       flash(choice === "local" ? "Local version retained; run Sync now to send it." : "School server version applied to this laptop.");
     } catch (error) { flash(errText(error), true); }
     finally { syncInFlight.current = false; setBusy(false); }
   }
 
+  if (!desktop) return null;
+
   return <section className="space-y-4 rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 via-white to-cyan-50 p-5 shadow-card">
+    {status?.paired ? <div className="space-y-3 rounded-xl border border-emerald-200 bg-white/90 p-4"><div className="flex flex-wrap gap-x-5 gap-y-1 text-sm"><span><strong className="text-navy">Changes ready to sync:</strong> {pendingChanges === null ? "Checking…" : pendingChanges}</span><span><strong className="text-navy">Last successful transfer:</strong> {lastSync ? new Date(lastSync).toLocaleString() : "Not recorded on this laptop yet"}</span></div><label className="flex cursor-pointer items-start gap-2 text-sm"><input className="mt-1 size-4 accent-emerald-700" type="checkbox" checked={autoSync} disabled={busy} onChange={(event) => setAutoSync(event.target.checked)} /><span><strong className="block text-navy">Automatically sync when internet is available or returns</strong><span className="text-xs text-muted">Opt-in. While this sync screen is open, the app sends supported local changes and fetches school updates when online or when connectivity returns. It does not run while the app is closed. Conflicts are never resolved automatically and still require review.</span></span></label></div> : null}
     <div>
       <p className="text-xs font-bold uppercase tracking-[.18em] text-emerald-800">Installed laptop · local database</p>
       <h2 className="font-serif text-2xl text-navy">Pair, prepare, then work offline</h2>
       <ol className="mt-2 grid gap-2 text-sm text-muted md:grid-cols-2">
         <li className="rounded-lg bg-white/80 p-3"><strong className="text-navy">1. Pair while online.</strong> Ask the Super Admin for a one-use code from the online portal's Settings → Device synchronization. Enter a separate code on each approved laptop; it expires after 10 minutes.</li>
         <li className="rounded-lg bg-white/80 p-3"><strong className="text-navy">2. Fill this laptop's database.</strong> After pairing, choose Refresh from school. This downloads supported server records but does not upload laptop edits. Check the transfer time and data before disconnecting; a new laptop starts with an empty local database.</li>
-        <li className="rounded-lg bg-white/80 p-3"><strong className="text-navy">3. Synchronize later.</strong> When internet returns, use Sync now (two-way) to send supported laptop changes and receive server updates. Review conflicts deliberately. Automatic refresh is download-only and runs only while this settings screen is open.</li>
+        <li className="rounded-lg bg-white/80 p-3"><strong className="text-navy">3. Synchronize later.</strong> When internet returns, use Sync now (two-way) or enable opt-in Automatic sync while this screen is open to send supported laptop changes and receive server updates. Review conflicts deliberately. Automatic refresh is separate and download-only.</li>
         <li className="rounded-lg bg-white/80 p-3"><strong className="text-navy">4. Understand the limits.</strong> The laptop and Android phone each connect to the school HTTPS server; they do not transfer directly over Wi-Fi or hotspot. Android's snapshot is read-only. Shared data covers academic setup, learners, marks, attendance, and term notes—not parent contacts, messages, or confidential learner-support records. This is not a complete backup.</li>
       </ol>
     </div>

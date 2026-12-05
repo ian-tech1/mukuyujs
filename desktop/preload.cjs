@@ -4,6 +4,8 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("mukuyuDesktop", Object.freeze({
   getStatus: () => ipcRenderer.invoke("mukuyu:desktop-status"),
+  getSyncSettings: () => ipcRenderer.invoke("mukuyu:desktop-sync-settings:get"),
+  setSyncSettings: (input) => ipcRenderer.invoke("mukuyu:desktop-sync-settings:set", input),
   pair: (input) => ipcRenderer.invoke("mukuyu:desktop-pair", input),
   sync: (payload) => ipcRenderer.invoke("mukuyu:desktop-sync", payload),
   unpair: () => ipcRenderer.invoke("mukuyu:desktop-unpair"),

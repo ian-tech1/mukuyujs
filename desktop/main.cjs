@@ -7,6 +7,7 @@ const { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, openSync, r
 const path = require("node:path");
 const { isAllowedPortalUrl, isSafeHttpsUrl, isTrustedLocalUrl } = require("./navigation-policy.cjs");
 const { isNewerDesktopRelease } = require("./update-checker.cjs");
+const { readDesktopSyncSettings, writeDesktopSyncSettings } = require("./sync-settings.cjs");
 
 const SCHOOL_URL = "https://mukuyujs.vercel.app";
 const DESKTOP_RELEASE_API = "https://api.github.com/repos/ian-tech1/mukuyujs/releases/latest";
@@ -257,6 +258,18 @@ function clearSyncToken() {
   if (existsSync(tokenPath)) unlinkSync(tokenPath);
 }
 
+const SYNC_SETTINGS_FILE = "desktop-sync-settings.json";
+
+ipcMain.handle("mukuyu:desktop-sync-settings:get", (event) => {
+  if (!isTrustedLocalSender(event)) throw new Error("Untrusted desktop page.");
+  return readDesktopSyncSettings(userDataFile(SYNC_SETTINGS_FILE));
+});
+
+ipcMain.handle("mukuyu:desktop-sync-settings:set", (event, input) => {
+  if (!isTrustedLocalSender(event)) throw new Error("Untrusted desktop page.");
+  return writeDesktopSyncSettings(userDataFile(SYNC_SETTINGS_FILE), input);
+});
+
 function sendSyncRequest(pathname, body, token) {
   return fetch(`${SCHOOL_URL}${pathname}`, {
     method: "POST",
@@ -352,7 +365,7 @@ function createApplicationMenu() {
               cancelId: 0,
               title: "Prepare this laptop for offline school data",
               message: "Offline mode opens only the records stored on this Windows account. A new laptop can be empty until it is paired and refreshed while online.",
-              detail: "Before the first offline session: connect this laptop to Wi-Fi or an internet-enabled phone hotspot; ask the Super Admin for a one-use code from the online portal under Settings → Device synchronization; enter the code in this app's sync settings; then choose Refresh from school and confirm the data has downloaded. Refresh only downloads. When online, use Sync now (two-way) manually to send supported laptop edits and receive school updates. Android's copy is read-only. Sync is limited to supported academic setup, learner, mark, attendance and term-note records; it is not a full portal backup. Keep this laptop secured; offline mode does not sign you in to the website.",
+              detail: "Before the first offline session: connect this laptop to Wi-Fi or an internet-enabled phone hotspot; ask the Super Admin for a one-use code from the online portal under Settings → Device synchronization; enter the code in this app's sync settings; then choose Refresh from school and confirm the data has downloaded. Refresh only downloads. When online, use Sync now (two-way) manually or enable opt-in Automatic sync while the sync screen is open to send supported laptop edits and receive school updates. Android's copy is read-only. Sync is limited to supported academic setup, learner, mark, attendance and term-note records; it is not a full portal backup. Keep this laptop secured; offline mode does not sign you in to the website.",
             });
             if (result === 1) createMainWindow("online");
             if (result === 2) createMainWindow("local");

@@ -16,6 +16,7 @@ If the laptop is not ready for offline use, choose **Open online portal** in the
 
 - **Refresh from school (download only)** copies the supported current server records into this laptop. It does not send laptop edits.
 - **Sync now (two-way)** is a manual online transfer: it sends supported local changes and downloads server changes. Review conflicts and deliberately choose which version to keep. Do not assume that deleting a record offline will delete it from the school system.
+- **Automatically sync when internet is available or returns** is a separate, opt-in two-way option. While the sync Settings screen remains open, it sends supported local changes and downloads server updates when enabled, when connectivity returns, and when the screen is reopened while online. It does not run while the app is closed; conflicts still require deliberate review and are never auto-resolved.
 - **Automatically refresh from school** is optional and download-only. It runs immediately when enabled and every 15 minutes only while the sync Settings screen remains open and visible. It never uploads local edits.
 
 A completed pairing does not itself synchronize records. Both the Windows laptop and the Android phone connect separately to the school HTTPS service and database; they do not transfer records directly to each other over Wi-Fi, Bluetooth, or hotspot. A hotspot is only an internet connection. Online portal changes reach the laptop after a refresh or sync.
