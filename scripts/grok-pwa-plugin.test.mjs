@@ -6,9 +6,9 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import {
   appNameFromHost,
-  createHeadInjector,
+  createHeadInjector as createHeadInjectorForContext,
   grokXCreatorHeadTags,
-  injectGrokPwaHead,
+  injectGrokPwaHead as injectGrokPwaHeadForContext,
   isDocumentPath,
   isInstallQuery,
   publicAppHost,
@@ -22,6 +22,18 @@ import {
 import { renderInstallPage } from "./grok-pwa-plugin.mjs";
 
 const TEMPLATE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+// Calls without an explicit workspace must not inherit the checkout's identity
+// or public-card files; tests that exercise those assets pass their own cwd.
+const ISOLATED_TEST_ROOT = mkdtempSync(join(tmpdir(), "grok-pwa-test-root-"));
+
+function injectGrokPwaHead(html, ctx = {}) {
+  return injectGrokPwaHeadForContext(html, { cwd: ISOLATED_TEST_ROOT, ...ctx });
+}
+
+function createHeadInjector(ctx = {}) {
+  return createHeadInjectorForContext({ cwd: ISOLATED_TEST_ROOT, ...ctx });
+}
 
 test("injects before </head>", () => {
   const out = injectGrokPwaHead("<html><head><title>x</title></head><body></body></html>");

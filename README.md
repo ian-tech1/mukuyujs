@@ -1,6 +1,7 @@
 # MUKUYU JUNIOR SCHOOL
 
 School portal: <https://mukuyujs.vercel.app/>. The website repository also publishes signed mobile and desktop applications through [GitHub Releases](https://github.com/ian-tech1/mukuyujs/releases). **Android APK releases use `android-*` tags; desktop releases use `desktop-*` tags.** Download the asset for the device you are using and check its matching `SHA256SUMS.txt` file.
+[Direct Android APK download](https://github.com/ian-tech1/mukuyujs/releases/download/android-v1.0.21.1/Mukuyu-Junior-School.apk) · [Release notes and `SHA256SUMS.txt`](https://github.com/ian-tech1/mukuyujs/releases/tag/android-v1.0.21.1). This Android app stores an encrypted, read-only offline snapshot; pair this phone separately with a one-use Super Admin code while online and tap Sync to refresh.
 
 ## Offline access and device pairing
 

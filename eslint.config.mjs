@@ -9,8 +9,12 @@ import tseslint from "typescript-eslint";
 export default tseslint.config(
   {
     ignores: [
+      "build/**",
       "dist/**",
       ".output/**",
+      "desktop-runtime/**",
+      "desktop-dist/**",
+      "desktop-migrations/**",
       ".vercel/**",
       ".nitro/**",
       "node_modules/**",
