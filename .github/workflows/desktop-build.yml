@@ -52,9 +52,9 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build the local Node-server portal bundle
         run: pnpm run build:desktop
-      - name: Package Linux AppImage and Debian installer
+      - name: Package Linux AppImage
         if: matrix.target == 'linux'
-        run: pnpm exec electron-builder --linux AppImage deb --publish never
+        run: pnpm exec electron-builder --linux AppImage --publish never
       - name: Package Windows installer
         if: matrix.target == 'windows'
         run: pnpm exec electron-builder --win nsis --publish never

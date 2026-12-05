@@ -21,7 +21,7 @@
     "desktop": "electron .",
     "desktop:pack": "pnpm run build:desktop && electron-builder --dir --publish never",
     "desktop:dist": "pnpm run build:desktop && electron-builder --publish never",
-    "desktop:dist:linux": "pnpm run build:desktop && electron-builder --linux AppImage deb --publish never",
+    "desktop:dist:linux": "pnpm run build:desktop && electron-builder --linux AppImage --publish never",
     "desktop:dist:win": "pnpm run build:desktop && electron-builder --win nsis --publish never",
     "typecheck": "tsc --noEmit",
     "check:auth": "node scripts/check-auth-invariant.mjs",
@@ -129,7 +129,7 @@
       "!**/artifacts/**"
     ],
     "linux": {
-      "target": ["AppImage", "deb"],
+      "target": ["AppImage"],
       "category": "Education",
       "icon": "public/icons/mukuyu-app-512.png"
     },
