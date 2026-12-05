@@ -408,8 +408,9 @@ function createMainWindow(mode = "online") {
   const window = new BrowserWindow({
     width: 1360,
     height: 900,
-    minWidth: 860,
-    minHeight: 560,
+    // Keep the window resizable on 720p displays at 150% Windows scaling.
+    minWidth: 800,
+    minHeight: 420,
     show: false,
     backgroundColor: "#f5f7fb",
     icon: path.join(app.getAppPath(), "desktop-runtime", "public", "icons", "mukuyu-app-512.png"),
