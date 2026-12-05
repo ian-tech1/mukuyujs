@@ -347,14 +347,15 @@ function createApplicationMenu() {
             if (!localOrigin) return;
             const result = dialog.showMessageBoxSync(mainWindow, {
               type: "warning",
-              buttons: ["Cancel", "Continue to local data"],
+              buttons: ["Cancel", "Open online portal", "Continue to local data"],
               defaultId: 0,
               cancelId: 0,
-              title: "Open the laptop's local school database?",
-              message: "Local mode uses only the school records stored on this Windows account. The database may be empty until its first successful sync, or out of date until refreshed.",
-              detail: "Use only on a secured school laptop. Sync currently covers academic setup, learners and marks, attendance, and term notes—not every portal record. Local mode does not sign you in to the online website.",
+              title: "Prepare this laptop for offline school data",
+              message: "Offline mode opens only the records stored on this Windows account. A new laptop can be empty until it is paired and refreshed while online.",
+              detail: "Before the first offline session: connect this laptop to Wi-Fi or an internet-enabled phone hotspot; ask the Super Admin for a one-use code from the online portal under Settings → Device synchronization; enter the code in this app's sync settings; then choose Refresh from school and confirm the data has downloaded. Refresh only downloads. When online, use Sync now (two-way) manually to send supported laptop edits and receive school updates. Android's copy is read-only. Sync is limited to supported academic setup, learner, mark, attendance and term-note records; it is not a full portal backup. Keep this laptop secured; offline mode does not sign you in to the website.",
             });
-            if (result === 1) createMainWindow("local");
+            if (result === 1) createMainWindow("online");
+            if (result === 2) createMainWindow("local");
           },
         },
         {
