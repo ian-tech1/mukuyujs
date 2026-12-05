@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -19,8 +20,10 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const SOURCE_MIGRATIONS = join(ROOT, "migrations");
 const STAGED_MIGRATIONS = join(ROOT, "desktop-migrations");
 const OUTPUT_DIR = join(ROOT, ".output");
+const RUNTIME_DIR = join(ROOT, "desktop-runtime");
 const VITE_ENTRY = join(ROOT, "node_modules", "vite", "bin", "vite.js");
 const SERVER_ENTRY = join(OUTPUT_DIR, "server", "index.mjs");
+const PACKAGED_SERVER_ENTRY = join(RUNTIME_DIR, "server", "index.mjs");
 
 /** @returns {NodeJS.ProcessEnv} */
 function buildEnvironment() {
@@ -110,13 +113,16 @@ function assertBundleDoesNotContainPersonalSeeds(excludedStatements) {
 function main() {
   if (!existsSync(VITE_ENTRY)) throw new Error("Vite's build entry is missing; reinstall the locked project dependencies.");
   rmSync(OUTPUT_DIR, { recursive: true, force: true });
+  rmSync(RUNTIME_DIR, { recursive: true, force: true });
   const excludedStatements = stageSanitizedMigrations();
   try {
     runNode(VITE_ENTRY, ["build"]);
     runNode(join(ROOT, "scripts", "copy-pglite-assets.mjs"), [".output/server"]);
     if (!existsSync(SERVER_ENTRY)) throw new Error("Desktop build did not produce .output/server/index.mjs.");
     assertBundleDoesNotContainPersonalSeeds(excludedStatements);
-    console.log("[desktop-build] Sanitized Node server ready; restricted learner/mark seeds and Neon credentials were excluded.");
+    cpSync(OUTPUT_DIR, RUNTIME_DIR, { recursive: true, dereference: true });
+    if (!existsSync(PACKAGED_SERVER_ENTRY)) throw new Error("Desktop runtime staging did not produce desktop-runtime/server/index.mjs.");
+    console.log("[desktop-build] Sanitized Node server staged at desktop-runtime/server/index.mjs; restricted learner/mark seeds and Neon credentials were excluded.");
   } finally {
     rmSync(STAGED_MIGRATIONS, { recursive: true, force: true });
   }

@@ -122,9 +122,17 @@
       "desktop/navigation-policy.cjs",
       "desktop/update-checker.cjs",
       "desktop/build-info.json",
-      ".output/**/*",
+      "desktop-runtime/**/*",
       "package.json",
       "node_modules/**/*",
+      "!node_modules/typescript/**",
+      "!node_modules/prettier/**",
+      "!node_modules/vite/**",
+      "!node_modules/@vitejs/**",
+      "!node_modules/@tailwindcss/**",
+      "!node_modules/@rolldown/**",
+      "!node_modules/tailwindcss/**",
+      "!node_modules/@tanstack/router-plugin/**",
       "!**/*.test.*",
       "!**/__tests__/**",
       "!**/.git/**",
@@ -132,12 +140,16 @@
       "!**/artifacts/**"
     ],
     "linux": {
-      "target": ["AppImage"],
+      "target": [
+        "AppImage"
+      ],
       "category": "Education",
       "icon": "public/icons/mukuyu-app-512.png"
     },
     "win": {
-      "target": ["nsis"]
+      "target": [
+        "nsis"
+      ]
     },
     "nsis": {
       "oneClick": false,

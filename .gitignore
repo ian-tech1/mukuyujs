@@ -4,6 +4,7 @@ build/
 .output/
 .vercel/
 desktop-dist/
+desktop-runtime/
 desktop-migrations/
 .env
 .env.*

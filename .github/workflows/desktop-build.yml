@@ -82,6 +82,20 @@ jobs:
           if (-not $portable) { throw 'Portable Windows executable was not created.' }
           Copy-Item -LiteralPath $setup.FullName -Destination 'desktop-dist/Mukuyu-Junior-School-Desktop-Setup.exe' -Force
           Copy-Item -LiteralPath $portable.FullName -Destination 'desktop-dist/Mukuyu-Junior-School-Desktop-Portable.exe' -Force
+          $installDir = Join-Path $env:RUNNER_TEMP 'mukuyu-desktop-smoke-install'
+          if (Test-Path -LiteralPath $installDir) { Remove-Item -LiteralPath $installDir -Recurse -Force }
+          $installed = Start-Process -FilePath $setup.FullName -ArgumentList @('/S', "/D=$installDir") -Wait -PassThru
+          if ($installed.ExitCode -ne 0) { throw "Windows installer exited with code $($installed.ExitCode)." }
+          $installedExe = Get-ChildItem -LiteralPath $installDir -Filter '*.exe' -File | Where-Object { $_.Name -notlike 'Uninstall*' } | Select-Object -First 1
+          if (-not $installedExe) { throw 'Installed application executable was not found.' }
+          $installedAppRoot = Join-Path $installDir 'resources\app'
+          $installedServer = Join-Path $installedAppRoot 'desktop-runtime\server\index.mjs'
+          if (-not (Test-Path -LiteralPath $installedServer -PathType Leaf)) { throw "Installed embedded server is missing: $installedServer" }
+          node scripts/desktop-server-smoke.mjs "$($installedExe.FullName)" "$installedAppRoot"
+          if ($LASTEXITCODE -ne 0) { throw 'The installed Windows app failed its embedded-server readiness smoke test.' }
+          $uninstaller = Join-Path $installDir 'Uninstall MUKUYU JUNIOR SCHOOL.exe'
+          if (Test-Path -LiteralPath $uninstaller) { Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait }
+          Remove-Item -LiteralPath $installDir -Recurse -Force -ErrorAction SilentlyContinue
       - name: Upload Linux AppImage artifact
         if: matrix.target == 'linux'
         uses: actions/upload-artifact@v4

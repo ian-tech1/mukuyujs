@@ -345,7 +345,7 @@ export function DashboardView({ ws: sourceWs, refresh, flash, beginActivity, unr
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     link.href = url;
     const periodFileLabel = `${selectedYear?.name ?? period.yearId}-${selectedTerm?.name ?? period.termId}-${selectedGrade?.name ?? "all-grades"}-${selectedStream?.name ?? "all-streams"}`.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase();
-    link.download = `mukuyu-dashboard-learners-${periodFileLabel}.csv`;
+    link.download = `mukuyu-overview-learners-${periodFileLabel}.csv`;
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 0);
     flash("Filtered learner list exported.");
@@ -363,7 +363,7 @@ export function DashboardView({ ws: sourceWs, refresh, flash, beginActivity, unr
     const snapshot = { savedAt: new Date().toISOString(), filters: { yearId: period.yearId, termId: period.termId, gradeId: gradeFilter, streamId: streamFilter, focusSearch, focusGradeFilter, focusStream, focusSort, statusFilter, genderFilter, cohortFilter, incompleteOnly }, matchingLearners: focusRows.length, selectedLearnerId };
     try { window.localStorage.setItem("mukuyu-dashboard-snapshot-v1", JSON.stringify(snapshot)); } catch { /* Keep the confirmation useful even if storage is blocked. */ }
     setSnapshotSavedAt(new Date().toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }));
-    flash("Dashboard snapshot saved on this device.");
+    flash("Overview snapshot saved on this device.");
   }
 
   function selectDashboardSection(section: "overview" | "performance" | "quality" | "interventions") {
@@ -373,6 +373,7 @@ export function DashboardView({ ws: sourceWs, refresh, flash, beginActivity, unr
   return (
     <div className="space-y-6">
       <header>
+        <p className="text-xs font-bold uppercase tracking-[0.18em] text-info">School overview</p>
         <p className="text-xs font-semibold tracking-[0.18em] text-brass">Viewing {selectedTerm?.name ?? ws.profile.termName} · {selectedYear?.name ?? ws.profile.academicYear} · {scopeLabel}</p>
         <h1 className="mt-1 font-serif text-3xl text-navy">{(() => {
           const hour = new Date().getHours();
@@ -396,8 +397,8 @@ export function DashboardView({ ws: sourceWs, refresh, flash, beginActivity, unr
           <span className="shrink-0 rounded-full bg-brass/10 px-3 py-1 text-sm font-bold text-navy">{unreadNewsletterCount} unread</span>
         </button>
       </section>
-      {(ws.me.role === "teacher" || (ws.me.role === "admin" && !ws.me.isDeputy)) ? <p role="status" className="rounded-xl border border-info/25 bg-info/5 px-4 py-3 text-sm text-muted">Dashboard result summaries use only marks your account is allowed to view. Teacher results follow your class/subject assignments and the Super Admin’s marks-view controls. If expected results are missing, ask the Super Admin to check your assignment and the selected year, term and CAT permissions.</p> : null}
-      <nav className="sticky top-0 z-20 -mx-1 flex min-w-0 gap-2 overflow-x-auto rounded-xl border border-line bg-paper/95 p-2 shadow-sm backdrop-blur" aria-label="Dashboard sections">
+      {(ws.me.role === "teacher" || (ws.me.role === "admin" && !ws.me.isDeputy)) ? <p role="status" className="rounded-xl border border-info/25 bg-info/5 px-4 py-3 text-sm text-muted">Overview result summaries use only marks your account is allowed to view. Teacher results follow your class/subject assignments and the Super Admin’s marks-view controls. If expected results are missing, ask the Super Admin to check your assignment and the selected year, term and CAT permissions.</p> : null}
+      <nav className="sticky top-0 z-20 -mx-1 flex min-w-0 gap-2 overflow-x-auto rounded-xl border border-line bg-paper/95 p-2 shadow-sm backdrop-blur" aria-label="Overview sections">
         <a className={`shrink-0 rounded-full px-4 py-2.5 text-sm font-semibold ${selectedDashboardSection === "overview" ? "bg-navy text-paper shadow-sm" : "bg-paper text-navy hover:bg-info/10"}`} href="#dashboard-summary" aria-current={selectedDashboardSection === "overview" ? "location" : undefined} onClick={() => selectDashboardSection("overview")}>Overview</a>
         <a className={`shrink-0 rounded-full px-4 py-2.5 text-sm font-semibold ${selectedDashboardSection === "performance" ? "bg-navy text-paper shadow-sm" : "bg-paper text-navy hover:bg-info/10"}`} href="#dashboard-performance" aria-current={selectedDashboardSection === "performance" ? "location" : undefined} onClick={() => selectDashboardSection("performance")}>Performance</a>
         <a className={`shrink-0 rounded-full px-4 py-2.5 text-sm font-semibold ${selectedDashboardSection === "quality" ? "bg-navy text-paper shadow-sm" : "bg-paper text-navy hover:bg-info/10"}`} href="#dashboard-quality" aria-current={selectedDashboardSection === "quality" ? "location" : undefined} onClick={() => selectDashboardSection("quality")}>Data quality</a>
@@ -405,14 +406,14 @@ export function DashboardView({ ws: sourceWs, refresh, flash, beginActivity, unr
       </nav>
       <section className="dashboard-command-center rounded-2xl border border-line bg-card p-4 shadow-card" aria-labelledby="dashboard-command-title">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-brass">Dashboard command center</p><h2 id="dashboard-command-title" className="font-serif text-2xl text-navy">Work faster with your school data</h2><p className="mt-1 text-sm text-muted">Last refreshed {refreshedAt.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })} · Press <kbd className="rounded border border-line bg-paper px-1.5 py-0.5 text-xs">/</kbd> to search or <kbd className="rounded border border-line bg-paper px-1.5 py-0.5 text-xs">R</kbd> to refresh.</p></div>
+          <div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-brass">Overview workspace</p><h2 id="dashboard-command-title" className="font-serif text-2xl text-navy">Work faster with your school data</h2><p className="mt-1 text-sm text-muted">Last refreshed {refreshedAt.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })} · Press <kbd className="rounded border border-line bg-paper px-1.5 py-0.5 text-xs">/</kbd> to search or <kbd className="rounded border border-line bg-paper px-1.5 py-0.5 text-xs">R</kbd> to refresh.</p></div>
           <button type="button" className="rounded-full border border-line px-3 py-2 text-xs font-semibold text-navy" aria-expanded={toolsOpen} onClick={() => setToolsOpen((value) => !value)}>{toolsOpen ? "Hide tools" : "Show tools"}</button>
         </div>
         {toolsOpen ? <div className="mt-4 space-y-4">
           <div className="flex flex-wrap gap-2">
             <button type="button" className="rounded-lg bg-navy px-3 py-2 text-xs font-semibold text-paper" onClick={() => void refreshDashboard()}>Refresh data</button>
             <button type="button" className={btnDownload.emerald} onClick={exportFocusCsv}>Export filtered CSV</button>
-            <button type="button" className="print-action-button rounded-lg border border-line px-3 py-2 text-xs font-semibold text-navy" onClick={() => window.print()}>Print dashboard</button>
+            <button type="button" className="print-action-button rounded-lg border border-line px-3 py-2 text-xs font-semibold text-navy" onClick={() => window.print()}>Print overview</button>
             <button type="button" className="rounded-lg border border-line px-3 py-2 text-xs font-semibold text-navy" onClick={saveSnapshot}>{snapshotSavedAt ? `Snapshot saved ${snapshotSavedAt}` : "Save snapshot"}</button>
             <button type="button" className={`rounded-lg border px-3 py-2 text-xs font-semibold ${focusDensity === "compact" ? "border-info bg-info/10 text-info" : "border-line text-navy"}`} onClick={() => setFocusDensity((value) => value === "compact" ? "comfortable" : "compact")} aria-pressed={focusDensity === "compact"}>{focusDensity === "compact" ? "Compact rows ✓" : "Comfortable rows"}</button>
           </div>
@@ -425,7 +426,7 @@ export function DashboardView({ ws: sourceWs, refresh, flash, beginActivity, unr
           <div className="flex flex-wrap items-center gap-2 text-xs"><button type="button" className={`rounded-full border px-3 py-2 font-semibold ${incompleteOnly ? "border-warn bg-warn/10 text-warn" : "border-line text-navy"}`} aria-pressed={incompleteOnly} onClick={() => setIncompleteOnly((value) => !value)}>Incomplete marks only {incompleteOnly ? "✓" : ""}</button><span className="rounded-full bg-paper px-3 py-2 text-muted">Pinned learners: {pinnedLearners.length}</span><button type="button" className="rounded-full border border-line px-3 py-2 font-semibold text-navy" onClick={() => setPinnedLearners([])}>Clear pins</button><span className="ml-auto text-muted">{focusRows.length} records match all filters</span></div>
         </div> : null}
       </section>
-      <section id="dashboard-overview" role="region" aria-label="Overview dashboard" className="scroll-mt-24 space-y-6">
+      <section id="dashboard-overview" role="region" aria-label="School overview" className="scroll-mt-24 space-y-6">
       <section id="dashboard-summary" className="scroll-mt-24 rounded-2xl border border-info/20 bg-gradient-to-br from-card via-card to-info/5 p-4 shadow-card" aria-labelledby="dashboard-period-title">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-info">Academic period and class scope</p><h2 id="dashboard-period-title" className="mt-1 font-serif text-2xl text-navy">Choose year, term, grade and stream</h2><p className="mt-1 max-w-2xl text-sm text-muted">Results, rankings, learner lists and mark completion update to this selection. Past-year learners are shown in the class and stream they had in that year.</p></div>

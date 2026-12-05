@@ -3,7 +3,7 @@ const { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell } = requir
 const { spawn } = require("node:child_process");
 const { createServer } = require("node:net");
 const { createHmac, randomBytes } = require("node:crypto");
-const { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } = require("node:fs");
+const { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } = require("node:fs");
 const path = require("node:path");
 const { isAllowedPortalUrl, isSafeHttpsUrl, isTrustedLocalUrl } = require("./navigation-policy.cjs");
 const { isNewerDesktopRelease } = require("./update-checker.cjs");
@@ -187,10 +187,29 @@ async function waitForPortal(child, url, healthSecret, timeoutMs = 60_000) {
   throw new Error("The embedded school portal did not start in time.");
 }
 
+function recordServerDiagnostic(message) {
+  const logPath = userDataFile("desktop-server.log");
+  try {
+    appendFileSync(logPath, `[${new Date().toISOString()}] ${message}\n`, { encoding: "utf8", mode: 0o600 });
+    if (process.platform !== "win32") chmodSync(logPath, 0o600);
+  } catch (error) {
+    console.error("Could not write the embedded-server diagnostic log:", error);
+  }
+  return logPath;
+}
+
 async function startEmbeddedPortal() {
   const appRoot = app.getAppPath();
-  const serverEntry = path.join(appRoot, ".output", "server", "index.mjs");
-  if (!existsSync(serverEntry)) throw new Error("The local school server is missing from this installation.");
+  const serverEntryCandidates = [
+    path.join(appRoot, "desktop-runtime", "server", "index.mjs"),
+    path.join(appRoot, ".output", "server", "index.mjs"),
+  ];
+  const serverEntry = serverEntryCandidates.find((candidate) => existsSync(candidate));
+  if (!serverEntry) {
+    const checkedPaths = serverEntryCandidates.join("; ");
+    const logPath = recordServerDiagnostic(`No embedded portal server entry was found. app.getAppPath()=${appRoot}; process.resourcesPath=${process.resourcesPath}; checked=${checkedPaths}`);
+    throw new Error(`The local school server is missing from this installation. Checked: ${checkedPaths}. Diagnostics: ${logPath}`);
+  }
   const port = await getFreeLoopbackPort();
   localOrigin = `http://127.0.0.1:${port}`;
   const childEnv = minimalServerEnvironment();
@@ -376,7 +395,7 @@ function createMainWindow(mode = "online") {
     minHeight: 560,
     show: false,
     backgroundColor: "#f5f7fb",
-    icon: path.join(app.getAppPath(), ".output", "public", "icons", "mukuyu-app-512.png"),
+    icon: path.join(app.getAppPath(), "desktop-runtime", "public", "icons", "mukuyu-app-512.png"),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -428,6 +447,7 @@ app.whenReady().then(async () => {
     createMainWindow("online");
     void checkForDesktopUpdate();
   } catch (error) {
+    recordServerDiagnostic(`Desktop startup failed: ${error instanceof Error ? error.stack || error.message : String(error)}`);
     dialog.showErrorBox(
       "MUKUYU JUNIOR SCHOOL could not start",
       `${error instanceof Error ? error.message : "An unexpected error occurred."}\n\nYour school database remains in this computer's application data folder. Local diagnostics: ${userDataFile("desktop-server.log")}. Restart the app or contact the school office if the problem continues.`,
