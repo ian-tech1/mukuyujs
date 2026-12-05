@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Gate } from "@/components/school/gate";
 import { btnClass, btnGhost, inputClass } from "@/components/school/gate";
 import { errText } from "@/components/school/error-text";
@@ -114,11 +114,37 @@ function DesktopSyncClientCard({ flash }: Pick<Gate, "flash">) {
   const [status, setStatus] = useState<{ paired: boolean; secureTokenStorage: boolean } | null>(null);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
+  const [autoRefresh, setAutoRefresh] = useState(() => {
+    if (typeof window === "undefined") return false;
+    try { return window.localStorage.getItem("mukuyu-desktop-auto-refresh") === "true"; }
+    catch { return false; }
+  });
   const [conflicts, setConflicts] = useState<Awaited<ReturnType<typeof getDesktopLocalSyncConflicts>>>([]);
   const [lastSync, setLastSync] = useState("");
+  const syncInFlight = useRef(false);
   const refreshConflicts = useCallback(async () => {
     setConflicts(await getDesktopLocalSyncConflicts());
   }, []);
+  const refreshFromSchool = useCallback(async (quiet = false) => {
+    const bridge = desktopBridge();
+    if (!bridge || syncInFlight.current) return;
+    syncInFlight.current = true;
+    setBusy(true);
+    try {
+      // Pull-only by design: never send unsynchronized laptop edits in background.
+      const response = await bridge.sync({ changes: [] });
+      if (!response.ok) throw new Error(response.data?.error || (response.status === 401 ? "Laptop access was revoked. Ask the Super Admin to pair it again." : "The school server could not be reached."));
+      const result = await applyDesktopRemoteSyncResponse({ data: { result: response.data } });
+      await refreshConflicts();
+      setLastSync(new Date().toLocaleString());
+      if (!quiet) flash(`School data refreshed: ${result.conflicts} conflict(s) need review. No laptop edits were uploaded.`);
+    } catch (error) {
+      flash(errText(error), true);
+    } finally {
+      syncInFlight.current = false;
+      setBusy(false);
+    }
+  }, [flash, refreshConflicts]);
   useEffect(() => {
     const bridge = desktopBridge();
     if (!bridge) return;
@@ -133,6 +159,19 @@ function DesktopSyncClientCard({ flash }: Pick<Gate, "flash">) {
     }).catch((error) => { if (active) flash(errText(error), true); });
     return () => { active = false; };
   }, [flash, refreshConflicts]);
+  useEffect(() => {
+    if (!desktop) return;
+    try { window.localStorage.setItem("mukuyu-desktop-auto-refresh", String(autoRefresh)); }
+    catch { flash("This device could not save the automatic-refresh preference.", true); }
+  }, [autoRefresh, desktop, flash]);
+  useEffect(() => {
+    if (!desktop || !status?.paired || !autoRefresh) return;
+    void refreshFromSchool(true);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refreshFromSchool(true);
+    }, 15 * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [autoRefresh, desktop, refreshFromSchool, status?.paired]);
   if (!desktop) return null;
 
   async function pairLaptop(event: React.FormEvent<HTMLFormElement>) {
@@ -152,7 +191,8 @@ function DesktopSyncClientCard({ flash }: Pick<Gate, "flash">) {
 
   async function synchronize() {
     const bridge = desktopBridge();
-    if (!bridge) return;
+    if (!bridge || syncInFlight.current) return;
+    syncInFlight.current = true;
     setBusy(true);
     try {
       const changes = await getDesktopLocalSyncChanges();
@@ -163,7 +203,7 @@ function DesktopSyncClientCard({ flash }: Pick<Gate, "flash">) {
       setLastSync(new Date().toLocaleString());
       flash(`Synchronization finished: ${changes.length} local change(s) sent; ${result.conflicts} conflict(s) need review.`);
     } catch (error) { flash(errText(error), true); }
-    finally { setBusy(false); }
+    finally { syncInFlight.current = false; setBusy(false); }
   }
 
   async function resolve(conflict: Awaited<ReturnType<typeof getDesktopLocalSyncConflicts>>[number], choice: "local" | "remote") {
@@ -171,19 +211,21 @@ function DesktopSyncClientCard({ flash }: Pick<Gate, "flash">) {
       ? "Keep this laptop's version? It will be eligible to upload during the next sync."
       : "Replace this laptop's version with the school server version? This cannot be undone from this screen.";
     if (!window.confirm(message)) return;
+    if (syncInFlight.current) return;
+    syncInFlight.current = true;
     setBusy(true);
     try {
       await resolveDesktopLocalSyncConflict({ data: { entity: conflict.entity, key: conflict.key, choice } });
       await refreshConflicts();
       flash(choice === "local" ? "Local version retained; run Sync now to send it." : "School server version applied to this laptop.");
     } catch (error) { flash(errText(error), true); }
-    finally { setBusy(false); }
+    finally { syncInFlight.current = false; setBusy(false); }
   }
 
   return <section className="space-y-4 rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 via-white to-cyan-50 p-5 shadow-card">
     <div><p className="text-xs font-bold uppercase tracking-[.18em] text-emerald-800">Installed laptop · local database</p><h2 className="font-serif text-2xl text-navy">Offline school data sync</h2><p className="mt-1 text-sm text-muted">The school database remains stored on this laptop and works offline. Sync requires internet access, including a phone hotspot or Wi-Fi. Only academic setup, learner/mark records, attendance and term notes are synchronized. Parent contacts, communications and confidential learner-support records are not included. Conflicting edits are held for a Super Admin to choose; syncing never places Neon credentials on this computer.</p></div>
     {!status?.secureTokenStorage ? <p className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-900">Secure token storage is not available on this computer. This laptop cannot be paired until secure OS credential storage is enabled.</p> : null}
-    {status?.paired ? <div className="flex flex-wrap items-center gap-2"><span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">PAIRED</span><button className={btnClass} type="button" disabled={busy} onClick={() => void synchronize()}>{busy ? "Synchronizing…" : "Sync now"}</button><button className={btnGhost} type="button" disabled={busy} onClick={async () => { const bridge = desktopBridge(); if (!bridge || !window.confirm("Unpair this laptop? Its local database will remain, but online sync will stop until paired again.")) return; await bridge.unpair(); setStatus({ paired: false, secureTokenStorage: true }); flash("Laptop unpaired. Local school data is unchanged."); }}>Unpair laptop</button>{lastSync ? <span className="text-xs text-muted">Last completed sync this session: {lastSync}</span> : null}</div> : <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => void pairLaptop(event)}><label className="min-w-[240px] flex-1 text-sm font-semibold">One-use pairing code<input className={inputClass + " mt-1 font-mono uppercase tracking-widest"} value={code} onChange={(event) => setCode(event.target.value.toUpperCase().replace(/[^A-F0-9]/g, "").slice(0, 24))} minLength={24} maxLength={24} placeholder="24-CHARACTER CODE" required /></label><button className={btnClass} type="submit" disabled={busy || !status?.secureTokenStorage || code.length !== 24}>{busy ? "Pairing…" : "Pair this laptop"}</button><p className="w-full text-xs text-muted">Create the code in the online portal under Settings → Laptop synchronization. Pairing must happen while this laptop can reach the school server.</p></form>}
+    {status?.paired ? <div className="flex flex-wrap items-center gap-2"><span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">PAIRED</span><button className={btnClass} type="button" disabled={busy} onClick={() => void synchronize()}>{busy ? "Synchronizing…" : "Sync now (two-way)"}</button><button className={btnGhost} type="button" disabled={busy} onClick={() => void refreshFromSchool()}>{busy ? "Refreshing…" : "Refresh from school (download only)"}</button><button className={btnGhost} type="button" disabled={busy} onClick={async () => { const bridge = desktopBridge(); if (!bridge || !window.confirm("Unpair this laptop? Its local database will remain, but online sync will stop until paired again.")) return; await bridge.unpair(); setStatus({ paired: false, secureTokenStorage: true }); flash("Laptop unpaired. Local school data is unchanged."); }}>Unpair laptop</button>{lastSync ? <span className="text-xs text-muted">Last completed transfer: {lastSync}</span> : null}<label className="flex cursor-pointer items-start gap-2 rounded-lg border border-emerald-200 bg-white/80 p-3 text-sm"><input className="mt-1 size-4 accent-emerald-700" type="checkbox" checked={autoRefresh} disabled={busy} onChange={(event) => setAutoRefresh(event.target.checked)} /><span><strong className="block text-navy">Automatically refresh from school while this settings screen is open</strong><span className="text-xs text-muted">Downloads only the supported academic and learner records on activation and every 15 minutes while this screen is visible. It never uploads local edits. This is not a full portal backup; use “Sync now” to manually send local changes.</span></span></label></div> : <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => void pairLaptop(event)}><label className="min-w-[240px] flex-1 text-sm font-semibold">One-use pairing code<input className={inputClass + " mt-1 font-mono uppercase tracking-widest"} value={code} onChange={(event) => setCode(event.target.value.toUpperCase().replace(/[^A-F0-9]/g, "").slice(0, 24))} minLength={24} maxLength={24} placeholder="24-CHARACTER CODE" required /></label><button className={btnClass} type="submit" disabled={busy || !status?.secureTokenStorage || code.length !== 24}>{busy ? "Pairing…" : "Pair this laptop"}</button><p className="w-full text-xs text-muted">Create the code in the online portal under Settings → Laptop synchronization. Pairing must happen while this laptop can reach the school server.</p></form>}
     {status?.paired && conflicts.length ? <div className="space-y-3 rounded-xl border border-amber-300 bg-amber-50/70 p-4"><h3 className="font-semibold text-amber-950">{conflicts.length} sync conflict(s) · review required</h3><p className="text-xs text-amber-900">The selected version replaces the other version on the next sync. The competing record is shown so the Super Admin can make an explicit choice.</p>{conflicts.map((conflict) => <article key={`${conflict.entity}:${conflict.key}`} className="space-y-2 rounded-lg border border-amber-200 bg-white p-3 text-sm"><p className="font-semibold text-navy">{conflict.entity} · <code className="break-all text-xs">{conflict.key}</code></p><div className="grid gap-2 md:grid-cols-2"><div className="rounded-md bg-sky-50 p-2"><p className="text-xs font-bold uppercase text-sky-900">This laptop</p><pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words text-xs">{conflict.localDeleted ? "Record was deleted on this laptop. Local deletions are not yet synchronized." : JSON.stringify(conflict.local, null, 2)}</pre></div><div className="rounded-md bg-indigo-50 p-2"><p className="text-xs font-bold uppercase text-indigo-900">School server</p><pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words text-xs">{conflict.remote ? JSON.stringify(conflict.remote, null, 2) : "Record was removed on the school server."}</pre></div></div><div className="flex flex-wrap gap-2"><button className={btnClass} type="button" disabled={busy || conflict.localDeleted} onClick={() => void resolve(conflict, "local")}>Keep this laptop's version</button><button className="rounded-md border border-indigo-300 px-3 py-2 text-sm font-semibold text-indigo-900 hover:bg-indigo-50" type="button" disabled={busy || (!conflict.remote && !["marks", "dailyAttendance", "learnerTermNotes"].includes(conflict.entity))} onClick={() => void resolve(conflict, "remote")}>Use school server version</button></div></article>)}</div> : status?.paired ? <p className="rounded-lg border border-dashed border-emerald-300 p-3 text-sm text-muted">No unresolved conflicts.</p> : null}
   </section>;
 }

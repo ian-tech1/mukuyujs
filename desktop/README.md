@@ -8,7 +8,7 @@ The desktop app opens the live portal at `https://mukuyujs.vercel.app` by defaul
 
 Choose **MUKUYU JUNIOR SCHOOL → Offline local database** from the desktop menu (or press `Ctrl+Shift+L`) to open the persistent school database on this Windows user account. The app asks for confirmation because locally stored school data is sensitive. The local database remains available offline.
 
-The existing sync feature requires the Super Admin's one-time device-pairing code and a working internet connection. It currently supports academic setup, learner/mark records, attendance and term notes; it does not mirror every website record. Sync is manually started from the in-app Settings panel. The online portal and this local database are separate modes; using the online site does not yet automatically back up every Neon record to the laptop.
+The existing sync feature requires the Super Admin's one-time device-pairing code and a working internet connection. It currently supports academic setup, learner/mark records, attendance and term notes; it does not mirror every website record. In local mode, the in-app Settings panel offers a download-only refresh and an opt-in automatic refresh every 15 minutes while that panel is open and visible. Background refresh never uploads laptop edits; use the separate two-way **Sync now** button for manual changes. The online portal and this local database are separate modes, and this partial refresh is not a complete Neon backup or tested restore facility.
 
 ## Window controls
 
