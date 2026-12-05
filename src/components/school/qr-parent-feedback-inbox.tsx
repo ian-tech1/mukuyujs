@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { btnClass, errText, inputClass } from "@/components/school/gate";
+import { btnClass, inputClass } from "@/components/school/gate";
+import { errText } from "@/components/school/error-text";
 import { listQrParentFeedback, replyQrParentFeedback } from "@/lib/school/api";
 
 type Message = { id: string; learnerId: string; learnerName: string; gradeName: string; streamName: string; parentName: string; parentEmail: string; teacherUserId: string | null; teacherUserIds: string[]; recipientScope: string; message: string; status: string; staffReply: string; createdAt: string };

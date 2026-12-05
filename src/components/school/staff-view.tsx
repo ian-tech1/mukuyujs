@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import type { Gate } from "@/components/school/gate";
-import { btnClass, btnGhost, errText, inputClass } from "@/components/school/gate";
+import { btnClass, btnGhost, inputClass } from "@/components/school/gate";
+import { errText } from "@/components/school/error-text";
 import type { Role } from "@/lib/school/model";
 import { can, isAdmin } from "@/lib/school/model";
-import { addAssignment, approveStaffRoleChange, changeStaffRole, createStaff, deleteUser, listCredentials, listStaffRoleChangeRequests, removeAssignment, requestStaffRoleChange, resetPassword, saveDeputyDelegations, saveInitials, savePrivileges, setDeputy, setUserActive } from "@/lib/school/api";
+import { addAssignment, approveStaffRoleChange, changeStaffRole, createStaff, deleteUser, listCredentials, listStaffRoleChangeRequests, removeAssignment, resetPassword, saveDeputyDelegations, saveInitials, savePrivileges, setDeputy, setUserActive } from "@/lib/school/api";
 
 export function StaffView({ ws, refresh, flash }: Gate) {
   const [fullName, setFullName] = useState("");

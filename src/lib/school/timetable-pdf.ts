@@ -1,5 +1,5 @@
 import type { Assignment, Grade, StaffMember, Stream, Subject, TimetableEntry, TimetablePeriod } from "@/lib/school/model";
-import { coveredPeriodIds, subjectFace } from "@/components/school/timetable-sheet";
+import { coveredPeriodIds, subjectFace } from "@/lib/school/timetable-format";
 import { paintPdfLogo } from "@/lib/school/pdf-logo";
 
 type TimetablePdfOptions = {

@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
 import type { Gate } from "@/components/school/gate";
-import { btnClass, errText, inputClass } from "@/components/school/gate";
+import { btnClass, inputClass } from "@/components/school/gate";
+import { errText } from "@/components/school/error-text";
 import { applySubjectPlan, deleteLessonRelation, deleteTimetableRequirement, saveLessonRelation, saveTeacherContract, saveTimetableRequirement } from "@/lib/school/api";
 import type { TimetablePeriod } from "@/lib/school/model";
-import { coveredPeriodIds } from "@/components/school/timetable-sheet";
+import { coveredPeriodIds } from "@/lib/school/timetable-format";
 
 type Props = Gate & { yearId: string; termId: string; periods: TimetablePeriod[] };
 const DOUBLE_OPTIONS: Array<[string, string]> = [["card", "Follow each lesson card"], ["0", "Never double"], ["1", "1 double a week"], ["2", "2 doubles a week"]];

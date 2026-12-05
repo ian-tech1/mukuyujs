@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Gate } from "@/components/school/gate";
-import { btnClass, btnGhost, errText, inputClass } from "@/components/school/gate";
+import { btnClass, btnGhost, inputClass } from "@/components/school/gate";
+import { errText } from "@/components/school/error-text";
 import { btnDownload } from "@/components/school/download-button";
-import { PeriodBar, useSchoolPeriod } from "@/components/school/period-bar";
+import { PeriodBar } from "@/components/school/period-bar";
+import { useSchoolPeriod } from "@/components/school/use-school-period";
 import { bandFor, buildBoards, canEditMark, canEnterMark, learnersForYear, markControlFor } from "@/lib/school/model";
 import { approveMarksPeriod, clearBulkResults, importMarksExcel, saveMarks, saveSubjectRemarks } from "@/lib/school/api";
 import { parseMarkSpreadsheet, marksFromDelimited, type MarkSheetRow } from "@/lib/school/sheet";

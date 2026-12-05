@@ -1,8 +1,10 @@
 import { useState } from "react";
 import type { Gate } from "@/components/school/gate";
-import { errText, inputClass } from "@/components/school/gate";
+import { inputClass } from "@/components/school/gate";
+import { errText } from "@/components/school/error-text";
 import { btnDownload } from "@/components/school/download-button";
-import { PeriodBar, useSchoolPeriod } from "@/components/school/period-bar";
+import { PeriodBar } from "@/components/school/period-bar";
+import { useSchoolPeriod } from "@/components/school/use-school-period";
 import { logoDataUrl } from "@/lib/school/brand";
 import { downloadMarklist } from "@/lib/school/pdf";
 import { learnersForMarklist } from "@/lib/school/marklist";

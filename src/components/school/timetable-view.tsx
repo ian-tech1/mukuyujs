@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import type { Gate } from "@/components/school/gate";
-import { btnClass, btnGhost, errText, inputClass } from "@/components/school/gate";
+import { btnClass, btnGhost, inputClass } from "@/components/school/gate";
+import { errText } from "@/components/school/error-text";
 import { btnDownload } from "@/components/school/download-button";
 import { logoDataUrl } from "@/lib/school/brand";
 import { emailPersonalTimetable, deleteTimetablePeriod, saveTimetableEntry, saveTimetablePeriod, generateTimetable, applyMukuyuBell, reorderTimetablePeriods, clearTimetableEntries } from "@/lib/school/api";
@@ -8,7 +9,8 @@ import { canManageTimetable, type TimetableEntry, type TimetablePeriod } from "@
 import { downloadTimetablePdf, timetablePdfBase64 } from "@/lib/school/timetable-pdf";
 import { TimetableOperations } from "@/components/school/timetable-operations";
 import { TimetableAdvancedStudio } from "@/components/school/timetable-advanced-studio";
-import { AscTimetableSheet, classCode, coveredPeriodIds } from "@/components/school/timetable-sheet";
+import { AscTimetableSheet } from "@/components/school/timetable-sheet";
+import { classCode, coveredPeriodIds } from "@/lib/school/timetable-format";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
 

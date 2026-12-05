@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { Gate } from "@/components/school/gate";
-import { btnClass, btnGhost, errText, inputClass } from "@/components/school/gate";
+import { btnClass, btnGhost, inputClass } from "@/components/school/gate";
+import { errText } from "@/components/school/error-text";
 import {
   createPortalNotification,
   deleteCommunication,

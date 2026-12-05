@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { Gate } from "@/components/school/gate";
-import { btnGhost, errText, inputClass } from "@/components/school/gate";
+import { btnGhost, inputClass } from "@/components/school/gate";
+import { errText } from "@/components/school/error-text";
 import { logoDataUrl } from "@/lib/school/brand";
 import { writeXlsxFromMatrix } from "@/lib/school/sheet";
 import { downloadMeritListPdf, downloadSubjectLevelMeritListPdf, type MeritPdfAnalytics } from "@/lib/school/pdf";
 import { rankMeritRows, selectMeritExportRows } from "@/lib/school/analysis-merit-rows";
 import { summarizeLearnersByLevel } from "@/lib/school/analysis-level-distribution";
-import { PeriodBar, useSchoolPeriod } from "@/components/school/period-bar";
+import { PeriodBar } from "@/components/school/period-bar";
+import { useSchoolPeriod } from "@/components/school/use-school-period";
 import { canActorAccess } from "@/lib/school/role-access";
 import { bandFor, buildBoards, decorate, fmt, meanOf, periodMarks, sortByPerformance, type Decorated, learnersForYear } from "@/lib/school/model";
 import { rankSubjectsByMean } from "@/lib/school/subject-position";

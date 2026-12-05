@@ -1,26 +1,8 @@
 import type { Grade, Stream, Subject, StaffMember, TimetableEntry, TimetablePeriod } from "@/lib/school/model";
+import { classCode, coveredPeriodIds, subjectFace } from "@/lib/school/timetable-format";
 
 const DAY_LABELS = ["Mo", "Tu", "We", "Th", "Fr"];
 const COLORS = ["#e0f2fe", "#dcfce7", "#fef9c3", "#fce7f3", "#e0e7ff", "#ffedd5", "#ccfbf1", "#fae8ff", "#fee2e2"];
-
-export function subjectFace(subject: Subject | undefined) {
-  const key = subject?.shortName.trim().toUpperCase() ?? "";
-  const known: Record<string, string> = { MATH: "maths", ENG: "eng", KIS: "kisw", SST: "sst", CRE: "cre", SCI: "int. sci", AGR: "agric", "C/A": "cas", PRE: "pre-tech" };
-  return known[key] || subject?.shortName.toLowerCase() || subject?.name.toLowerCase() || "lesson";
-}
-
-export function coveredPeriodIds(entry: TimetableEntry, periods: TimetablePeriod[]) {
-  const sorted = [...periods].sort((a, b) => a.sort - b.sort);
-  const start = sorted.find((period) => period.id === entry.periodId);
-  if (!start) return [entry.periodId];
-  const ids = [start.id];
-  for (const period of sorted) {
-    if (period.sort <= start.sort || ids.length >= (entry.blockLength || 1)) continue;
-    if (period.isBreak || period.sort !== sorted.find((item) => item.id === ids[ids.length - 1])!.sort + 1) break;
-    ids.push(period.id);
-  }
-  return ids;
-}
 
 function initialsFor(entry: TimetableEntry, staff: StaffMember[]) {
   const own = entry.teacherInitials?.trim();
@@ -28,11 +10,6 @@ function initialsFor(entry: TimetableEntry, staff: StaffMember[]) {
   const member = staff.find((person) => person.id === entry.teacherUserId);
   if (member?.initials?.trim()) return member.initials.trim().toUpperCase();
   return entry.teacherName.split(/\s+/).filter(Boolean).map((part) => part[0]).join("").slice(0, 4).toUpperCase();
-}
-
-export function classCode(grade: Grade | undefined, stream: Stream | undefined) {
-  if (grade?.level && stream) return `${grade.level}${stream.name.replace(/\s+/g, "")}`.toUpperCase();
-  return `${grade?.name ?? "Class"}${stream ? ` ${stream.name}` : ""}`.trim();
 }
 
 type SheetProps = {

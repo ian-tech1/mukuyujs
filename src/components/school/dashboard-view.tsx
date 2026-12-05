@@ -1,8 +1,10 @@
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { SchoolIntelligenceCenter } from "@/components/school/school-intelligence-center";
-import { PeriodBar, useSchoolPeriod } from "@/components/school/period-bar";
-import { errText, type Gate } from "@/components/school/gate";
+import { PeriodBar } from "@/components/school/period-bar";
+import { useSchoolPeriod } from "@/components/school/use-school-period";
+import { type Gate } from "@/components/school/gate";
+import { errText } from "@/components/school/error-text";
 import { inputClass } from "@/components/school/gate";
 import { btnDownload } from "@/components/school/download-button";
 import { buildBoards, decorate, fmt, isAdmin, learnersForYear, meanOf, periodMarks } from "@/lib/school/model";

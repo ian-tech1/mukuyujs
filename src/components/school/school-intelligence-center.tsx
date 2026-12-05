@@ -20,7 +20,6 @@ export function SchoolIntelligenceCenter({ ws, flash }: Props) {
   const markKeys = new Set(ws.marks.map((mark) => `${mark.learnerId}|${mark.subjectId}|${mark.examId}`));
   const entered = scopedLearners.reduce((sum, learner) => sum + subjects.reduce((inner, subject) => inner + exams.filter((exam) => markKeys.has(`${learner.id}|${subject.id}|${exam.id}`)).length, 0), 0);
   const completion = expected ? Math.round(entered / expected * 100) : 0;
-  const average = meanOf(boards.map((board) => board.avgMean));
   const support = boards.filter((board) => board.avgMean != null && board.avgMean < 41);
   const high = boards.filter((board) => board.avgMean != null && board.avgMean >= 80);
   const complete = boards.filter((board) => board.cells.every((cell) => cell.avg != null));

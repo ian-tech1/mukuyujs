@@ -1,9 +1,11 @@
 import { useMemo, useState } from "react";
 import { ReportSheet } from "@/components/school/report-sheet";
 import type { Gate } from "@/components/school/gate";
-import { btnClass, btnGhost, errText, inputClass } from "@/components/school/gate";
+import { btnClass, btnGhost, inputClass } from "@/components/school/gate";
+import { errText } from "@/components/school/error-text";
 import { btnDownload } from "@/components/school/download-button";
-import { PeriodBar, useSchoolPeriod } from "@/components/school/period-bar";
+import { PeriodBar } from "@/components/school/period-bar";
+import { useSchoolPeriod } from "@/components/school/use-school-period";
 import { buildBoards, canEditLearner, decorate, sortByPerformance, sortByRoll, learnersForYear } from "@/lib/school/model";
 import { liveReportLink, logoDataUrl } from "@/lib/school/brand";
 import { extrasFor } from "@/lib/school/extras";
@@ -307,7 +309,6 @@ function AttendanceEditor({
   const [conduct, setConduct] = useState(note?.conduct ?? "");
   const [comment, setComment] = useState(note?.comment ?? "");
   const [busy, setBusy] = useState(false);
-  const [pdfOrientation, setPdfOrientation] = useState<"portrait" | "landscape">("landscape");
   return (
     <form className="no-print space-y-3 rounded-md border border-line bg-card p-4" onSubmit={async (event) => {
       event.preventDefault();

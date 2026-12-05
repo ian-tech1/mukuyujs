@@ -1,7 +1,8 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Seal } from "@/components/school/seal";
-import { btnClass, errText, inputClass } from "@/components/school/gate";
+import { btnClass, inputClass } from "@/components/school/gate";
+import { errText } from "@/components/school/error-text";
 import { portalStatus, setupSchool } from "@/lib/school/api";
 
 export const Route = createFileRoute("/setup")({ component: SetupPage });

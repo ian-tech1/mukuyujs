@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Gate } from "@/components/school/gate";
-import { btnClass, btnGhost, errText, inputClass } from "@/components/school/gate";
+import { btnClass, btnGhost, inputClass } from "@/components/school/gate";
+import { errText } from "@/components/school/error-text";
 import { btnDownload } from "@/components/school/download-button";
 import type { AppearancePalette, Band, MarkControl, PortalBackdropThemeId, Profile } from "@/lib/school/model";
 import { ACCESS_AREAS, ACCESS_GROUPS, canActorAccess, type AccessArea, type AccessGroup, type RoleAccessPolicy } from "@/lib/school/role-access";

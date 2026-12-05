@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { errText, type Gate } from "@/components/school/gate";
+import { type Gate } from "@/components/school/gate";
+import { errText } from "@/components/school/error-text";
 import { inputClass } from "@/components/school/gate";
 import { btnDownload } from "@/components/school/download-button";
 import { buildBoards, isAdmin, learnersForYear, type Exam, type Learner, type Mark } from "@/lib/school/model";

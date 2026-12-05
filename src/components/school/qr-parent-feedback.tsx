@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { submitQrParentFeedback } from "@/lib/school/api";
-import { btnClass, errText, inputClass } from "@/components/school/gate";
+import { btnClass, inputClass } from "@/components/school/gate";
+import { errText } from "@/components/school/error-text";
 
 type FeedbackProps = { code: string; learnerName: string; gradeName: string; streamName: string; settings?: { recipientScope: "teacher" | "class_teacher" | "admin" | "super_admin"; allowTeacherSelection: boolean; autoreplyEnabled: boolean }; teachers?: Array<{ id: string; fullName: string; subjectName: string }> };
 const welcomeLines = ["We value your voice in every learner’s journey.", "A thoughtful conversation helps us support each learner.", "Thank you for partnering with our teachers.", "Your message will reach the school team selected for this report."];

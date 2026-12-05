@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { MailItem } from "@/lib/school/model";
 import type { Gate } from "@/components/school/gate";
 import { listMail } from "@/lib/school/api";
-import { errText } from "@/components/school/gate";
+import { errText } from "@/components/school/error-text";
 
 export function MailView({ flash }: Gate) {
   const [rows, setRows] = useState<MailItem[] | null>(null);

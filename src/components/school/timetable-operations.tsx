@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { Gate } from "@/components/school/gate";
-import { btnClass, btnGhost, errText, inputClass } from "@/components/school/gate";
+import { btnClass, btnGhost, inputClass } from "@/components/school/gate";
+import { errText } from "@/components/school/error-text";
 import { btnDownload } from "@/components/school/download-button";
 import {
   deleteTimetableAvailability,
@@ -27,7 +28,7 @@ import {
   applyTimetableFix,
 } from "@/lib/school/api";
 import type { AvailabilityLevel, Subject, SubjectConstraint, TimetableAvailability, TimetablePeriod, TimetableRoom, TimetableRequirement } from "@/lib/school/model";
-import { coveredPeriodIds } from "@/components/school/timetable-sheet";
+import { coveredPeriodIds } from "@/lib/school/timetable-format";
 import { TimetablePlanner } from "@/components/school/timetable-planner";
 
 type IssueFix = { kind: "repair" | "reset_distribution" | "relax_rest" | "raise_teacher_limit" | "raise_subject_max_day"; label: string; requirementId?: string; teacherUserId?: string; subjectId?: string };

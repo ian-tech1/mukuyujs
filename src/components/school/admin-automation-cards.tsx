@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { Gate } from "@/components/school/gate";
-import { btnClass, errText, inputClass } from "@/components/school/gate";
+import { btnClass, inputClass } from "@/components/school/gate";
+import { errText } from "@/components/school/error-text";
 import { btnDownload } from "@/components/school/download-button";
 import { getQrFeedbackSettings, getScheduledBackupSettings, saveQrFeedbackSettings, saveScheduledBackupSettings, sendBackupEmailNow } from "@/lib/school/api";
 

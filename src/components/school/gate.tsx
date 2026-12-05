@@ -9,10 +9,6 @@ export type Gate = {
   onWelcomeChange?: (settings: { enabled: boolean; url: string }) => void;
 };
 
-export function errText(error: unknown) {
-  return error instanceof Error ? error.message : "Something went wrong.";
-}
-
 export function Field({
   label,
   children,

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Gate } from "@/components/school/gate";
-import { btnClass, btnGhost, errText, inputClass } from "@/components/school/gate";
+import { btnClass, btnGhost, inputClass } from "@/components/school/gate";
+import { errText } from "@/components/school/error-text";
 import { can, canEditLearner, isAdmin, learnersForYear, type Learner } from "@/lib/school/model";
 import { bulkCreateStudentLogins, bulkDeleteLearners, bulkMoveLearners, createLearnerLogin, deleteClassLearners, deleteLearner, importLearners, listArchivedLearners, moveLearner, promoteClass, resetStudentPassword, restoreArchivedLearner, setAdmissionNumber, saveLearner } from "@/lib/school/api";
 import { parseDelimited, parseSpreadsheet, type SheetRow } from "@/lib/school/sheet";
@@ -23,7 +24,7 @@ export function LearnersView({ ws, refresh, flash }: Gate) {
       groups.set(key, [...(groups.get(key) ?? []), learner]);
     }
     return [...groups.values()].filter((group) => group.length > 1);
-  }, [ws.learners]);
+  }, [ws]);
   const canEdit = activeStream ? canEditLearner(ws.me, ws.assignments, activeStream) : false;
   const [draft, setDraft] = useState({ roll: "", fullName: "", gender: "FEMALE" });
   const [loginFor, setLoginFor] = useState<string | null>(null);
@@ -59,7 +60,7 @@ export function LearnersView({ ws, refresh, flash }: Gate) {
     if (!targetGrade || !targetYearId) { flash("Choose the destination grade and academic year first.", true); return; }
     if (!confirm(`Move every active learner in this class to ${ws.grades.find((g) => g.id === targetGrade)?.name}, ${ws.years.find((y) => y.id === targetYearId)?.name}?`)) return;
     try {
-      const res = await promoteClass({ data: { streamId: activeStream, sourceYearId: selectedYearId, targetGradeId: targetGrade, targetYearId, targetStreamId: targetStreamForPromotion || undefined } });
+      await promoteClass({ data: { streamId: activeStream, sourceYearId: selectedYearId, targetGradeId: targetGrade, targetYearId, targetStreamId: targetStreamForPromotion || undefined } });
       flash(`Class successfully promoted. Learners moved to the next grade.`);
       await refresh();
     } catch (error) { flash(errText(error), true); }

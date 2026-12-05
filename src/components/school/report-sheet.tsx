@@ -181,10 +181,6 @@ function Row({ k, v }: { k: string; v: string }) {
   );
 }
 
-function show(value: number | null | undefined) {
-  return value == null ? "—" : String(value);
-}
-
 function rankText(slot: { position: number | null; outOf: number } | undefined) {
   if (!slot || slot.position == null) return "—";
   return `${slot.position}/${slot.outOf}`;
