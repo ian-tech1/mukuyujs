@@ -41,7 +41,7 @@ function SetupPage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-lg flex-col justify-center px-6 py-12">
+    <main id="main-content" tabIndex={-1} className="mx-auto flex min-h-screen max-w-lg flex-col justify-center px-6 py-12">
       <Seal className="size-16" />
       <h1 className="mt-6 font-serif text-4xl text-navy">Open the school office</h1>
       <p className="mt-3 text-sm leading-6 text-muted">

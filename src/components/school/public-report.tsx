@@ -80,7 +80,7 @@ export function PublicReport({ code }: { code: string }) {
 
   if (state === "loading") {
     return (
-      <main className="portal-loading grid min-h-screen place-items-center bg-paper px-6">
+      <main id="main-content" tabIndex={-1} className="portal-loading grid min-h-screen place-items-center bg-paper px-6">
         <div className="portal-loading-aurora" aria-hidden="true" />
         <div className="portal-loading-ribbon-field" aria-hidden="true">
           <span className="portal-loading-ribbon portal-loading-ribbon-one" />
@@ -109,7 +109,7 @@ export function PublicReport({ code }: { code: string }) {
   }
   if (state === "missing" || state === "blocked" || !data) {
     return (
-      <main className="grid min-h-screen place-items-center bg-paper px-6 text-center">
+      <main id="main-content" tabIndex={-1} className="grid min-h-screen place-items-center bg-paper px-6 text-center">
         <div>
           <SchoolLogo className="mx-auto size-20" />
           <h1 className="mt-4 font-serif text-3xl text-navy">{state === "blocked" ? "Report access is unavailable" : "Report not found"}</h1>
@@ -144,7 +144,7 @@ export function PublicReport({ code }: { code: string }) {
   const reportTitle = isCombined ? downloadScope === "year" ? "WHOLE YEAR REPORT" : "SELECTED TERMS REPORT" : data.calendar?.reportTitle;
 
   return (
-    <main className="min-h-screen bg-paper px-4 py-6">
+    <main id="main-content" tabIndex={-1} className="min-h-screen bg-paper px-4 py-6">
       <div className="mx-auto max-w-5xl">
         <p className="mb-3 text-center text-sm text-muted">Official result slip · {data.profile.termName} {data.profile.academicYear} · code {code}. This page is open. It does not list other learners.</p>
         <section className="mb-4 rounded-xl border-2 border-info/30 bg-card p-4 shadow-sm print:hidden" aria-labelledby="previous-reports-heading">

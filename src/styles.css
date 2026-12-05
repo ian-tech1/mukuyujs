@@ -2279,3 +2279,24 @@ html[data-portal-motion="reduced"] .welcome-static.welcome-hero::after {
   outline: 3px solid #1d4e89 !important;
   outline-offset: 3px;
 }
+
+/* Let keyboard users jump past navigation and quickly reach page content. */
+.skip-to-main {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 2147483001;
+  padding: 0.75rem 1rem;
+  transform: translateY(calc(-100% - 1rem));
+  border: 2px solid #f4ca72;
+  border-radius: 0.75rem;
+  color: #ffffff;
+  background: #0e2a4a;
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgba(4, 16, 35, 0.28);
+}
+.skip-to-main:focus-visible {
+  transform: translateY(0);
+  outline: 3px solid #f4ca72;
+  outline-offset: 3px;
+}

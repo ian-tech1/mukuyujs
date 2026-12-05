@@ -397,7 +397,7 @@ function LoginPage() {
   }
 
   if (parentPasswordChangeRequired) {
-    return <main className="welcome-login-panel flex min-h-screen items-center justify-center px-6 py-12" style={welcomeHeroStyle}>
+    return <main id="main-content" tabIndex={-1} className="welcome-login-panel flex min-h-screen items-center justify-center px-6 py-12" style={welcomeHeroStyle}>
       <form className="w-full max-w-lg space-y-4" onSubmit={onCompleteParentFirstPasswordChange}>
         <div className="welcome-word-panel welcome-word-panel-parent-intro">
           <p className="text-xs font-bold uppercase tracking-[.18em] text-info">Parent account security</p>
@@ -415,7 +415,7 @@ function LoginPage() {
   }
 
   return (
-    <main className={`welcome-shell grid min-h-screen lg:grid-cols-[1.1fr_0.9fr] ${welcomeDisplay.animatedWordingPanels ? "" : "welcome-word-panels-disabled"}`} style={welcomeHeroStyle}>
+    <main id="main-content" tabIndex={-1} className={`welcome-shell grid min-h-screen lg:grid-cols-[1.1fr_0.9fr] ${welcomeDisplay.animatedWordingPanels ? "" : "welcome-word-panels-disabled"}`} style={welcomeHeroStyle}>
       {!openingIntroComplete ? <OpeningIntro title={welcome?.title || status?.schoolName || "Mukuyu Junior School"} motto={status?.motto || "Hard Work Pays"} logoSrc={welcome?.logoData || undefined} durationSeconds={Math.max(5, Math.min(30, welcome?.splashDurationSeconds ?? 10))} settingsReady={welcomeSettingsReady} onComplete={completeOpeningIntro} /> : null}
       <section className={`welcome-hero relative flex flex-col justify-between px-6 py-8 text-paper sm:px-12 ${welcome?.animated === false || welcome?.animationStyle === "none" ? "welcome-static" : `welcome-animated welcome-animation-${welcome?.animationStyle || "aurora"}`} ${welcomeDisplay.showRibbons ? "" : "welcome-no-ribbons"} ${welcomeDisplay.titleShadow ? "" : "welcome-title-shadow-disabled"} ${welcomeDisplay.contentAlignment === "center" ? "welcome-content-centered" : ""}`}>
         <div className="welcome-ribbon-field" aria-hidden="true"><span className="welcome-ribbon welcome-ribbon-one" /><span className="welcome-ribbon welcome-ribbon-two" /><span className="welcome-ribbon welcome-ribbon-three" /><span className="welcome-ribbon welcome-ribbon-four" /><span className="welcome-ribbon-orb welcome-ribbon-orb-one" /><span className="welcome-ribbon-orb welcome-ribbon-orb-two" /></div>

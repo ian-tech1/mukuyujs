@@ -328,7 +328,7 @@ function PortalPage() {
 
   if (!ws) {
     return (
-      <main className="portal-loading grid min-h-screen place-items-center bg-paper px-6">
+      <main id="main-content" tabIndex={-1} className="portal-loading grid min-h-screen place-items-center bg-paper px-6">
         <PortalLoadingBackdrop />
         <PortalLoadingIdentity status />
       </main>
@@ -479,7 +479,7 @@ function PortalPage() {
             </section> : null}
           </div>
         </header>
-        <div className={`portal-page-content w-full min-w-0 max-w-none px-4 py-6 lg:px-8 ${dashboardPanelColorsEnabled && display.motion && display.accentMotion ? "portal-panel-color-motion" : ""}`}>
+        <main id="main-content" tabIndex={-1} className={`portal-page-content w-full min-w-0 max-w-none px-4 py-6 lg:px-8 ${dashboardPanelColorsEnabled && display.motion && display.accentMotion ? "portal-panel-color-motion" : ""}`}>
           {Array.from({ length: 18 }, (_, scene) => <span key={scene} className="portal-background-scene" data-background-scene={scene} data-active={backdropScene === scene} aria-hidden="true" />)}
           <NatureBackdropVideo scene={backdropScene % NATURE_BACKDROP_SCENES.length} visible={backdropTheme === "nature-cycle"} motionEnabled={display.motion && !systemReducedMotion && !tabOpeningView} />
           {error ? <p className="mb-4 rounded-md border border-bad/30 bg-card px-3 py-2 text-sm text-bad">{error}</p> : null}
@@ -500,7 +500,7 @@ function PortalPage() {
           {current === "parent-feedback" ? <QrParentFeedbackInbox flash={flash} /> : null}
           {current === "settings" ? <SettingsView {...gate} /> : null}
           {current === "results" ? <ResultsView {...gate} /> : null}
-        </div>
+        </main>
       </div>
       {ws.me.active ? <StaffMusicDock url={staffMusic.enabled ? staffMusic.url : ""} options={staffMusic.options || {}} /> : null}
       {activityMessage ? <div className="portal-loading portal-loading-action-feedback fixed inset-0 z-[2147483000] grid min-h-[100svh] w-full place-items-center overflow-hidden px-4" data-activity-view={current} role="status" aria-live="polite" aria-atomic="true">

@@ -37,6 +37,7 @@ export const Route = createRootRoute({
       </head>
       <body>
         <AppearanceBootstrap />
+        <a className="skip-to-main" href="#main-content">Skip to main content</a>
         <PreviewHostBridge />
         <AuthProvider>
           <Outlet />
