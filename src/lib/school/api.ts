@@ -4829,14 +4829,14 @@ export const saveLearnerEmergencyProfile = createServerFn({method:"POST"}).valid
 
 export const createDesktopSyncPairingCode = createServerFn({ method: "POST" }).handler(async () => {
   const me = await requireActor();
-  if (!isTrueSuper(me)) throw new Error("Only the Super Admin can pair offline school laptops.");
+  if (!isTrueSuper(me)) throw new Error("Only the Super Admin can pair offline school devices.");
   const sql = await getSql();
   return createPairCode(sql, me.id);
 });
 
 export const getDesktopSyncDevices = createServerFn({ method: "GET" }).handler(async () => {
   const me = await requireActor();
-  if (!isTrueSuper(me)) throw new Error("Only the Super Admin can manage offline school laptops.");
+  if (!isTrueSuper(me)) throw new Error("Only the Super Admin can manage offline school devices.");
   return listSyncDevices(await getSql(), me.id);
 });
 

@@ -10,6 +10,8 @@ Choose **MUKUYU JUNIOR SCHOOL → Offline local database** from the desktop menu
 
 The existing sync feature requires the Super Admin's one-time device-pairing code and a working internet connection. It currently supports academic setup, learner/mark records, attendance and term notes; it does not mirror every website record. In local mode, the in-app Settings panel offers a download-only refresh and an opt-in automatic refresh every 15 minutes while that panel is open and visible. Background refresh never uploads laptop edits; use the separate two-way **Sync now** button for manual changes. The online portal and this local database are separate modes, and this partial refresh is not a complete Neon backup or tested restore facility.
 
+The Android app can download an encrypted, read-only copy of the same supported records using its own Super Admin pairing code. Both apps synchronize through the existing HTTPS school backend and Neon; they do not transfer directly over a phone hotspot or Wi-Fi. After online portal changes reach Neon, use **Refresh from school** (download only) on Windows to copy the current server records into this laptop's local database. Android does not upload edits made while offline.
+
 ## Window controls
 
 - **F11** toggles full screen.

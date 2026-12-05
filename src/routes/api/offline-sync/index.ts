@@ -36,11 +36,11 @@ export const Route = createFileRoute("/api/offline-sync/")({
         if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") return Response.json({ error: "Content-Type must be application/json." }, { status: 415, headers });
         const authorization = request.headers.get("authorization") ?? "";
         const match = /^Bearer ([A-Za-z0-9_-]{40,100})$/.exec(authorization);
-        if (!match) return Response.json({ error: "A valid paired laptop token is required." }, { status: 401, headers });
+        if (!match) return Response.json({ error: "A valid paired-device token is required." }, { status: 401, headers });
         try {
           const sql = await getSql();
           const device = await authenticateDesktopDevice(sql, match[1]);
-          if (!device) return Response.json({ error: "This laptop is unpaired or its access has been revoked." }, { status: 401, headers });
+          if (!device) return Response.json({ error: "This device is unpaired or its access has been revoked." }, { status: 401, headers });
           const body = await readBoundedJson(request, MAX_BODY);
           if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Invalid sync request.");
           const input = body as Record<string, unknown>;
