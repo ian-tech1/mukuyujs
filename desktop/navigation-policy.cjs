@@ -35,4 +35,8 @@ function isTrustedLocalUrl(value, localOrigin) {
   return target.origin === expected.origin;
 }
 
-module.exports = { isAllowedPortalUrl, isSafeHttpsUrl, isTrustedLocalUrl };
+function isAllowedWindowUrl(value, isLocalMode, localOrigin) {
+  return isLocalMode ? isTrustedLocalUrl(value, localOrigin) : isAllowedPortalUrl(value);
+}
+
+module.exports = { isAllowedPortalUrl, isAllowedWindowUrl, isSafeHttpsUrl, isTrustedLocalUrl };

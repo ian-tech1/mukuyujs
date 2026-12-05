@@ -3,7 +3,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { isAllowedPortalUrl, isSafeHttpsUrl, isTrustedLocalUrl } = require("./navigation-policy.cjs");
+const { isAllowedPortalUrl, isAllowedWindowUrl, isSafeHttpsUrl, isTrustedLocalUrl } = require("./navigation-policy.cjs");
 
 test("online mode only keeps the school's exact HTTPS host in the desktop window", () => {
   assert.equal(isAllowedPortalUrl("https://mukuyujs.vercel.app/"), true);
@@ -24,6 +24,14 @@ test("local mode trusts only the exact embedded loopback origin", () => {
   assert.equal(isTrustedLocalUrl("http://127.0.0.1:43128/", origin), false);
   assert.equal(isTrustedLocalUrl("https://127.0.0.1:43127/", origin), false);
   assert.equal(isTrustedLocalUrl("http://127.0.0.1/", "http://127.0.0.1"), false);
+});
+
+test("window navigation and server redirects share the same mode-specific allowlist", () => {
+  const localOrigin = "http://127.0.0.1:43127";
+  assert.equal(isAllowedWindowUrl("https://mukuyujs.vercel.app/login", false, localOrigin), true);
+  assert.equal(isAllowedWindowUrl("https://attacker.test/", false, localOrigin), false);
+  assert.equal(isAllowedWindowUrl(`${localOrigin}/reports`, true, localOrigin), true);
+  assert.equal(isAllowedWindowUrl("http://127.0.0.1:43128/reports", true, localOrigin), false);
 });
 
 test("external navigation accepts HTTPS only", () => {

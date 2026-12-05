@@ -247,7 +247,9 @@ function DesktopSyncClientCard({ flash }: Pick<Gate, "flash">) {
     syncWhenOnline();
     window.addEventListener("online", syncWhenOnline);
     document.addEventListener("visibilitychange", syncWhenOnline);
+    const timer = window.setInterval(syncWhenOnline, 15 * 60 * 1000);
     return () => {
+      window.clearInterval(timer);
       window.removeEventListener("online", syncWhenOnline);
       document.removeEventListener("visibilitychange", syncWhenOnline);
     };
@@ -273,7 +275,7 @@ function DesktopSyncClientCard({ flash }: Pick<Gate, "flash">) {
   if (!desktop) return null;
 
   return <section className="space-y-4 rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 via-white to-cyan-50 p-5 shadow-card">
-    {status?.paired ? <div className="space-y-3 rounded-xl border border-emerald-200 bg-white/90 p-4"><div className="flex flex-wrap gap-x-5 gap-y-1 text-sm"><span><strong className="text-navy">Changes ready to sync:</strong> {pendingChanges === null ? "Checking…" : pendingChanges}</span><span><strong className="text-navy">Last successful transfer:</strong> {lastSync ? new Date(lastSync).toLocaleString() : "Not recorded on this laptop yet"}</span></div><label className="flex cursor-pointer items-start gap-2 text-sm"><input className="mt-1 size-4 accent-emerald-700" type="checkbox" checked={autoSync} disabled={busy} onChange={(event) => setAutoSync(event.target.checked)} /><span><strong className="block text-navy">Automatically sync when internet is available or returns</strong><span className="text-xs text-muted">Opt-in. While this sync screen is open, the app sends supported local changes and fetches school updates when online or when connectivity returns. It does not run while the app is closed. Conflicts are never resolved automatically and still require review.</span></span></label></div> : null}
+    {status?.paired ? <div className="space-y-3 rounded-xl border border-emerald-200 bg-white/90 p-4"><div className="flex flex-wrap gap-x-5 gap-y-1 text-sm"><span><strong className="text-navy">Changes ready to sync:</strong> {pendingChanges === null ? "Checking…" : pendingChanges}</span><span><strong className="text-navy">Last successful transfer:</strong> {lastSync ? new Date(lastSync).toLocaleString() : "Not recorded on this laptop yet"}</span></div><label className="flex cursor-pointer items-start gap-2 text-sm"><input className="mt-1 size-4 accent-emerald-700" type="checkbox" checked={autoSync} disabled={busy} onChange={(event) => setAutoSync(event.target.checked)} /><span><strong className="block text-navy">Automatically sync when internet is available or returns</strong><span className="text-xs text-muted">Opt-in. While this sync screen is open and visible, the app sends supported local changes and fetches school updates when online, when connectivity returns, and every 15 minutes. It does not run while the app is closed or this screen is hidden. Conflicts are never resolved automatically and still require review.</span></span></label></div> : null}
     <div>
       <p className="text-xs font-bold uppercase tracking-[.18em] text-emerald-800">Installed laptop · local database</p>
       <h2 className="font-serif text-2xl text-navy">Pair, prepare, then work offline</h2>

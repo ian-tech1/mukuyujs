@@ -133,4 +133,4 @@ jobs:
             --repo $env:GITHUB_REPOSITORY `
             --title "MUKUYU JUNIOR SCHOOL Windows Desktop $env:GITHUB_RUN_NUMBER" `
             --notes-file $notesPath `
-            --latest
+            --latest=false

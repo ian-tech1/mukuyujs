@@ -16,7 +16,7 @@ If the laptop is not ready for offline use, choose **Open online portal** in the
 
 - **Refresh from school (download only)** copies the supported current server records into this laptop. It does not send laptop edits.
 - **Sync now (two-way)** is a manual online transfer: it sends supported local changes and downloads server changes. Review conflicts and deliberately choose which version to keep. Do not assume that deleting a record offline will delete it from the school system.
-- **Automatically sync when internet is available or returns** is a separate, opt-in two-way option. While the sync Settings screen remains open, it sends supported local changes and downloads server updates when enabled, when connectivity returns, and when the screen is reopened while online. It does not run while the app is closed; conflicts still require deliberate review and are never auto-resolved.
+- **Automatically sync when internet is available or returns** is a separate, opt-in two-way option. While the sync Settings screen remains open, visible, and online, it sends supported local changes and downloads server updates when enabled, when connectivity returns, when the screen is reopened, and every 15 minutes. It does not run while the app is closed or while the screen is hidden/offline; conflicts still require deliberate review and are never auto-resolved.
 - **Automatically refresh from school** is optional and download-only. It runs immediately when enabled and every 15 minutes only while the sync Settings screen remains open and visible. It never uploads local edits.
 
 A completed pairing does not itself synchronize records. Both the Windows laptop and the Android phone connect separately to the school HTTPS service and database; they do not transfer records directly to each other over Wi-Fi, Bluetooth, or hotspot. A hotspot is only an internet connection. Online portal changes reach the laptop after a refresh or sync.
@@ -52,7 +52,7 @@ The desktop app opens `https://mukuyujs.vercel.app` by default. Sign in with the
 
 ## Installation and updates
 
-Windows setup, Windows portable, Linux AppImage, and Android APK downloads are published as separate release assets. Open the [MUKUYU JS GitHub Releases page](https://github.com/ian-tech1/mukuyujs/releases); desktop releases use `desktop-*` tags and Android releases use `android-*` tags. Choose the appropriate platform and read its `SHA256SUMS.txt` entry.
+Windows setup, Windows portable, Linux AppImage, and Android APK downloads are published as separate release assets. For the current Windows 10/11 x64 release, download the [Windows installer](https://github.com/ian-tech1/mukuyujs/releases/download/desktop-v1.0.0-build-14-1/Mukuyu-Junior-School-Desktop-Setup.exe) or [Windows portable app](https://github.com/ian-tech1/mukuyujs/releases/download/desktop-v1.0.0-build-14-1/Mukuyu-Junior-School-Desktop-Portable.exe), and verify either file against the [release SHA256SUMS.txt](https://github.com/ian-tech1/mukuyujs/releases/download/desktop-v1.0.0-build-14-1/SHA256SUMS.txt). The [MUKUYU JS GitHub Releases page](https://github.com/ian-tech1/mukuyujs/releases) also lists the Android APK and older Linux assets; desktop releases use `desktop-*` tags and Android releases use `android-*` tags.
 
 The desktop app checks for an available desktop update while online and points to the official release page; it never installs updates silently. Use **MUKUYU JUNIOR SCHOOL → Check for updates…** to check manually. If GitHub cannot be reached, startup continues normally.
 

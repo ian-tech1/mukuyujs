@@ -5,12 +5,12 @@ const { createServer } = require("node:net");
 const { createHmac, randomBytes } = require("node:crypto");
 const { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } = require("node:fs");
 const path = require("node:path");
-const { isAllowedPortalUrl, isSafeHttpsUrl, isTrustedLocalUrl } = require("./navigation-policy.cjs");
-const { isNewerDesktopRelease } = require("./update-checker.cjs");
+const { isAllowedWindowUrl, isSafeHttpsUrl, isTrustedLocalUrl } = require("./navigation-policy.cjs");
+const { findLatestDesktopRelease, isNewerDesktopRelease } = require("./update-checker.cjs");
 const { readDesktopSyncSettings, writeDesktopSyncSettings } = require("./sync-settings.cjs");
 
 const SCHOOL_URL = "https://mukuyujs.vercel.app";
-const DESKTOP_RELEASE_API = "https://api.github.com/repos/ian-tech1/mukuyujs/releases/latest";
+const DESKTOP_RELEASE_API = "https://api.github.com/repos/ian-tech1/mukuyujs/releases?per_page=100";
 const DESKTOP_RELEASES_URL = "https://github.com/ian-tech1/mukuyujs/releases/latest";
 const BUILD_INFO_FILE = path.join(__dirname, "build-info.json");
 const TOKEN_FILE = "offline-sync-token.bin";
@@ -65,9 +65,12 @@ async function checkForDesktopUpdate({ manual = false } = {}) {
       signal: AbortSignal.timeout(6_000),
     });
     if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}.`);
-    const release = await response.json();
-    const latestTag = typeof release.tag_name === "string" ? release.tag_name : "";
-    const releaseUrl = DESKTOP_RELEASES_URL;
+    const releases = await response.json();
+    const release = findLatestDesktopRelease(releases);
+    const latestTag = typeof release?.tag_name === "string" ? release.tag_name : "";
+    const releaseUrl = latestTag
+      ? `https://github.com/ian-tech1/mukuyujs/releases/tag/${encodeURIComponent(latestTag)}`
+      : DESKTOP_RELEASES_URL;
     const installedTag = getInstalledBuildTag();
     const isNewer = isNewerDesktopRelease(latestTag, installedTag);
 
@@ -428,12 +431,15 @@ function createMainWindow(mode = "online") {
     return { action: "deny" };
   });
   window.webContents.on("will-navigate", (event, url) => {
-    const allowed = isLocalMode
-      ? isTrustedLocalUrl(url, localOrigin)
-      : isAllowedPortalUrl(url);
+    const allowed = isAllowedWindowUrl(url, isLocalMode, localOrigin);
     if (allowed) return;
     event.preventDefault();
     if (isSafeHttpsUrl(url)) void shell.openExternal(url);
+  });
+  window.webContents.on("will-redirect", (event, url, _isInPlace, isMainFrame) => {
+    if (isMainFrame === false || isAllowedWindowUrl(url, isLocalMode, localOrigin)) return;
+    // Redirects are not user-initiated: block them rather than opening an unexpected site.
+    event.preventDefault();
   });
   window.on("closed", () => {
     if (mainWindow === window) {
