@@ -115,7 +115,7 @@ try {
         const home = await fetch(`${origin}/`, { signal: AbortSignal.timeout(3_000) });
         if (home.status === 200) {
           console.log(
-            `Packaged desktop server smoke test passed: signed health check and portal HTTP ${home.status}.`,
+            `Packaged desktop server smoke test passed: signed database-ready health check and portal HTTP ${home.status}.`,
           );
           ready = true;
           break;
