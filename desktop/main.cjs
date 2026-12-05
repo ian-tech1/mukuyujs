@@ -1,9 +1,11 @@
-const { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } = require("electron");
+/* eslint-disable @typescript-eslint/no-require-imports -- Electron's main process is CommonJS. */
+const { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell } = require("electron");
 const { spawn } = require("node:child_process");
 const { createServer } = require("node:net");
 const { createHmac, randomBytes } = require("node:crypto");
 const { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } = require("node:fs");
 const path = require("node:path");
+const { isAllowedPortalUrl, isSafeHttpsUrl, isTrustedLocalUrl } = require("./navigation-policy.cjs");
 
 const SCHOOL_URL = "https://mukuyujs.vercel.app";
 const TOKEN_FILE = "offline-sync-token.bin";
@@ -11,6 +13,7 @@ const SECRET_FILE = "desktop-session-secret";
 let embeddedServer = null;
 let localOrigin = "";
 let mainWindow = null;
+let mainWindowMode = "online";
 let quitting = false;
 
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
@@ -145,7 +148,7 @@ async function startEmbeddedPortal() {
 
 function isTrustedLocalSender(event) {
   const senderUrl = event.senderFrame?.url || event.sender.getURL();
-  return Boolean(localOrigin) && senderUrl.startsWith(`${localOrigin}/`);
+  return Boolean(localOrigin) && isTrustedLocalUrl(senderUrl, localOrigin);
 }
 
 function readSyncToken() {
@@ -232,37 +235,102 @@ ipcMain.handle("mukuyu:open-external", async (event, url) => {
   return { ok: true };
 });
 
-function createMainWindow() {
-  mainWindow = new BrowserWindow({
+function createApplicationMenu() {
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    {
+      label: "MUKUYU JUNIOR SCHOOL",
+      submenu: [
+        {
+          label: "Online portal (use your website login)",
+          accelerator: "Control+Shift+O",
+          click: () => createMainWindow("online"),
+        },
+        {
+          label: "Offline local database",
+          accelerator: "Control+Shift+L",
+          enabled: Boolean(localOrigin),
+          click: () => {
+            if (!localOrigin) return;
+            const result = dialog.showMessageBoxSync(mainWindow, {
+              type: "warning",
+              buttons: ["Cancel", "Continue to local data"],
+              defaultId: 0,
+              cancelId: 0,
+              title: "Open the laptop's local school database?",
+              message: "Local mode uses the school's data stored on this Windows account and may be out of date until synchronized.",
+              detail: "Use only on a secured school laptop. This does not sign you in to the online website or synchronize every portal record.",
+            });
+            if (result === 1) createMainWindow("local");
+          },
+        },
+        { type: "separator" },
+        { role: "quit", label: "Exit" },
+      ],
+    },
+    {
+      label: "View",
+      submenu: [
+        { role: "reload", label: "Refresh" },
+        { type: "separator" },
+        { role: "zoomIn", label: "Zoom in" },
+        { role: "zoomOut", label: "Zoom out" },
+        { role: "resetZoom", label: "Reset zoom" },
+        { type: "separator" },
+        { role: "togglefullscreen", label: "Toggle full screen", accelerator: "F11" },
+      ],
+    },
+  ]));
+}
+
+function createMainWindow(mode = "online") {
+  if (mainWindow && !mainWindow.isDestroyed() && mainWindowMode === mode) {
+    mainWindow.focus();
+    return;
+  }
+  if (mode === "local" && !localOrigin) throw new Error("The local school database is not ready on this computer.");
+  const previousWindow = mainWindow;
+  const isLocalMode = mode === "local";
+  const window = new BrowserWindow({
     width: 1360,
     height: 900,
-    minWidth: 920,
-    minHeight: 640,
+    minWidth: 860,
+    minHeight: 560,
     show: false,
     backgroundColor: "#f5f7fb",
     icon: path.join(app.getAppPath(), ".output", "public", "icons", "mukuyu-app-512.png"),
     webPreferences: {
-      preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      ...(isLocalMode
+        ? { preload: path.join(__dirname, "preload.cjs") }
+        : { partition: "persist:mukuyu-online-portal" }),
     },
   });
-  mainWindow.once("ready-to-show", () => mainWindow?.show());
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith("https://")) void shell.openExternal(url);
+  mainWindow = window;
+  mainWindowMode = mode;
+  window.setTitle(isLocalMode ? "MUKUYU JUNIOR SCHOOL — Offline local database" : "MUKUYU JUNIOR SCHOOL — Online portal");
+  window.once("ready-to-show", () => { if (!window.isDestroyed()) window.show(); });
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (isSafeHttpsUrl(url)) void shell.openExternal(url);
     return { action: "deny" };
   });
-  mainWindow.webContents.on("will-navigate", (event, url) => {
-    if (url.startsWith(`${localOrigin}/`)) return;
+  window.webContents.on("will-navigate", (event, url) => {
+    const allowed = isLocalMode
+      ? isTrustedLocalUrl(url, localOrigin)
+      : isAllowedPortalUrl(url);
+    if (allowed) return;
     event.preventDefault();
-    if (url.startsWith("https://")) void shell.openExternal(url);
+    if (isSafeHttpsUrl(url)) void shell.openExternal(url);
   });
-  mainWindow.on("closed", () => {
-    mainWindow = null;
-    if (!quitting) app.quit();
+  window.on("closed", () => {
+    if (mainWindow === window) {
+      mainWindow = null;
+      if (!quitting) app.quit();
+    }
   });
-  void mainWindow.loadURL(`${localOrigin}/`);
+  void window.loadURL(isLocalMode ? `${localOrigin}/` : SCHOOL_URL);
+  if (previousWindow && !previousWindow.isDestroyed()) previousWindow.close();
 }
 
 app.on("second-instance", () => {
@@ -277,7 +345,8 @@ app.whenReady().then(async () => {
   try {
     prepareLocalStorage();
     await startEmbeddedPortal();
-    createMainWindow();
+    createApplicationMenu();
+    createMainWindow("online");
   } catch (error) {
     dialog.showErrorBox(
       "MUKUYU JUNIOR SCHOOL could not start",

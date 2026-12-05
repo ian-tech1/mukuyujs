@@ -50,6 +50,10 @@ jobs:
           run_install: false
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
+      - name: Test desktop URL isolation and navigation rules
+        run: node --test desktop/navigation-policy.test.cjs
+      - name: Type-check portal and desktop sources
+        run: pnpm typecheck
       - name: Build the local Node-server portal bundle
         run: pnpm run build:desktop
       - name: Package and name Linux AppImage
@@ -130,5 +134,5 @@ jobs:
             release-assets/SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" \
             --title "MUKUYU JUNIOR SCHOOL Desktop ${GITHUB_RUN_NUMBER}" \
-            --notes "Windows 64-bit setup, Windows portable executable, and Linux 64-bit AppImage. SHA-256 checksums are included. Installers were built from this repository; sync is limited to academic setup, learners and marks, attendance, and term notes. Hard deletions are conflict-based rather than automatically propagated." \
+            --notes "Windows 64-bit setup, Windows portable executable, and Linux 64-bit AppImage. The desktop app opens the live HTTPS portal by default so school users can sign in with their normal website account; Offline local database mode remains available from the app menu. F11 toggles full screen and View provides zoom controls. SHA-256 checksums are included. Offline database synchronization is still manually started and limited to academic setup, learners and marks, attendance, and term notes; it does not automatically mirror every website record." \
             --latest
