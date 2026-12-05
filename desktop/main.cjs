@@ -332,8 +332,8 @@ function createApplicationMenu() {
               defaultId: 0,
               cancelId: 0,
               title: "Open the laptop's local school database?",
-              message: "Local mode uses the school's data stored on this Windows account and may be out of date until synchronized.",
-              detail: "Use only on a secured school laptop. This does not sign you in to the online website or synchronize every portal record.",
+              message: "Local mode uses only the school records stored on this Windows account. The database may be empty until its first successful sync, or out of date until refreshed.",
+              detail: "Use only on a secured school laptop. Sync currently covers academic setup, learners and marks, attendance, and term notes—not every portal record. Local mode does not sign you in to the online website.",
             });
             if (result === 1) createMainWindow("local");
           },
