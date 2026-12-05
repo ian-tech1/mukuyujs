@@ -41,6 +41,7 @@ export function TimetableView({ ws, refresh, flash }: Gate) {
   const [recipientIds, setRecipientIds] = useState<string[]>([]);
   const [recipientMode, setRecipientMode] = useState<"all" | "selected" | "single">("selected");
   const [busy, setBusy] = useState(false);
+  const [localNow, setLocalNow] = useState(() => new Date());
   const periods = useMemo(() => ws.timetablePeriods.filter((period) => period.yearId === yearId && period.termId === termId).sort((a, b) => a.sort - b.sort), [ws.timetablePeriods, yearId, termId]);
   const allEntries = useMemo(() => ws.timetableEntries.filter((entry) => entry.yearId === yearId && entry.termId === termId), [ws.timetableEntries, yearId, termId]);
   const visibleEntries = useMemo(() => allEntries.filter((entry) => {
@@ -69,9 +70,28 @@ export function TimetableView({ ws, refresh, flash }: Gate) {
   const busiestDay = [...entryCountByDay].sort((a, b) => b.count - a.count)[0];
   const visiblePeriodCount = visibleEntries.reduce((sum, entry) => sum + coveredPeriodCount(entry), 0);
   const roomUsage = new Set(visibleEntries.map((entry) => entry.room.trim()).filter(Boolean)).size;
-  const todayDay = new Date().getDay();
+  useEffect(() => {
+    const timer = window.setInterval(() => setLocalNow(new Date()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const todayDay = localNow.getDay();
   const todayTimetableDay = todayDay >= 1 && todayDay <= 5 ? todayDay : 1;
-  const nextLesson = allEntries.filter((entry) => entry.dayOfWeek === todayTimetableDay && (!isTeacher || entry.teacherUserId === ws.me.id)).map((entry) => ({ entry, period: periods.find((period) => period.id === entry.periodId) })).filter((item) => item.period && !item.period.isBreak).sort((a, b) => (a.period?.sort ?? 0) - (b.period?.sort ?? 0))[0];
+  const localMinutes = localNow.getHours() * 60 + localNow.getMinutes();
+  const clockMinutes = (time: string) => {
+    const match = /^(\d{1,2}):(\d{2})$/.exec(time);
+    return match ? Number(match[1]) * 60 + Number(match[2]) : Number.NaN;
+  };
+  const nextLesson = todayDay >= 1 && todayDay <= 5
+    ? allEntries.filter((entry) => entry.dayOfWeek === todayDay && (!isTeacher || entry.teacherUserId === ws.me.id))
+      .map((entry) => ({ entry, period: periods.find((period) => period.id === entry.periodId) }))
+      .filter((item) => {
+        if (!item.period || item.period.isBreak) return false;
+        const start = clockMinutes(item.period.startTime);
+        const end = clockMinutes(item.period.endTime);
+        return Number.isFinite(start) && Number.isFinite(end) && end > localMinutes;
+      })
+      .sort((a, b) => clockMinutes(a.period!.startTime) - clockMinutes(b.period!.startTime))[0]
+    : undefined;
 
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
@@ -156,6 +176,8 @@ export function TimetableView({ ws, refresh, flash }: Gate) {
     try {
       const saved = JSON.parse(window.localStorage.getItem("mukuyu-timetable-view-preset-v1") || "null") as Partial<Record<string, unknown>> | null;
       if (!saved) { flash("No timetable view preset has been saved yet.", true); return; }
+      if (typeof saved.yearId === "string" && ws.years.some((year) => year.id === saved.yearId)) setYearId(saved.yearId);
+      if (typeof saved.termId === "string" && ws.terms.some((term) => term.id === saved.termId)) setTermId(saved.termId);
       setGradeFilter(typeof saved.gradeFilter === "string" ? saved.gradeFilter : ""); setStreamFilter(typeof saved.streamFilter === "string" ? saved.streamFilter : ""); setTeacherFilter(typeof saved.teacherFilter === "string" ? saved.teacherFilter : ""); setRoomFilter(typeof saved.roomFilter === "string" ? saved.roomFilter : ""); setSubjectFilter(typeof saved.subjectFilter === "string" ? saved.subjectFilter : ""); setDayFilter(typeof saved.dayFilter === "number" ? saved.dayFilter : 0); setLessonSearch(typeof saved.lessonSearch === "string" ? saved.lessonSearch : ""); setViewMode(typeof saved.viewMode === "string" ? saved.viewMode : "class"); setShowBreaks(saved.showBreaks !== false); setCompactGrid(saved.compactGrid === true); setPresetSaved(true); flash("Saved timetable view restored.");
     } catch { flash("The saved timetable view could not be restored.", true); }
   }
@@ -167,7 +189,7 @@ export function TimetableView({ ws, refresh, flash }: Gate) {
   }
 
   async function copyNextLesson() {
-    if (!nextLesson?.period) { flash("There is no lesson found for today.", true); return; }
+    if (!nextLesson?.period) { flash("No more lessons today."); return; }
     const entry = nextLesson.entry;
     const text = `${DAYS[entry.dayOfWeek - 1]} · ${nextLesson.period.label} ${nextLesson.period.startTime}–${nextLesson.period.endTime} · ${ws.subjects.find((subject) => subject.id === entry.subjectId)?.name ?? "Lesson"} · ${entry.room || "Room to confirm"}`;
     try { await navigator.clipboard.writeText(text); flash("Next lesson copied."); } catch { flash("Copy is unavailable in this browser.", true); }
@@ -267,7 +289,7 @@ export function TimetableView({ ws, refresh, flash }: Gate) {
         <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-brass">Timetable command strip</p><h2 id="timetable-tools-title" className="font-serif text-2xl text-navy">See the week at a glance</h2><p className="mt-1 text-sm text-muted">Use quick filters and device-saved views without changing the official schedule.</p></div><span className="rounded-full bg-paper px-3 py-2 text-xs font-semibold text-muted">Press <kbd className="rounded border border-line bg-card px-1.5 py-0.5">/</kbd> to search</span></div>
         <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4"><div className="rounded-xl border border-line bg-paper p-3"><p className="text-xs text-muted">Filtered periods covered</p><p className="font-serif text-2xl text-navy">{visiblePeriodCount}</p><p className="text-xs text-muted">in {visibleEntries.length} block(s), across {allEntries.length} total</p></div><div className="rounded-xl border border-line bg-paper p-3"><p className="text-xs text-muted">Busiest day</p><p className="font-serif text-2xl text-navy">{busiestDay?.count ? busiestDay.day : "—"}</p><p className="text-xs text-muted">{busiestDay?.count ?? 0} covered periods</p></div><div className="rounded-xl border border-line bg-paper p-3"><p className="text-xs text-muted">Rooms in use</p><p className="font-serif text-2xl text-navy">{roomUsage}</p><p className="text-xs text-muted">unique rooms in view</p></div><div className="rounded-xl border border-line bg-paper p-3"><p className="text-xs text-muted">Today</p><p className="font-serif text-2xl text-navy">{DAYS[todayTimetableDay - 1]}</p><p className="text-xs text-muted">{allEntries.filter((entry) => entry.dayOfWeek === todayTimetableDay).reduce((sum, entry) => sum + coveredPeriodCount(entry), 0)} covered periods</p></div></div>
         <div className="mt-4 flex flex-wrap gap-2">{isTeacher ? <><button className={btnGhost} type="button" onClick={showMyTimetable}>My timetable</button><button className={btnGhost} type="button" onClick={showClassTimetable}>Class timetable</button></> : null}<button className={btnGhost} type="button" onClick={() => setDayFilter(todayTimetableDay)}>Show today</button><button className={btnGhost} type="button" onClick={() => setDayFilter(0)}>Show full week</button><button className={btnGhost} type="button" onClick={saveViewPreset}>{presetSaved ? "Saved view ✓" : "Save view"}</button><button className={btnGhost} type="button" onClick={loadViewPreset}>Restore view</button><button className={btnDownload.violet} type="button" onClick={downloadJson}>Download JSON</button><button className={`${btnGhost} print-action-button`} type="button" onClick={() => window.print()}>Print view</button><button className={btnGhost} type="button" onClick={clearFilters}>Clear filters</button></div>
-        {nextLesson?.period ? <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-info/20 bg-info/5 p-3"><div><p className="text-xs font-semibold uppercase tracking-wide text-info">Next lesson today</p><p className="font-semibold text-navy">{nextLesson.period.label} · {ws.subjects.find((subject) => subject.id === nextLesson.entry.subjectId)?.name ?? "Lesson"}</p><p className="text-xs text-muted">{nextLesson.period.startTime}–{nextLesson.period.endTime} · {nextLesson.entry.room || "Room to confirm"} · {nextLesson.entry.teacherName}</p></div><button className={btnGhost} type="button" onClick={() => void copyNextLesson()}>Copy next lesson</button></div> : null}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-info/20 bg-info/5 p-3"><div>{nextLesson?.period ? <><p className="text-xs font-semibold uppercase tracking-wide text-info">Next lesson today</p><p className="font-semibold text-navy">{nextLesson.period.label} · {ws.subjects.find((subject) => subject.id === nextLesson.entry.subjectId)?.name ?? "Lesson"}</p><p className="text-xs text-muted">{nextLesson.period.startTime}–{nextLesson.period.endTime} · {nextLesson.entry.room || "Room to confirm"} · {nextLesson.entry.teacherName}</p></> : <p className="font-semibold text-navy">No more lessons today</p>}</div><button className={btnGhost} type="button" disabled={!nextLesson?.period} onClick={() => void copyNextLesson()}>{nextLesson?.period ? "Copy next lesson" : "No more lessons today"}</button></div>
       </section>
 
       <section className="rounded-2xl border border-line bg-card p-4 shadow-card">

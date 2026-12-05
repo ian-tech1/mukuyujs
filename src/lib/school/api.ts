@@ -23,6 +23,7 @@ import { resolveSubjectHeader } from "@/lib/school/subject-header";
 import { sendSchoolBackupEmail } from "@/lib/school/backup-email";
 import { MAX_EXPANDED_BACKUP_JSON_BYTES, MAX_GZIPPED_BACKUP_BASE64_CHARS, MAX_GZIPPED_BACKUP_BYTES, MAX_WEB_BACKUP_JSON_BYTES } from "@/lib/school/backup-format";
 import { isValidSchoolAppIconDataUrl } from "@/lib/school/app-icon";
+import { nextQrFeedbackStatus } from "@/lib/school/qr-feedback-status";
 
 type SessionData = { userId: string; v: number };
 let spotifyTokenCache: { accessToken: string; expiresAt: number } | null = null;
@@ -1779,6 +1780,28 @@ export const replyQrParentFeedback = createServerFn({ method: "POST" })
     await sql`update qr_parent_feedback set staff_reply=${reply},status='replied',replied_at=now() where id=${data.id}`;
     return { ok: true, emailSent };
   });
+export const updateQrParentFeedbackStatus = createServerFn({ method: "POST" })
+  .validator((input: { id: string; status: "read" | "closed" }) => input)
+  .handler(async ({ data }) => {
+    const me = await requireActor();
+    if (!["teacher", "admin", "super_admin"].includes(me.role)) throw new Error("Only assigned staff can update parent message status.");
+    if (typeof data.id !== "string" || !data.id.trim() || !["read", "closed"].includes(data.status)) throw new Error("Choose a valid parent message status.");
+    const sql = await getSql();
+    const target = await sql<{ status: string; teacherUserId: string | null; teacherUserIds: string[]; recipientScope: string; streamId: string }>`select f.status,f.teacher_user_id as "teacherUserId",f.teacher_user_ids as "teacherUserIds",f.recipient_scope as "recipientScope",l.stream_id as "streamId" from qr_parent_feedback f join learners l on l.id=f.learner_id where f.id=${data.id}`;
+    const row = target[0];
+    if (!row) throw new Error("This parent message is no longer available.");
+    let permitted = me.role === "super_admin" || Boolean(row.teacherUserIds?.includes(me.id)) || row.teacherUserId === me.id;
+    if (!permitted && me.role === "admin") permitted = row.recipientScope === "admin" || row.recipientScope === "class_teacher";
+    if (!permitted && me.role === "teacher" && row.recipientScope === "class_teacher") {
+      const assignments = await serviceAssignments(sql, me);
+      permitted = assignments.some((assignment) => assignment.kind === "class_teacher" && assignment.streamId === row.streamId);
+    }
+    if (!permitted) throw new Error("This parent message is not assigned to your account.");
+    const status = nextQrFeedbackStatus(row.status, data.status);
+    const updated = await sql<{ id: string; status: string }>`update qr_parent_feedback set status=${status} where id=${data.id} and status=${row.status} returning id,status`;
+    if (!updated[0]) throw new Error("The message changed before your action was saved. Refresh the inbox and try again.");
+    return updated[0];
+  });
 export const getScheduledBackupSettings = createServerFn({ method: "GET" }).handler(async () => {
   const me = await requireActor();
   if (!isTrueSuper(me)) throw new Error("Only the super admin can configure automatic backups.");
@@ -2884,12 +2907,13 @@ export const saveSuperAdminAppIcon = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const me = await requireActor();
     if (me.role !== "super_admin") throw new Error("Only the super admin can manage the app icon.");
-    if (!isValidSchoolAppIconDataUrl(data.appIconData)) {
+    const resetToDefault = data.appIconData === "";
+    if (!resetToDefault && !isValidSchoolAppIconDataUrl(data.appIconData)) {
       throw new Error("Upload a valid 512 × 512 PNG app icon no larger than 250 KB.");
     }
     const sql = await getSql();
-    await sql`update welcome_page set app_icon_data = ${data.appIconData}, updated_at = now() where id = 1`;
-    return { ok: true };
+    await sql`update welcome_page set app_icon_data = ${resetToDefault ? "" : data.appIconData}, updated_at = now() where id = 1`;
+    return { ok: true, appIconData: resetToDefault ? "" : data.appIconData };
   });
 
 export const saveWelcomePage = createServerFn({ method: "POST" })
@@ -3582,9 +3606,9 @@ export const listPortalCommunications = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     const me = await requireActor();
     const sql = await getSql();
-    return sql<{ id: string; title: string; body: string; kind: CommunicationKind; scopeLabel: string; createdAt: string; readAt: string | null; senderName: string; senderEmail: string }>`
+    return sql<{ id: string; title: string; body: string; kind: CommunicationKind; scopeLabel: string; createdAt: string; readAt: string | null; senderId: string | null; senderName: string; senderEmail: string }>`
       select n.id, n.title, n.body, n.kind, n.scope_label as "scopeLabel", n.created_at as "createdAt",
-        nr.read_at as "readAt", coalesce(u.full_name, 'School staff') as "senderName", coalesce(u.email, '') as "senderEmail"
+        nr.read_at as "readAt", n.from_user as "senderId", coalesce(u.full_name, 'School staff') as "senderName", coalesce(u.email, '') as "senderEmail"
       from notification_recipients nr join notifications n on n.id = nr.notification_id
       left join users u on u.id = n.from_user
       where nr.user_id = ${me.id} and (${data.kind} = 'newsletter' and n.kind = 'newsletter'

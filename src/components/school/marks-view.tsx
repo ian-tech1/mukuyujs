@@ -7,24 +7,8 @@ import { PeriodBar } from "@/components/school/period-bar";
 import { useSchoolPeriod } from "@/components/school/use-school-period";
 import { bandFor, buildBoards, canEditMark, canEnterMark, learnersForYear, markControlFor } from "@/lib/school/model";
 import { approveMarksPeriod, clearBulkResults, importMarksExcel, saveMarks, saveSubjectRemarks } from "@/lib/school/api";
-import { parseMarkSpreadsheet, marksFromDelimited, type MarkSheetRow } from "@/lib/school/sheet";
+import { parseEnteredScore, parseMarkSpreadsheet, marksFromDelimited, type MarkSheetRow } from "@/lib/school/sheet";
 import { resolveSubjectHeader } from "@/lib/school/subject-header";
-
-function parseEnteredScore(raw: string, denominator = 100): number | null {
-  const value = raw.trim();
-  if (!value) return null;
-  const fraction = value.match(/^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/);
-  if (fraction) {
-    const obtained = Number(fraction[1]);
-    const maximum = Number(fraction[2]);
-    if (!Number.isFinite(obtained) || !Number.isFinite(maximum) || maximum <= 0 || obtained < 0 || obtained > maximum) return Number.NaN;
-    return Math.round((obtained / maximum) * 100);
-  }
-  const score = Number(value);
-  if (!Number.isFinite(score)) return Number.NaN;
-  if (score < 0 || score > denominator) return Number.NaN;
-  return Math.round((score / denominator) * 100);
-}
 
 export function MarksView({ ws, refresh, flash, beginActivity }: Gate) {
   const [, refreshDeadlineClock] = useState(0);
@@ -66,6 +50,7 @@ export function MarksView({ ws, refresh, flash, beginActivity }: Gate) {
   const [uploadErrors, setUploadErrors] = useState<string[]>([]);
   const uploadSubjects = useMemo(() => [...new Set(uploadRows.flatMap((row) => Object.keys(row.scores)))].map((header) => ({ header, subject: resolveSubjectHeader(header, subjects) })), [uploadRows, subjects]);
   const uploadColumns = uploadRows.length ? [...new Set(uploadRows.flatMap((row) => Object.keys(row.scores)))] : subjects.map((subject) => subject.name);
+  const invalidUploadCells = uploadRows.flatMap((row, rowIndex) => Object.entries(row.scores).filter(([, score]) => score != null && (typeof score !== "number" || !Number.isFinite(score) || score < 0 || score > 100)).map(([column]) => `Row ${rowIndex + 2}, ${column}`));
   function setUploadCell(rowIndex: number, columnIndex: number, raw: string) {
     const next = [...uploadRows];
     while (next.length <= rowIndex) next.push({ admissionNumber: "", fullName: "", scores: Object.fromEntries(uploadColumns.map((name) => [name, null])) });
@@ -239,7 +224,7 @@ export function MarksView({ ws, refresh, flash, beginActivity }: Gate) {
           <tbody>
             {learners.map((learner, index) => {
               const raw = scores[learner.id] ?? "";
-              const numeric = parseEnteredScore(raw);
+          const numeric = parseEnteredScore(raw, subjectMaximum);
               const band = numeric != null && Number.isFinite(numeric) && numeric >= 0 && numeric <= 100 ? bandFor(numeric, ws.bands) : null;
               const allowed = canEditMark(ws.me, ws.assignments, learner, subjectId);
               const mean = boards.find((board) => board.learner.id === learner.id)?.avgMean;
@@ -332,10 +317,11 @@ export function MarksView({ ws, refresh, flash, beginActivity }: Gate) {
           })}</tbody></table>
         </div>
         <div className="flex flex-wrap gap-2"><button className={btnGhost} type="button" onClick={() => setUploadRows((rows) => [...rows, { admissionNumber: "", fullName: "", scores: Object.fromEntries(uploadColumns.map((name) => [name, null])) }])}>Add learner row</button><button className={btnGhost} type="button" disabled={!uploadRows.length} onClick={() => setUploadRows((rows) => rows.slice(0, -1))}>Remove last row</button><button className={btnGhost} type="button" onClick={() => { setUploadRows([]); setUploadErrors([]); }}>Clear grid</button></div>
+        {invalidUploadCells.length ? <p className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs text-rose-900" role="alert">Correct malformed or out-of-range score cells before importing: {invalidUploadCells.slice(0, 20).join("; ")}{invalidUploadCells.length > 20 ? `; and ${invalidUploadCells.length - 20} more` : ""}.</p> : null}
         <button className={btnClass} type="button" disabled={!uploadRows.length || uploadBusy} onClick={async () => {
-          const flat = uploadRows.flatMap((row) => Object.entries(row.scores).filter(([, score]) => score != null).map(([subject, score]) => ({ admissionNumber: row.admissionNumber, fullName: row.fullName, subject, score: score as number })));
+          const flat = uploadRows.flatMap((row) => Object.entries(row.scores).filter((entry): entry is [string, number] => typeof entry[1] === "number").map(([subject, score]) => ({ admissionNumber: row.admissionNumber, fullName: row.fullName, subject, score })));
           if (!flat.length) { flash("No numeric subject scores were found.", true); return; }
-          if (flat.some(({ score }) => !Number.isFinite(score) || score < 0 || score > 100)) { flash("Correct invalid mark cells first. Enter a score from 0 to 100, or use obtained/maximum such as 30/40.", true); return; }
+          if (invalidUploadCells.length) { flash(`Correct invalid mark cells first: ${invalidUploadCells.slice(0, 10).join("; ")}. Enter a score from 0 to 100, or use obtained/maximum such as 30/40.`, true); return; }
           if (uploadSubjects.some(({ subject }) => !subject)) { flash("Review the unmatched subject columns above. Only recognized subject headers can be saved.", true); return; }
           setUploadBusy(true);
           const finishActivity = beginActivity?.("Imported results are being saved…");

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Gate } from "@/components/school/gate";
 import { inputClass } from "@/components/school/gate";
 import { errText } from "@/components/school/error-text";
@@ -26,6 +26,10 @@ export function MarklistsView({ ws, flash }: Gate) {
   const [filled, setFilled] = useState(true);
   const [blankRows, setBlankRows] = useState(0);
   const [orientation, setOrientation] = useState<"portrait" | "landscape">("landscape");
+  const selectedExamId = exams.some((exam) => exam.id === examId) ? examId : exams[0]?.id ?? "";
+  useEffect(() => {
+    if (examId !== selectedExamId) setExamId(selectedExamId);
+  }, [examId, selectedExamId]);
   const grade = ws.grades.find((item) => item.id === gradeId);
   const streams = ws.streams.filter((stream) => stream.gradeId === gradeId);
   const stream = streams.find((item) => item.id === streamId) ?? streams[0];
@@ -40,7 +44,7 @@ export function MarklistsView({ ws, flash }: Gate) {
       admissionNumber: learner.admissionNumber,
       scores: Object.fromEntries(subjects.map((subject) => {
         if (!filled) return [subject.id, null];
-        const mark = period.marks.find((item) => item.learnerId === learner.id && item.gradeId === gradeId && item.streamId === stream.id && item.subjectId === subject.id && item.examId === examId);
+        const mark = period.marks.find((item) => item.learnerId === learner.id && item.gradeId === gradeId && item.streamId === stream.id && item.subjectId === subject.id && item.examId === selectedExamId);
         return [subject.id, mark?.score ?? null];
       })),
     }));
@@ -61,7 +65,7 @@ export function MarklistsView({ ws, flash }: Gate) {
       [ws.profile.name],
       ["Year", yearName, "Term", termName],
       ["Grade", grade.name, "Stream", stream.name],
-      ["Assessment", exams.find((exam) => exam.id === examId)?.name ?? "", "Subject", subjectOnly?.name ?? "All subjects"],
+      ["Assessment", exams.find((exam) => exam.id === selectedExamId)?.name ?? "", "Subject", subjectOnly?.name ?? "All subjects"],
       [],
       columns,
       ...values,
@@ -89,7 +93,7 @@ export function MarklistsView({ ws, flash }: Gate) {
         profile: ws.profile,
         grade,
         streamName: stream.name,
-        examName: exams.find((exam) => exam.id === examId)?.name ?? "",
+        examName: exams.find((exam) => exam.id === selectedExamId)?.name ?? "",
         subjects,
         learners,
         blankRows,
@@ -120,7 +124,7 @@ export function MarklistsView({ ws, flash }: Gate) {
         <select className={inputClass} value={stream?.id ?? ""} onChange={(event) => setStreamId(event.target.value)} aria-label="Stream">
           {streams.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
-        <select className={inputClass} value={examId} onChange={(event) => setExamId(event.target.value)} aria-label="Assessment">
+        <select className={inputClass} value={selectedExamId} onChange={(event) => setExamId(event.target.value)} aria-label="Assessment">
           {exams.map((exam) => <option key={exam.id} value={exam.id}>{exam.name}</option>)}
         </select>
         <select className={inputClass} value={subjectId} onChange={(event) => setSubjectId(event.target.value)} aria-label="Subject">

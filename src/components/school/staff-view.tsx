@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { Gate } from "@/components/school/gate";
 import { btnClass, btnGhost, inputClass } from "@/components/school/gate";
 import { errText } from "@/components/school/error-text";
 import type { Role } from "@/lib/school/model";
 import { can, isAdmin } from "@/lib/school/model";
-import { addAssignment, approveStaffRoleChange, changeStaffRole, createStaff, deleteUser, listCredentials, listStaffRoleChangeRequests, removeAssignment, resetPassword, saveDeputyDelegations, saveInitials, savePrivileges, setDeputy, setUserActive } from "@/lib/school/api";
+import { addAssignment, approveStaffRoleChange, changeStaffRole, createStaff, deleteUser, listCredentials, listStaffRoleChangeRequests, requestStaffRoleChange, removeAssignment, resetPassword, saveDeputyDelegations, saveInitials, savePrivileges, setDeputy, setUserActive } from "@/lib/school/api";
 
 export function StaffView({ ws, refresh, flash }: Gate) {
   const [fullName, setFullName] = useState("");
@@ -22,10 +22,20 @@ export function StaffView({ ws, refresh, flash }: Gate) {
   const [grantImport, setGrantImport] = useState(true);
   const [grantCalendar, setGrantCalendar] = useState(true);
   const [roleRequests, setRoleRequests] = useState<Array<{ id: string; userId: string; fullName: string; email: string; currentRole: string; requestedRole: string; requestedBy: string; requesterName: string; superApproved: boolean; deputyApproved: boolean; createdAt: string }> | null>(null);
+  const [roleRequestsError, setRoleRequestsError] = useState("");
   const streams = ws.streams.filter((stream) => stream.gradeId === gradeId);
+  const loadRoleRequests = useCallback(async () => {
+    try {
+      setRoleRequests(await listStaffRoleChangeRequests());
+      setRoleRequestsError("");
+    } catch (error) {
+      setRoleRequests(null);
+      setRoleRequestsError(errText(error));
+    }
+  }, []);
   useEffect(() => {
-    if (ws.me.role === "super_admin" || ws.me.isDeputy) listStaffRoleChangeRequests().then(setRoleRequests).catch(() => setRoleRequests([]));
-  }, [ws.me.role, ws.me.isDeputy]);
+    if (ws.me.role === "super_admin" || ws.me.isDeputy) void loadRoleRequests();
+  }, [ws.me.role, ws.me.isDeputy, loadRoleRequests]);
 
   async function create(event: React.FormEvent) {
     event.preventDefault();
@@ -58,7 +68,7 @@ export function StaffView({ ws, refresh, flash }: Gate) {
       {(ws.me.role === "super_admin" || ws.me.isDeputy) ? (
         <CredentialsPanel flash={flash} />
       ) : null}
-      {(ws.me.role === "super_admin" || ws.me.isDeputy) ? <section className="rounded-md border border-line bg-card p-4"><h2 className="font-serif text-xl text-navy">Role-change approvals</h2><p className="mt-1 text-sm text-muted">Teacher-to-admin and admin-to-teacher changes require approval from both the super admin and one deputy super admin. The role changes only after both approvals.</p>{roleRequests?.length ? <ul className="mt-3 space-y-3">{roleRequests.map((request) => <li key={request.id} className="rounded border border-line p-3"><p className="font-semibold">{request.fullName} · {request.currentRole} → {request.requestedRole}</p><p className="text-xs text-muted">Requested by {request.requesterName} · {new Date(request.createdAt).toLocaleString()}</p><p className="mt-1 text-xs">Super admin: {request.superApproved ? "Approved" : "Pending"} · Deputy: {request.deputyApproved ? "Approved" : "Pending"}</p><button className={btnGhost + " mt-2"} type="button" disabled={(ws.me.role === "super_admin" && request.superApproved) || (ws.me.isDeputy && request.deputyApproved)} onClick={async () => { try { const result = await approveStaffRoleChange({ data: { requestId: request.id } }); flash(result.complete ? "Both approvals received; staff role changed." : "Approval recorded. Waiting for the other required approver."); setRoleRequests(await listStaffRoleChangeRequests()); await refresh(); } catch (error) { flash(errText(error), true); } }}>Approve as {ws.me.role === "super_admin" ? "super admin" : "deputy"}</button></li>)}</ul> : <p className="mt-2 text-sm text-muted">No pending role-change requests.</p>}</section> : null}
+      {(ws.me.role === "super_admin" || ws.me.isDeputy) ? <section className="rounded-md border border-line bg-card p-4"><h2 className="font-serif text-xl text-navy">Role-change approvals</h2><p className="mt-1 text-sm text-muted">Teacher-to-admin and admin-to-teacher changes require approval from both the super admin and one deputy super admin. The role changes only after both approvals.</p>{roleRequestsError ? <div className="mt-2 text-sm text-bad" role="alert"><p>Could not load role-change requests: {roleRequestsError}</p><button className={btnGhost + " mt-2"} type="button" onClick={() => void loadRoleRequests()}>Retry</button></div> : roleRequests?.length ? <ul className="mt-3 space-y-3">{roleRequests.map((request) => <li key={request.id} className="rounded border border-line p-3"><p className="font-semibold">{request.fullName} · {request.currentRole} → {request.requestedRole}</p><p className="text-xs text-muted">Requested by {request.requesterName} · {new Date(request.createdAt).toLocaleString()}</p><p className="mt-1 text-xs">Super admin: {request.superApproved ? "Approved" : "Pending"} · Deputy: {request.deputyApproved ? "Approved" : "Pending"}</p><button className={btnGhost + " mt-2"} type="button" disabled={(ws.me.role === "super_admin" && request.superApproved) || (ws.me.isDeputy && request.deputyApproved)} onClick={async () => { try { const result = await approveStaffRoleChange({ data: { requestId: request.id } }); flash(result.complete ? "Both approvals received; staff role changed." : "Approval recorded. Waiting for the other required approver."); await loadRoleRequests(); await refresh(); } catch (error) { flash(errText(error), true); } }}>Approve as {ws.me.role === "super_admin" ? "super admin" : "deputy"}</button></li>)}</ul> : roleRequests ? <p className="mt-2 text-sm text-muted">No pending role-change requests.</p> : null}</section> : null}
       {isAdmin(ws.me.role) ? (
         <form className="rounded-md border border-line bg-card p-4" onSubmit={async (event) => {
           event.preventDefault();
@@ -172,6 +182,17 @@ export function StaffView({ ws, refresh, flash }: Gate) {
                   await refresh();
                 } catch (error) { flash(errText(error), true); }
               }}>{member.role === "teacher" ? "Make admin" : "Make teacher"}</button>
+            ) : null}
+            {ws.me.role === "admin" && !ws.me.isDeputy && can(ws.me, "staff") && (member.role === "teacher" || member.role === "admin") && member.id !== ws.me.id ? (
+              <button className={btnGhost + " mt-3"} type="button" onClick={async () => {
+                const requestedRole = member.role === "teacher" ? "admin" : "teacher";
+                if (!confirm(`Request to ${requestedRole === "admin" ? "promote" : "change to teacher"} ${member.fullName}? The role will change only after approval from both the super admin and a deputy.`)) return;
+                try {
+                  await requestStaffRoleChange({ data: { userId: member.id, requestedRole } });
+                  flash(`Role-change request submitted for ${member.fullName}. It requires approval from both the super admin and a deputy.`);
+                  await refresh();
+                } catch (error) { flash(errText(error), true); }
+              }}>{member.role === "teacher" ? "Request admin role" : "Request teacher role"}</button>
             ) : null}
             {(ws.me.role === "super_admin" || ws.me.isDeputy) && ["teacher","admin","super_admin"].includes(member.role) ? <InitialsEditor member={member} flash={flash} refresh={refresh} /> : null}
             {member.role === "admin" && ws.me.role === "super_admin" ? (

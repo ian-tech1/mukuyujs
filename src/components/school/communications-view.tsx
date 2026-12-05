@@ -43,6 +43,7 @@ type Message = {
   scopeLabel: string;
   createdAt: string;
   readAt: string | null;
+  senderId: string | null;
   senderName: string;
   senderEmail: string;
 };
@@ -329,14 +330,16 @@ export function CommunicationsView({
                   {!sentList && message.kind !== "newsletter" ? (
                     <div className="mt-3 space-y-3 border-t border-line pt-3">
                       <div className="flex flex-wrap items-center gap-3 text-sm">
-                        <button
-                          type="button"
-                          className="font-semibold text-info underline"
-                          aria-expanded={Boolean(replyOpen[message.id])}
-                          onClick={() => setReplyOpen((current) => ({ ...current, [message.id]: !current[message.id] }))}
-                        >
-                          {replyOpen[message.id] ? "Close portal reply" : "Reply in portal"}
-                        </button>
+                        {message.senderId !== ws.me.id ? (
+                          <button
+                            type="button"
+                            className="font-semibold text-info underline"
+                            aria-expanded={Boolean(replyOpen[message.id])}
+                            onClick={() => setReplyOpen((current) => ({ ...current, [message.id]: !current[message.id] }))}
+                          >
+                            {replyOpen[message.id] ? "Close portal reply" : "Reply in portal"}
+                          </button>
+                        ) : null}
                         {message.senderEmail ? (
                           <a
                             className="font-semibold text-info underline"
@@ -346,7 +349,7 @@ export function CommunicationsView({
                           </a>
                         ) : null}
                       </div>
-                      {replyOpen[message.id] ? (
+                      {message.senderId !== ws.me.id && replyOpen[message.id] ? (
                         <form className="space-y-2" onSubmit={(event) => void submitReply(event, message)}>
                           <textarea
                             className={inputTall}

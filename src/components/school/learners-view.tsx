@@ -26,6 +26,9 @@ export function LearnersView({ ws, refresh, flash }: Gate) {
     return [...groups.values()].filter((group) => group.length > 1);
   }, [ws]);
   const canEdit = activeStream ? canEditLearner(ws.me, ws.assignments, activeStream) : false;
+  const canImport = can(ws.me, "import") || (ws.me.role === "teacher" && Boolean(activeStream) && ws.assignments.some((assignment) =>
+    assignment.userId === ws.me.id && assignment.kind === "class_teacher" && assignment.streamId === activeStream,
+  ));
   const [draft, setDraft] = useState({ roll: "", fullName: "", gender: "FEMALE" });
   const [loginFor, setLoginFor] = useState<string | null>(null);
   const [autoResult, setAutoResult] = useState<{ name: string; email: string; password: string }[] | null>(null);
@@ -209,7 +212,7 @@ export function LearnersView({ ws, refresh, flash }: Gate) {
           <button className={btnClass} type="submit">Add learner</button>
         </form>
       ) : <p className="text-sm text-muted">You can view this stream. Adding learners is for the admin or its class teacher.</p>}
-      {can(ws.me, "import") || canEdit ? <ImportCard gradeId={gradeId} yearId={selectedYearId} streamName={streams.find((stream) => stream.id === activeStream)?.name ?? ""} flash={flash} refresh={refresh} /> : null}
+      {canImport ? <ImportCard gradeId={gradeId} yearId={selectedYearId} streamName={streams.find((stream) => stream.id === activeStream)?.name ?? ""} flash={flash} refresh={refresh} /> : null}
       <div className="overflow-x-auto rounded-md border border-line bg-card">
         <table className="w-full min-w-[36rem] text-left text-sm">
           <thead className="bg-paper text-xs uppercase tracking-wide text-muted">
@@ -221,7 +224,7 @@ export function LearnersView({ ws, refresh, flash }: Gate) {
                 <td className="px-3 py-2"><input aria-label={`Select ${learner.fullName}`} type="checkbox" checked={selectedIds.includes(learner.id)} onChange={(event) => setSelectedIds(event.target.checked ? [...selectedIds, learner.id] : selectedIds.filter((id) => id !== learner.id))} /></td>
                 <td className="px-3 py-2">{learner.roll}</td>
                 <td className="px-3 py-2 font-medium">{isAdmin(ws.me.role) ? <div className="flex min-w-56 gap-1"><input className={inputClass + " min-w-36"} value={nameDrafts[learner.id] ?? learner.fullName} onChange={(event) => setNameDrafts({ ...nameDrafts, [learner.id]: event.target.value })} aria-label={`Correct name for ${learner.fullName}`} /><button className="text-xs font-semibold text-info" type="button" onClick={() => saveName(learner.id)}>Save</button></div> : learner.fullName}</td>
-                <td className="px-3 py-2"><div className="flex gap-1"><input className={inputClass + " min-w-28"} value={admissionDrafts[learner.id] ?? learner.admissionNumber ?? ""} onChange={(event) => setAdmissionDrafts({ ...admissionDrafts, [learner.id]: event.target.value })} aria-label={`Admission number for ${learner.fullName}`} /><button className="text-xs font-semibold text-info" type="button" onClick={() => saveAdmission(learner.id)}>Save</button></div></td>
+                <td className="px-3 py-2">{isAdmin(ws.me.role) ? <div className="flex gap-1"><input className={inputClass + " min-w-28"} value={admissionDrafts[learner.id] ?? learner.admissionNumber ?? ""} onChange={(event) => setAdmissionDrafts({ ...admissionDrafts, [learner.id]: event.target.value })} aria-label={`Admission number for ${learner.fullName}`} /><button className="text-xs font-semibold text-info" type="button" onClick={() => saveAdmission(learner.id)}>Save</button></div> : learner.admissionNumber ?? "—"}</td>
                 <td className="px-3 py-2">Grade 7–9 entry {learner.cohortYear}</td>
                 <td className="px-3 py-2">{learner.gender}</td>
                 <td className="px-3 py-2 font-mono text-xs">{learner.publicCode}</td>

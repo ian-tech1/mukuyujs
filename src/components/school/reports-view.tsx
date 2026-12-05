@@ -198,14 +198,14 @@ export function ReportsView({ ws, flash, refresh, beginActivity }: Gate) {
           {canDownload ? <button className={`${btnGhost} print-action-button`} type="button" disabled={!current} onClick={() => window.print()}>Print this card</button> : null}
         </div>
       </header>
-      <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-card p-3">
+      {canDownload ? <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-card p-3">
         <label className="text-sm font-medium" htmlFor="report-pdf-orientation">PDF page orientation</label>
         <select id="report-pdf-orientation" className={inputClass + " max-w-48"} value={pdfOrientation} onChange={(event) => setPdfOrientation(event.target.value as "portrait" | "landscape")}>
           <option value="portrait">Portrait</option>
           <option value="landscape">Landscape</option>
         </select>
         <span className="text-xs text-muted">Applies to downloaded report-card PDFs.</span>
-      </div>
+      </div> : null}
       <PeriodBar ws={ws} yearId={period.yearId} termId={period.termId} onYear={period.setYearId} onTerm={period.setTermId} />
       <section className="space-y-3 rounded-md border border-line bg-card p-4" aria-labelledby="report-download-options-title">
         <div>

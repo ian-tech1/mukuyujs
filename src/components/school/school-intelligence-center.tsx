@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import type { Gate } from "@/components/school/gate";
 import { btnDownload } from "@/components/school/download-button";
 import { buildBoards, meanOf } from "@/lib/school/model";
+import { activeExamsForPeriod } from "@/lib/school/dashboard-assessments";
 
 type Props = Gate;
 const cards = [
@@ -13,7 +14,7 @@ export function SchoolIntelligenceCenter({ ws, flash }: Props) {
   const [activeOnly, setActiveOnly] = useState(true);
   const [expanded, setExpanded] = useState(false);
   const subjects = [...ws.subjects].sort((a, b) => a.sort - b.sort);
-  const exams = [...ws.exams].sort((a, b) => a.sort - b.sort);
+  const exams = activeExamsForPeriod(ws.exams, ws.termAssessments, ws.profile.activeYearId, ws.profile.activeTermId);
   const scopedLearners = useMemo(() => ws.learners.filter((learner) => (!activeOnly || learner.status === "active") && (gradeId === "all" || learner.gradeId === gradeId)), [ws.learners, gradeId, activeOnly]);
   const boards = useMemo(() => buildBoards(scopedLearners, ws.marks, subjects, exams, ws.bands), [scopedLearners, ws.marks, subjects, exams, ws.bands]);
   const expected = scopedLearners.length * subjects.length * exams.length;

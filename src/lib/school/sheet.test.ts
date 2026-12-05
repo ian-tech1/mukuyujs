@@ -1,11 +1,23 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { strFromU8, unzipSync } from "fflate";
-import { marksFromMatrix, readXlsxMatrix, writeXlsxFromMatrix } from "./sheet.ts";
+import { marksFromMatrix, parseEnteredScore, readXlsxMatrix, writeXlsxFromMatrix } from "./sheet.ts";
 
 test("mark import accepts learner name without admission number", () => {
   const rows = marksFromMatrix([["Learner Name", "Mathematics", "English"], ["Amina Yusuf", "78", "81"]]);
   assert.deepEqual(rows[0], { admissionNumber: "", fullName: "Amina Yusuf", scores: { Mathematics: 78, English: 81 } });
+});
+
+test("mark import preserves malformed nonblank scores as invalid while intentional blanks remain empty", () => {
+  const rows = marksFromMatrix([["Learner Name", "Mathematics", "English"], ["Amina Yusuf", "not a mark", ""]]);
+  assert.equal(rows[0].scores.Mathematics, "not a mark");
+  assert.equal(Object.hasOwn(rows[0].scores, "English"), false);
+});
+
+test("live score preview converts using the configured subject maximum", () => {
+  assert.equal(parseEnteredScore("34", 50), 68);
+  assert.equal(parseEnteredScore("34/50", 50), 68);
+  assert.equal(parseEnteredScore("", 50), null);
 });
 
 test("mark import accepts admission number without learner name", () => {

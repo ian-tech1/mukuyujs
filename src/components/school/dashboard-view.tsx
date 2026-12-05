@@ -8,6 +8,7 @@ import { errText } from "@/components/school/error-text";
 import { inputClass } from "@/components/school/gate";
 import { btnDownload } from "@/components/school/download-button";
 import { buildBoards, decorate, fmt, isAdmin, learnersForYear, meanOf, periodMarks } from "@/lib/school/model";
+import { activeExamsForPeriod } from "@/lib/school/dashboard-assessments";
 
 export function DashboardView({ ws: sourceWs, refresh, flash, beginActivity, unreadNotificationCount = 0, unreadNewsletterCount = 0, onOpenView }: Gate & { unreadNotificationCount?: number; unreadNewsletterCount?: number; onOpenView?: (view: string) => void }) {
   const period = useSchoolPeriod(sourceWs);
@@ -57,7 +58,7 @@ export function DashboardView({ ws: sourceWs, refresh, flash, beginActivity, unr
   const [refreshedAt, setRefreshedAt] = useState(() => new Date());
   const [snapshotSavedAt, setSnapshotSavedAt] = useState<string | null>(null);
   const subjects = [...ws.subjects].sort((a, b) => a.sort - b.sort);
-  const exams = [...ws.exams].sort((a, b) => a.sort - b.sort);
+  const exams = activeExamsForPeriod(ws.exams, ws.termAssessments, ws.profile.activeYearId, ws.profile.activeTermId);
   const marks = periodMarks(ws.marks, ws.profile.activeYearId, ws.profile.activeTermId);
   const boards = buildBoards(ws.learners, marks, subjects, exams, ws.bands);
   const schoolMean = meanOf(boards.map((board) => board.avgMean));
@@ -116,10 +117,7 @@ export function DashboardView({ ws: sourceWs, refresh, flash, beginActivity, unr
     return { subject, mean: meanOf(values), recorded: values.length };
   }).sort((a, b) => (b.mean ?? -1) - (a.mean ?? -1));
   const markKeys = new Set(marks.map((mark) => `${mark.learnerId}|${mark.subjectId}|${mark.examId}`));
-  const expectedExams = exams.filter((exam) => {
-    const assessment = ws.termAssessments.find((item) => item.yearId === ws.profile.activeYearId && item.termId === ws.profile.activeTermId && item.examId === exam.id);
-    return !assessment || assessment.active;
-  });
+  const expectedExams = exams;
   const missingMarkRows = ws.learners.flatMap((learner) => subjects.flatMap((subject) => expectedExams.filter((exam) => !markKeys.has(`${learner.id}|${subject.id}|${exam.id}`)).map((exam) => ({ learner, subject, exam }))));
   const learnersWithMarks = new Set(marks.map((mark) => mark.learnerId));
   const learnersWithoutMarks = ws.learners.filter((learner) => !learnersWithMarks.has(learner.id));

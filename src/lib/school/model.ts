@@ -1,5 +1,5 @@
-import type { RoleAccessPolicy } from "@/lib/school/role-access";
-import { canActorAccess } from "@/lib/school/role-access";
+import type { RoleAccessPolicy } from "./role-access.ts";
+import { canActorAccess } from "./role-access.ts";
 export { reportLink } from "./report-link.ts";
 
 export type Role = "super_admin" | "admin" | "teacher" | "parent" | "student";

@@ -295,13 +295,14 @@ function AppIconCard({ flash }: Pick<Gate, "flash">) {
     }
     setSaving(true);
     try {
-      await saveSuperAdminAppIcon({ data: { appIconData: iconData } });
-      setSavedIconData(iconData);
+      const saved = await saveSuperAdminAppIcon({ data: { appIconData: iconData } });
+      setIconData(saved.appIconData);
+      setSavedIconData(saved.appIconData);
       const iconUrl = `/__grok/school-app-icon.png?v=${Date.now()}`;
       document.querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="apple-touch-icon"]').forEach((link) => {
         link.href = iconUrl;
       });
-      flash(iconData ? "School app icon saved. New installs will use it." : "Redesigned default app icon restored.");
+      flash(saved.appIconData ? "School app icon saved. New installs will use it." : "Redesigned default app icon restored.");
     } catch (error) {
       flash(errText(error), true);
     } finally {
@@ -330,12 +331,16 @@ type WelcomeForm = { title: string; subtitle: string; announcement: string; cont
 function WelcomePageCard({ flash, refresh, beginActivity, onWelcomeChange }: Pick<Gate, "flash" | "refresh" | "beginActivity" | "onWelcomeChange">) {
   const [form, setForm] = useState<WelcomeForm>({ title: "Mukuyu Junior School", subtitle: "Learner Progress Portal", announcement: "", contact: "", logoData: "", backgroundStart: "#0e2a4a", backgroundEnd: "#245b82", titleSize: 48, fontFamily: "serif", animationStyle: "aurora", animated: true, musicEnabled: false, musicUrl: "", highlights: "", certification: "© 2026 Certified", footerText: "", paragraphColoursEnabled: true, paragraphColourInterval: 4, splashDurationSeconds: 10, portalBackgroundDurationSeconds: 30, display: DEFAULT_WELCOME_DISPLAY });
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const [playlistText, setPlaylistText] = useState("");
   const [musicGenre, setMusicGenre] = useState("Mixed");
   const [musicOptions, setMusicOptions] = useState<MusicOptions>(DEFAULT_MUSIC_OPTIONS);
   const [automaticMusic, setAutomaticMusic] = useState(false);
-  useEffect(() => {
-    getWelcomePage().then((data) => {
+  const load = useCallback(async () => {
+    setLoaded(false);
+    setLoadError(false);
+    try {
+      const data = await getWelcomePage();
       setForm({ title: data.title, subtitle: data.subtitle, announcement: data.announcement, contact: data.contact, logoData: data.logoData || "", backgroundStart: data.backgroundStart || "#0e2a4a", backgroundEnd: data.backgroundEnd || "#245b82", titleSize: data.titleSize || 48, fontFamily: data.fontFamily || "serif", animationStyle: data.animationStyle || "aurora", animated: data.animated ?? true, musicEnabled: data.musicEnabled ?? false, musicUrl: data.musicUrl || "", highlights: data.highlights || "", certification: data.certification || "© 2026 Certified", footerText: data.footerText || "", paragraphColoursEnabled: data.paragraphColoursEnabled ?? true, paragraphColourInterval: data.paragraphColourInterval || 4, splashDurationSeconds: Math.max(5, Math.min(30, data.splashDurationSeconds || 10)), portalBackgroundDurationSeconds: Math.max(5, Math.min(60, data.portalBackgroundDurationSeconds || 30)), display: normalizeWelcomeDisplay(data.display) });
       const savedMusic = parseMusicSetting(data.musicUrl || "");
       setPlaylistText(savedMusic.isPlaylist ? formatPlaylistText(savedMusic.tracks) : "");
@@ -343,8 +348,12 @@ function WelcomePageCard({ flash, refresh, beginActivity, onWelcomeChange }: Pic
       setMusicOptions(normalizeMusicOptions(savedMusic.options));
       setAutomaticMusic(savedMusic.autoSearch);
       setLoaded(true);
-    }).catch((error) => flash(errText(error), true));
+    } catch (error) {
+      setLoadError(true);
+      flash(errText(error), true);
+    }
   }, [flash]);
+  useEffect(() => { void load(); }, [load]);
   function updateDisplay(patch: Partial<WelcomeDisplayOptions>) {
     setForm((current) => ({ ...current, display: { ...current.display, ...patch } }));
   }
@@ -375,6 +384,7 @@ function WelcomePageCard({ flash, refresh, beginActivity, onWelcomeChange }: Pic
   }}>
     <h2 className="font-serif text-xl text-navy">Welcome screen designer</h2>
     <p className="text-sm text-muted">Super Admin only. Changes are saved centrally and appear to everyone who opens the site.</p>
+    {loadError ? <div role="alert" className="rounded-md border border-rose-300 bg-rose-50 p-3 text-sm text-rose-900">Welcome-page settings could not be loaded. Saving is disabled to avoid replacing existing settings with defaults. <button className={btnGhost} type="button" onClick={() => void load()}>Retry loading settings</button></div> : null}
     <label className="block text-sm">Page title<input className={inputClass + " mt-1"} value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} required maxLength={100} /></label>
     <label className="block text-sm">Subtitle<input className={inputClass + " mt-1"} value={form.subtitle} onChange={(event) => setForm({ ...form, subtitle: event.target.value })} maxLength={160} /></label>
     <label className="block text-sm">Announcement<textarea className={inputClass + " mt-1 h-24 py-2"} value={form.announcement} onChange={(event) => setForm({ ...form, announcement: event.target.value })} maxLength={2000} /></label>
@@ -401,7 +411,7 @@ function WelcomePageCard({ flash, refresh, beginActivity, onWelcomeChange }: Pic
     <WelcomeDisplayControls value={form.display} onChange={updateDisplay} />
     <div className={`overflow-hidden rounded-lg p-4 text-white ${form.display.contentAlignment === "center" ? "text-center" : "text-left"}`} style={{ backgroundImage: `linear-gradient(${form.display.gradientAngle}deg, ${hexToRgba(form.display.accentAltColor, 0.18)}, transparent 70%), linear-gradient(${form.display.gradientAngle}deg, ${form.backgroundStart}, ${form.backgroundEnd})`, backgroundSize: form.animated ? "200% 200%" : "100% 100%", maxWidth: form.display.contentWidth === "narrow" ? "28rem" : form.display.contentWidth === "wide" ? "48rem" : "36rem", marginInline: form.display.contentAlignment === "center" ? "auto" : undefined }}><p className="text-xs uppercase tracking-widest" style={{ color: form.display.eyebrowColor }}>Live preview · {form.display.showRibbons ? "ribbons on" : "ribbons off"}</p><p className="mt-2 font-serif font-bold" style={{ fontSize: `${Math.min(form.titleSize, 40)}px`, color: form.display.titleColor, letterSpacing: `${form.display.titleLetterSpacing}em`, textShadow: form.display.titleShadow ? "0 3px 22px rgba(4,16,35,.42)" : "none" }}>{form.title || "School title"}</p><p className="mt-1 text-sm" style={{ color: form.display.subtitleColor }}>{form.subtitle}</p><p className="mt-3 text-sm" style={{ color: form.display.bodyTextColor }}>Your welcome-page colours and layout preview.</p><span className="mt-3 inline-block rounded-full px-3 py-1 text-xs font-bold text-navy" style={{ backgroundColor: form.display.accentColor }}>School accent</span><span className="ml-2 mt-3 inline-block rounded-lg px-3 py-2 text-xs font-semibold text-navy" style={{ backgroundColor: hexToRgba(form.display.panelColor, form.display.panelOpacity) }}>Sign-in panel sample</span></div>
     <MusicStudioCard musicEnabled={form.musicEnabled} musicUrl={form.musicUrl} automaticMusic={automaticMusic} setAutomaticMusic={setAutomaticMusic} onFormChange={(patch) => setForm((current) => ({ ...current, ...patch }))} playlistText={playlistText} setPlaylistText={setPlaylistText} musicGenre={musicGenre} setMusicGenre={setMusicGenre} musicOptions={musicOptions} setMusicOptions={setMusicOptions} flash={flash} />
-    <button className={btnClass} type="submit" disabled={!loaded}>Publish welcome design</button>
+    <button className={btnClass} type="submit" disabled={!loaded}>{loaded ? "Publish welcome design" : "Loading welcome settings…"}</button>
   </form>;
 }
 
@@ -449,21 +459,26 @@ function applyAppearance(colors: AppearancePalette) {
 function AppearanceColorsCard({ flash }: Pick<Gate, "flash">) {
   const [colors, setColors] = useState<AppearancePalette>(DEFAULT_APPEARANCE);
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const [savedTypes, setSavedTypes] = useState<Awaited<ReturnType<typeof getPortalColorTypes>>>([]);
   const [colorTypeName, setColorTypeName] = useState("");
   const [textSettingsSaving, setTextSettingsSaving] = useState(false);
 
-  useEffect(() => {
-    getWelcomePage().then((settings) => {
+  const loadAppearance = useCallback(async () => {
+    setLoaded(false);
+    setLoadError(false);
+    try {
+      const settings = await getWelcomePage();
       const next = { ...DEFAULT_APPEARANCE, ...(settings.appearance || {}), backdropTheme: settings.appearance?.backdropTheme || "auto-sections" } as AppearancePalette;
       setColors(next);
       applyAppearance(next);
       setLoaded(true);
-    }).catch(() => {
-      applyAppearance({ ...DEFAULT_APPEARANCE, backdropTheme: "auto-sections" });
-      setLoaded(true);
-    });
-  }, []);
+    } catch (error) {
+      setLoadError(true);
+      flash(errText(error), true);
+    }
+  }, [flash]);
+  useEffect(() => { void loadAppearance(); }, [loadAppearance]);
 
   useEffect(() => {
     getPortalColorTypes().then(setSavedTypes).catch((error) => flash(errText(error), true));
@@ -476,6 +491,7 @@ function AppearanceColorsCard({ flash }: Pick<Gate, "flash">) {
   }
 
   async function updateTextOption(key: "autoTextContrast" | "textColorCycle", value: boolean) {
+    if (!loaded) return;
     const previous = colors;
     const next: AppearancePalette = {
       ...colors,
@@ -500,6 +516,7 @@ function AppearanceColorsCard({ flash }: Pick<Gate, "flash">) {
   }
 
   async function updateTabOpeningBackgrounds(value: boolean) {
+    if (!loaded) return;
     const previous = colors;
     const next: AppearancePalette = { ...colors, tabOpeningBackgrounds: value };
     setColors(next);
@@ -514,6 +531,7 @@ function AppearanceColorsCard({ flash }: Pick<Gate, "flash">) {
   }
 
   async function saveColors() {
+    if (!loaded) return;
     const previous = document.documentElement.dataset.schoolAppearance;
     try {
       await saveAppearance({ data: { appearance: colors } });
@@ -532,6 +550,7 @@ function AppearanceColorsCard({ flash }: Pick<Gate, "flash">) {
   }
 
   async function choosePreset(preset: AppearancePalette) {
+    if (!loaded) return;
     const previous = colors;
     const next = { ...preset, autoTextContrast: colors.autoTextContrast ?? true, textColorCycle: colors.textColorCycle ?? true, tabOpeningBackgrounds: colors.tabOpeningBackgrounds !== false, backdropTheme: preset.backdropTheme ?? colors.backdropTheme ?? "auto-sections" };
     setColors(next);
@@ -547,6 +566,7 @@ function AppearanceColorsCard({ flash }: Pick<Gate, "flash">) {
   }
 
   async function chooseBackdropTheme(theme: PortalBackdropThemeId) {
+    if (!loaded) return;
     const previous = colors;
     const next = { ...colors, backdropTheme: theme };
     setColors(next);
@@ -562,6 +582,7 @@ function AppearanceColorsCard({ flash }: Pick<Gate, "flash">) {
   }
 
   async function saveCurrentColorType() {
+    if (!loaded) return;
     try {
       const saved = await savePortalColorType({ data: { name: colorTypeName, colors } });
       setSavedTypes((current) => [...current.filter((type) => type.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name)));
@@ -575,7 +596,8 @@ function AppearanceColorsCard({ flash }: Pick<Gate, "flash">) {
       <h2 className="font-serif text-xl text-navy">Portal backdrop scenes</h2>
       <p className="mt-1 text-sm text-muted">Super Admin only. This single school-wide control changes the large inner page background—not the cards, tables, forms, controls, navigation or report cards.</p>
     </div>
-    <div className="flex flex-wrap gap-2">{DISPLAY_PALETTES.map((preset) => <button key={preset.id} type="button" className={btnGhost} onClick={() => choosePreset(preset.colors)}>{preset.name}</button>)}</div>
+    {loadError ? <div role="alert" className="rounded-md border border-rose-300 bg-rose-50 p-3 text-sm text-rose-900">Appearance settings could not be loaded. Saving is disabled to avoid replacing confirmed school settings with defaults. <button className={btnGhost} type="button" onClick={() => void loadAppearance()}>Retry loading settings</button></div> : null}
+    <div className="flex flex-wrap gap-2">{DISPLAY_PALETTES.map((preset) => <button key={preset.id} type="button" disabled={!loaded} className={btnGhost} onClick={() => choosePreset(preset.colors)}>{preset.name}</button>)}</div>
     <div className="space-y-3 rounded-lg border border-line bg-paper p-3">
       <h3 className="text-sm font-semibold text-navy">Choose the school-wide background mode</h3>
       <div className="grid gap-2 sm:grid-cols-3" role="group" aria-label="School-wide background mode">
@@ -608,7 +630,7 @@ function AppearanceColorsCard({ flash }: Pick<Gate, "flash">) {
         <input className={inputClass} value={colorTypeName} onChange={(event) => setColorTypeName(event.target.value)} maxLength={48} placeholder="Name this colour type" aria-label="Name this colour type" />
         <button className={btnClass} type="button" disabled={!loaded || colorTypeName.trim().length < 2} onClick={() => void saveCurrentColorType()}>Save as colour type</button>
       </div>
-      {savedTypes.length ? <div className="flex flex-wrap gap-2" aria-label="Saved colour types">{savedTypes.map((type) => <button key={type.id} type="button" className={btnGhost} onClick={() => void choosePreset(type.colors)} title={`Select ${type.name}`}><span className="mr-2 inline-block size-3 rounded-full align-middle" style={{ background: `linear-gradient(135deg, ${type.colors.navy}, ${type.colors.info}, ${type.colors.brass}, ${type.colors.good})` }} aria-hidden="true" />{type.name}</button>)}</div> : <p className="text-xs text-muted">No custom colour types saved yet.</p>}
+      {savedTypes.length ? <div className="flex flex-wrap gap-2" aria-label="Saved colour types">{savedTypes.map((type) => <button key={type.id} type="button" disabled={!loaded} className={btnGhost} onClick={() => void choosePreset(type.colors)} title={`Select ${type.name}`}><span className="mr-2 inline-block size-3 rounded-full align-middle" style={{ background: `linear-gradient(135deg, ${type.colors.navy}, ${type.colors.info}, ${type.colors.brass}, ${type.colors.good})` }} aria-hidden="true" />{type.name}</button>)}</div> : <p className="text-xs text-muted">No custom colour types saved yet.</p>}
     </div>
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{APPEARANCE_LABELS.map(({ key, label, description }) => <label key={key} className="flex items-center gap-3 rounded-md border border-line p-3 text-sm">
       <input aria-label={label} className="h-11 w-12 shrink-0 cursor-pointer rounded border-0 bg-transparent p-0" type="color" value={colors[key]} disabled={!loaded} onChange={(event) => updateColor(key, event.target.value)} />
@@ -620,7 +642,7 @@ function AppearanceColorsCard({ flash }: Pick<Gate, "flash">) {
       <span className="h-9 w-36 rounded-full" aria-hidden="true" style={{ background: `linear-gradient(110deg, ${colors.navy}, ${colors.info}, ${colors.brass}, ${colors.good})` }} />
       <span className="rounded border border-line bg-card px-3 py-2 text-sm text-ink">Text and content surfaces stay unchanged</span>
     </div>
-    <button className={btnGhost} type="button" onClick={() => choosePreset({ ...DEFAULT_APPEARANCE, backdropTheme: "starfall" })}>Use original Mukuyu Starfall background</button>
+    <button className={btnGhost} type="button" disabled={!loaded} onClick={() => choosePreset({ ...DEFAULT_APPEARANCE, backdropTheme: "starfall" })}>Use original Mukuyu Starfall background</button>
   </section>;
 }
 

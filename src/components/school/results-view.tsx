@@ -29,6 +29,9 @@ export function ResultsView({ ws, flash }: Gate) {
   const displayExams = exams.slice(0, Math.max(1, ws.profile.reportExamCount || 2));
   const [learnerId, setLearnerId] = useState(ws.learners[0]?.id ?? "");
   const [extra, setExtra] = useState<Decorated[] | null>(null);
+  const [historicalLoading, setHistoricalLoading] = useState(false);
+  const [historicalError, setHistoricalError] = useState("");
+  const [historicalRetry, setHistoricalRetry] = useState(0);
   const [parentOptions, setParentOptions] = useState<Awaited<ReturnType<typeof getParentReportOptions>> | null>(null);
   const [downloadScope, setDownloadScope] = useState<ReportDownloadScope>("current");
   const [selectedExportTerms, setSelectedExportTerms] = useState<string[]>([]);
@@ -46,12 +49,22 @@ export function ResultsView({ ws, flash }: Gate) {
   const currentPeriod = period.current;
   const selectedLearnerId = learner?.id;
   useEffect(() => {
+    let live = true;
     if (currentPeriod) {
       setExtra(null);
-      return;
+      setHistoricalLoading(false);
+      setHistoricalError("");
+      return () => { live = false; };
     }
-    childReport({ data: { yearId: period.yearId, termId: period.termId } }).then((result) => setExtra(result.rows)).catch(() => setExtra([]));
-  }, [currentPeriod, period.yearId, period.termId]);
+    setExtra(null);
+    setHistoricalLoading(true);
+    setHistoricalError("");
+    childReport({ data: { yearId: period.yearId, termId: period.termId } })
+      .then((result) => { if (live) setExtra(result.rows); })
+      .catch((error) => { if (live) { setExtra(null); setHistoricalError(errText(error)); } })
+      .finally(() => { if (live) setHistoricalLoading(false); });
+    return () => { live = false; };
+  }, [currentPeriod, period.yearId, period.termId, historicalRetry]);
   useEffect(() => {
     let live = true;
     if (!isCombined || !exportTermIds.length || !selectedReportChoices.length) {
@@ -98,6 +111,7 @@ export function ResultsView({ ws, flash }: Gate) {
   const calendar = calendarFor(ws.calendars, period.yearId, period.termId);
   const selectedTerms = [...ws.terms].sort((a, b) => a.sort - b.sort).filter((term) => exportTermIds.includes(term.id));
   const selectedTermNames = selectedTerms.map((term) => term.name);
+  const historicalStatus = historicalError || (historicalLoading ? "Loading historical results…" : extra === null ? "" : extra.some((item) => item.learner.id === learner.id) ? "" : "No marks for this term yet.");
   const yearName = ws.years.find((year) => year.id === period.yearId)?.name ?? ws.profile.academicYear;
   const latestTermId = selectedTerms.at(-1)?.id ?? period.termId;
   const reportExams = isCombined ? selectedReportChoices.flatMap((choice, index) => {
@@ -123,7 +137,7 @@ export function ResultsView({ ws, flash }: Gate) {
         <div>
           <p className="text-xs text-muted">Official result slip · {reportProfile.termName} {reportProfile.academicYear}{learner.publicCode ? ` · code ${learner.publicCode}` : ""}</p>
           <h1 className="font-serif text-3xl text-navy">{ws.me.role === "parent" ? "Your children" : "My results"}</h1>
-          <p className="text-sm text-muted">{row ? `Position ${row.overall.position ?? "—"} of ${row.overall.outOf} · mean ${row.avgMean?.toFixed(2) ?? "—"} · ${row.level ?? "—"}` : combinedLoading ? "Building the selected report card…" : combinedError || (isCombined ? "Choose at least one term and exam for this report." : "No marks for this term yet.")}</p>
+          <p className="text-sm text-muted">{row ? `Position ${row.overall.position ?? "—"} of ${row.overall.outOf} · mean ${row.avgMean?.toFixed(2) ?? "—"} · ${row.level ?? "—"}` : combinedLoading ? "Building the selected report card…" : combinedError || (isCombined ? "Choose at least one term and exam for this report." : historicalStatus)}</p>
         </div>
         <PeriodBar ws={ws} yearId={period.yearId} termId={period.termId} onYear={period.setYearId} onTerm={period.setTermId} />
         {ws.learners.length > 1 ? (
@@ -168,7 +182,7 @@ export function ResultsView({ ws, flash }: Gate) {
         />
       </div>
       {ws.profile.whatsappGroupEnabled && ws.profile.whatsappGroupUrl ? <a className="block rounded-xl border-2 border-[#128C7E] bg-[#25D366] px-4 py-4 text-center text-base font-extrabold text-white shadow-lg ring-2 ring-[#25D366]/30 transition hover:brightness-95" aria-label={ws.profile.whatsappGroupLabel || `Tap to join ${ws.profile.name} WhatsApp group`} href={ws.profile.whatsappGroupUrl} target="_blank" rel="noreferrer"><span className="block text-xs uppercase tracking-widest text-white/90">School community</span><span className="mt-1 block">{ws.profile.whatsappGroupLabel || `Tap to join ${ws.profile.name} WhatsApp group`}</span></a> : null}
-      {row ? <ReportSheet profile={reportProfile} grade={grade} stream={stream} subjects={subjects} bands={ws.bands} exams={reportExams} row={row} closingDate={isCombined ? "" : calendar?.closingDate ?? ""} openingDate={isCombined ? "" : calendar?.openingDate ?? ""} title={reportTitle} extras={extras} includeAllExams={isCombined} showDates={!isCombined} markOptions={markOptions} onMarkOptionsChange={setMarkOptions} /> : <p className="text-sm text-muted">{combinedLoading ? "Building the selected report card…" : combinedError || (isCombined ? "Choose at least one term and exam to display a combined report card." : "Marks for this term have not been entered.")}</p>}
+      {row ? <ReportSheet profile={reportProfile} grade={grade} stream={stream} subjects={subjects} bands={ws.bands} exams={reportExams} row={row} closingDate={isCombined ? "" : calendar?.closingDate ?? ""} openingDate={isCombined ? "" : calendar?.openingDate ?? ""} title={reportTitle} extras={extras} includeAllExams={isCombined} showDates={!isCombined} markOptions={markOptions} onMarkOptionsChange={setMarkOptions} /> : <div className="text-sm text-muted"><p>{combinedLoading ? "Building the selected report card…" : combinedError || (isCombined ? "Choose at least one term and exam to display a combined report card." : historicalStatus || (currentPeriod ? "Marks for this term have not been entered." : "Loading historical results…"))}</p>{!isCombined && !currentPeriod && historicalError ? <button className={btnClass} type="button" onClick={() => setHistoricalRetry((attempt) => attempt + 1)}>Retry</button> : null}</div>}
       {ws.me.role === "parent" && row && learner.publicCode && parentOptions ? <QrParentFeedback code={learner.publicCode} learnerName={learner.fullName} gradeName={grade.name} streamName={stream?.name ?? "Stream not listed"} settings={parentOptions.feedbackSettings} teachers={parentOptions.feedbackTeachers} /> : null}
     </div>
   );

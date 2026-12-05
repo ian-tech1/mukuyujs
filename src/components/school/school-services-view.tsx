@@ -27,6 +27,7 @@ const input = inputClass;
 export function SchoolServicesView({ ws, refresh, flash, beginActivity }: Gate) {
   const [date, setDate] = useState(today());
   const [data, setData] = useState<ServiceData | null>(null);
+  const [attendanceDrafts, setAttendanceDrafts] = useState<Record<string, Record<string, string>>>({});
   const [loadError, setLoadError] = useState("");
   const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -55,6 +56,18 @@ export function SchoolServicesView({ ws, refresh, flash, beginActivity }: Gate) 
 
   const service = data;
   const learners = service?.learners ?? [];
+  const attendanceForDate = attendanceDrafts[date] ?? {};
+  useEffect(() => {
+    if (!service || service.date !== date) return;
+    setAttendanceDrafts((drafts) => {
+      const current = drafts[date] ?? {};
+      const initialized = { ...current };
+      for (const record of service.attendance) {
+        if (!(record.learnerId in initialized)) initialized[record.learnerId] = record.status;
+      }
+      return { ...drafts, [date]: initialized };
+    });
+  }, [date, service]);
   const streamGroups = useMemo(() => service?.streams ?? [], [service?.streams]);
   const availableStreams = streamGroups.filter((stream) => learners.some((learner) => learner.streamId === stream.id) && (isAdmin(ws.me.role) || service?.assignments.some((a) => (a.kind === "class_teacher" && a.streamId === stream.id) || (a.kind === "dos" && (!a.streamId || a.streamId === stream.id)))));
   const activeStreamId = selectedStream && availableStreams.some((s) => s.id === selectedStream) ? selectedStream : availableStreams[0]?.id ?? "";
@@ -123,7 +136,7 @@ export function SchoolServicesView({ ws, refresh, flash, beginActivity }: Gate) 
 
     {staffOrManager && <section className="rounded-2xl border border-line bg-card p-5 shadow-card">
       <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-wider text-brass">01 · Daily roll</p><h2 className="font-serif text-2xl text-navy">Learner attendance</h2><p className="text-sm text-muted">Separate from end-of-term attendance notes. Individual daily records stay staff-only.</p></div><div className="flex gap-2"><input className={input} type="date" value={date} onChange={(e) => setDate(e.target.value)} /><select className={input} value={activeStreamId} onChange={(e) => setSelectedStream(e.target.value)}><option value="">Choose class</option>{availableStreams.map((s) => <option key={s.id} value={s.id}>{s.gradeName} · {s.name}</option>)}</select></div></div>
-      {roster.length ? <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[38rem] text-left text-sm"><thead><tr className="border-b border-line text-xs uppercase text-muted"><th className="p-2">Learner</th><th className="p-2">Roll</th><th className="p-2">Status</th></tr></thead><tbody>{roster.map((learner) => { const saved = service.attendance.find((a) => a.learnerId === learner.id); return <tr key={learner.id} className="border-b border-line/70"><td className="p-2 font-medium">{learner.fullName}</td><td className="p-2 text-muted">{learner.roll}</td><td className="p-2"><select className={input + " max-w-48"} id={`att-${learner.id}`} defaultValue={saved?.status ?? ""} required><option value="">Choose status…</option><option value="present">Present</option><option value="absent">Absent</option><option value="late">Late</option><option value="excused">Excused</option></select></td></tr>; })}</tbody></table><button className={btnClass + " mt-3"} disabled={busy} type="button" onClick={() => { const statuses = roster.map((learner) => ({ learnerId: learner.id, status: (document.getElementById(`att-${learner.id}`) as HTMLSelectElement)?.value })); if (statuses.some((record) => !["present", "absent", "late", "excused"].includes(record.status))) { flash("Choose an attendance status for every learner before saving.", true); return; } void action(async () => { await saveDailyAttendance({ data: { date, yearId: ws.profile.activeYearId, termId: ws.profile.activeTermId, records: statuses as Array<{ learnerId: string; status: "present"|"absent"|"late"|"excused" }> } }); }, `Attendance saved for ${roster.length} learner(s).`); }}>Save class register</button></div> : <p className="mt-4 text-sm text-muted">No class stream is available for daily attendance under this account.</p>}
+      {roster.length ? <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[38rem] text-left text-sm"><thead><tr className="border-b border-line text-xs uppercase text-muted"><th className="p-2">Learner</th><th className="p-2">Roll</th><th className="p-2">Status</th></tr></thead><tbody>{roster.map((learner) => { const saved = service.date === date ? service.attendance.find((a) => a.learnerId === learner.id) : undefined; return <tr key={learner.id} className="border-b border-line/70"><td className="p-2 font-medium">{learner.fullName}</td><td className="p-2 text-muted">{learner.roll}</td><td className="p-2"><select className={input + " max-w-48"} value={attendanceForDate[learner.id] ?? saved?.status ?? ""} onChange={(e) => setAttendanceDrafts((drafts) => ({ ...drafts, [date]: { ...(drafts[date] ?? {}), [learner.id]: e.target.value } }))} required><option value="">Choose status…</option><option value="present">Present</option><option value="absent">Absent</option><option value="late">Late</option><option value="excused">Excused</option></select></td></tr>; })}</tbody></table><button className={btnClass + " mt-3"} disabled={busy || service.date !== date} type="button" onClick={() => { const statuses = roster.map((learner) => ({ learnerId: learner.id, status: attendanceForDate[learner.id] ?? (service.date === date ? service.attendance.find((record) => record.learnerId === learner.id)?.status : undefined) ?? "" })); if (statuses.some((record) => !["present", "absent", "late", "excused"].includes(record.status))) { flash("Choose an attendance status for every learner before saving.", true); return; } void action(async () => { await saveDailyAttendance({ data: { date, yearId: ws.profile.activeYearId, termId: ws.profile.activeTermId, records: statuses as Array<{ learnerId: string; status: "present"|"absent"|"late"|"excused" }> } }); }, `Attendance saved for ${roster.length} learner(s).`); }}>Save class register</button></div> : <p className="mt-4 text-sm text-muted">No class stream is available for daily attendance under this account.</p>}
       <p className="mt-3 text-xs text-muted">{service.attendance.filter((a) => a.status === "present").length} present · {service.attendance.filter((a) => a.status === "absent").length} absent · {service.attendance.filter((a) => a.status === "late").length} late · {service.attendance.filter((a) => a.status === "excused").length} excused (visible classes)</p>
     </section>}
 

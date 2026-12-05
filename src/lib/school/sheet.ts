@@ -63,7 +63,22 @@ function splitLine(line: string, delimiter: string) {
   return cells;
 }
 
-export type MarkSheetRow = { admissionNumber: string; fullName: string; scores: Record<string, number | null> };
+export type MarkSheetRow = { admissionNumber: string; fullName: string; scores: Record<string, number | null | string> };
+
+export function parseEnteredScore(raw: string, denominator = 100): number | null {
+  const value = raw.trim();
+  if (!value) return null;
+  const fraction = value.match(/^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/);
+  if (fraction) {
+    const obtained = Number(fraction[1]);
+    const maximum = Number(fraction[2]);
+    if (!Number.isFinite(obtained) || !Number.isFinite(maximum) || maximum <= 0 || obtained < 0 || obtained > maximum) return Number.NaN;
+    return Math.round((obtained / maximum) * 100);
+  }
+  const score = Number(value);
+  if (!Number.isFinite(score) || score < 0 || score > denominator) return Number.NaN;
+  return Math.round((score / denominator) * 100);
+}
 
 function parseSheetScore(raw: string): number | null {
   const value = raw.trim().replace(/,/g, ".");
@@ -101,12 +116,12 @@ export function marksFromMatrix(matrix: string[][]): MarkSheetRow[] {
   const nameAt = lower.findIndex((cell) => /name|learner|student/.test(cell));
   if (admissionAt < 0 && nameAt < 0) throw new Error("The spreadsheet must have an Admission Number or Learner Name column.");
   return cleaned.slice(headerAt + 1).map((cells) => {
-    const scores: Record<string, number | null> = {};
+    const scores: Record<string, number | null | string> = {};
     header.forEach((label, index) => {
       if (index === admissionAt || index === nameAt || !label || isIdentifierHeader(label)) return;
       const raw = (cells[index] ?? "").trim();
       if (!raw) return;
-      scores[label] = parseSheetScore(raw);
+      scores[label] = parseSheetScore(raw) ?? raw;
     });
     return { admissionNumber: (cells[admissionAt] ?? "").trim(), fullName: nameAt >= 0 ? (cells[nameAt] ?? "").trim() : "", scores };
   }).filter((row) => row.admissionNumber || row.fullName);
