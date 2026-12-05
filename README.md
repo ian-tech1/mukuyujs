@@ -1,6 +1,6 @@
 # MUKUYU JUNIOR SCHOOL
 
-School portal: <https://mukuyujs.vercel.app/>. The website repository also publishes signed mobile and desktop applications through [GitHub Releases](https://github.com/ian-tech1/mukuyujs/releases). **Android APK releases use `android-*` tags; desktop releases use `desktop-*` tags.** Download the asset for the device you are using and check its matching `SHA256SUMS.txt` file.
+School portal: <https://mukuyujs.vercel.app/>. The website repository also publishes signed mobile and desktop applications through [GitHub Releases](https://github.com/ian-tech1/mukuyujs/releases). **Android APK releases use `android-*` tags; desktop releases use `desktop-*` tags.** Download the asset for the device you are using and check its matching `SHA256SUMS.txt` file. Current desktop builds focus on Windows 10/11 x64; existing Linux releases remain available in their original releases while Linux rebuilds are deferred.
 [Direct Android APK download](https://github.com/ian-tech1/mukuyujs/releases/download/android-v1.0.24.1/Mukuyu-Junior-School.apk) · [Release notes and `SHA256SUMS.txt`](https://github.com/ian-tech1/mukuyujs/releases/tag/android-v1.0.24.1). Android always opens the website in desktop mode. Paired phones keep an encrypted, searchable, read-only offline snapshot and refresh it when opened or reconnected if it is more than 30 minutes old; tap Sync to refresh immediately.
 
 ## Offline access and device pairing

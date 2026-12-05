@@ -23,19 +23,9 @@ permissions:
 
 jobs:
   build-installer:
-    name: Build ${{ matrix.label }} installer
-    runs-on: ${{ matrix.runner }}
+    name: Build Windows x64 installer and portable app
+    runs-on: windows-latest
     timeout-minutes: 50
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-latest
-            label: linux-x64
-            target: linux
-          - runner: windows-latest
-            label: windows-x64
-            target: windows
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -54,23 +44,13 @@ jobs:
           run_install: false
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
-      - name: Test desktop URL isolation and update release detection
+      - name: Test desktop URL isolation, update detection, and sync settings
         run: node --test desktop/navigation-policy.test.cjs desktop/update-checker.test.cjs desktop/sync-settings.test.cjs
       - name: Type-check portal and desktop sources
         run: pnpm typecheck
       - name: Build the local Node-server portal bundle
         run: pnpm run build:desktop
-      - name: Package and name Linux AppImage
-        if: matrix.target == 'linux'
-        shell: bash
-        run: |
-          set -euo pipefail
-          pnpm exec electron-builder --linux AppImage --publish never
-          source_file="$(find desktop-dist -maxdepth 1 -type f -iname '*.AppImage' -print -quit)"
-          test -n "$source_file"
-          cp "$source_file" desktop-dist/Mukuyu-Junior-School-Desktop-Linux-x64.AppImage
       - name: Package and name Windows setup and portable apps
-        if: matrix.target == 'windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -96,16 +76,7 @@ jobs:
           $uninstaller = Join-Path $installDir 'Uninstall MUKUYU JUNIOR SCHOOL.exe'
           if (Test-Path -LiteralPath $uninstaller) { Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait }
           Remove-Item -LiteralPath $installDir -Recurse -Force -ErrorAction SilentlyContinue
-      - name: Upload Linux AppImage artifact
-        if: matrix.target == 'linux'
-        uses: actions/upload-artifact@v4
-        with:
-          name: mukuyu-junior-school-desktop-linux-x64
-          path: desktop-dist/Mukuyu-Junior-School-Desktop-Linux-x64.AppImage
-          if-no-files-found: error
-          retention-days: 30
       - name: Upload Windows installer artifacts
-        if: matrix.target == 'windows'
         uses: actions/upload-artifact@v4
         with:
           name: mukuyu-junior-school-desktop-windows-x64
@@ -116,41 +87,50 @@ jobs:
           retention-days: 30
 
   publish-release:
-    name: Publish desktop installers to GitHub Releases
+    name: Publish Windows desktop installers to GitHub Releases
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build-installer
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     permissions:
       contents: write
     steps:
-      - name: Download all platform installer artifacts
+      - name: Download Windows installer artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: mukuyu-junior-school-desktop-*
+          name: mukuyu-junior-school-desktop-windows-x64
           path: release-assets
-          merge-multiple: true
-      - name: Verify release payload
-        shell: bash
+      - name: Verify and checksum Windows release payload
+        shell: pwsh
         run: |
-          set -euo pipefail
-          test -s release-assets/Mukuyu-Junior-School-Desktop-Setup.exe
-          test -s release-assets/Mukuyu-Junior-School-Desktop-Portable.exe
-          test -s release-assets/Mukuyu-Junior-School-Desktop-Linux-x64.AppImage
-          chmod +x release-assets/Mukuyu-Junior-School-Desktop-Linux-x64.AppImage
-          sha256sum release-assets/Mukuyu-Junior-School-Desktop-* > release-assets/SHA256SUMS.txt
-      - name: Publish release
+          $ErrorActionPreference = 'Stop'
+          $names = @('Mukuyu-Junior-School-Desktop-Setup.exe', 'Mukuyu-Junior-School-Desktop-Portable.exe')
+          foreach ($name in $names) {
+            $file = Join-Path 'release-assets' $name
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing release asset: $file" }
+            if ((Get-Item -LiteralPath $file).Length -le 0) { throw "Release asset is empty: $file" }
+          }
+          $manifest = foreach ($name in ($names | Sort-Object)) {
+            $file = Join-Path 'release-assets' $name
+            $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $name"
+          }
+          Set-Content -LiteralPath 'release-assets/SHA256SUMS.txt' -Value $manifest -Encoding ascii
+      - name: Publish Windows release
         env:
           GH_TOKEN: ${{ github.token }}
-        shell: bash
+        shell: pwsh
         run: |
-          set -euo pipefail
-          tag="desktop-v1.0.0-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
-          gh release create "$tag" \
-            release-assets/Mukuyu-Junior-School-Desktop-Setup.exe \
-            release-assets/Mukuyu-Junior-School-Desktop-Portable.exe \
-            release-assets/Mukuyu-Junior-School-Desktop-Linux-x64.AppImage \
-            release-assets/SHA256SUMS.txt \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "MUKUYU JUNIOR SCHOOL Desktop ${GITHUB_RUN_NUMBER}" \
-            --notes "Windows 64-bit setup, Windows portable executable, and Linux 64-bit AppImage. The desktop app opens the live HTTPS portal by default so school users can sign in with their normal website account; Offline local database mode remains available from the app menu. F11 toggles full screen and View provides zoom controls. A paired laptop can opt into automatic two-way sync while the local sync settings screen is open; conflicts still require manual review. Automatic download-only refresh is a separate option. Sync is limited to academic setup, learners and marks, attendance, and term notes, not every website record, and is not a complete backup/restore facility. SHA-256 checksums are included." \
+          $ErrorActionPreference = 'Stop'
+          $tag = "desktop-v1.0.0-build-$env:GITHUB_RUN_NUMBER-$env:GITHUB_RUN_ATTEMPT"
+          $notesPath = Join-Path $env:RUNNER_TEMP 'desktop-release-notes.md'
+          @'
+          Windows 10/11 x64 setup and portable executable. Older Linux releases remain available in their original releases; Linux builds are temporarily deferred while Android and Windows are prioritized. The desktop app opens the live HTTPS portal by default so school users can sign in with their normal website account; Offline local database mode remains available from the app menu. F11 toggles full screen and View provides zoom controls. A paired laptop can opt into automatic two-way sync while the local sync settings screen is open; conflicts still require manual review. Sync is limited to supported academic setup, learners and marks, attendance, and term notes, not every website record, and is not a complete backup/restore facility. SHA-256 checksums are included.
+          '@ | Set-Content -LiteralPath $notesPath -Encoding utf8
+          gh release create $tag `
+            'release-assets/Mukuyu-Junior-School-Desktop-Setup.exe' `
+            'release-assets/Mukuyu-Junior-School-Desktop-Portable.exe' `
+            'release-assets/SHA256SUMS.txt' `
+            --repo $env:GITHUB_REPOSITORY `
+            --title "MUKUYU JUNIOR SCHOOL Windows Desktop $env:GITHUB_RUN_NUMBER" `
+            --notes-file $notesPath `
             --latest
