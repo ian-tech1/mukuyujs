@@ -1,3 +1,5 @@
+// Electron loads .cjs preloads as CommonJS, so `require` is required here.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("mukuyuDesktop", Object.freeze({
