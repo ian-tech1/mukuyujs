@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { Bell, Menu, Newspaper, Palette, SlidersHorizontal } from "lucide-react";
+import { Bell, Menu, Newspaper, Palette, SlidersHorizontal, X } from "lucide-react";
 import { SchoolLogo } from "@/components/school/logo";
 import { PortalLoadingBackdrop } from "@/components/school/portal-loading-backdrop";
 import { InstallAppPrompt } from "@/components/school/install-app-prompt";
@@ -153,6 +153,7 @@ function PortalPage() {
   const [activityMessage, setActivityMessage] = useState("");
   const displayControlsRef = useRef<HTMLDivElement>(null);
   const navigationDrawerRef = useRef<HTMLElement | null>(null);
+  const navigationMenuButtonRef = useRef<HTMLButtonElement | null>(null);
   const previousViewRef = useRef(view);
   const activityTokenRef = useRef(0);
   const activityTimerRef = useRef<number | null>(null);
@@ -277,6 +278,17 @@ function PortalPage() {
     if (open && navigationDrawerRef.current) navigationDrawerRef.current.scrollTop = 0;
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      navigationMenuButtonRef.current?.focus();
+    };
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [open]);
+
   useEffect(() => () => {
     if (activityTimerRef.current !== null) window.clearTimeout(activityTimerRef.current);
     if (tabOpeningTimerRef.current !== null) window.clearTimeout(tabOpeningTimerRef.current);
@@ -366,10 +378,16 @@ function PortalPage() {
   const gate = { ws, refresh, flash, beginActivity, onWelcomeChange: (settings: { enabled: boolean; url: string }) => setStaffMusic({ ...settings, options: parseMusicSetting(settings.url || "").options }) };
 
   return (
-    <div className={`portal-animated-background min-h-screen w-full min-w-0 max-w-none overflow-x-clip bg-paper lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]${tabOpeningView ? " portal-tab-opening-active" : ""}`} data-portal-section={current}>
+    <div className={`portal-animated-background min-h-screen w-full min-w-0 max-w-none overflow-x-clip bg-paper${tabOpeningView ? " portal-tab-opening-active" : ""}`} data-portal-section={current}>
       <InstallAppPrompt />
-      <aside ref={navigationDrawerRef} id="portal-navigation" aria-label="Main navigation" className={`portal-navigation-drawer flex min-h-screen flex-col overflow-y-auto ${open ? "portal-mobile-drawer fixed inset-0 z-20" : "hidden"} bg-navy text-paper lg:sticky lg:top-0 lg:block lg:h-screen`}>
-        <div className="flex items-center justify-between border-b border-white/10 px-5 py-5 lg:border-b-0">
+      {open ? <button
+        type="button"
+        className="fixed inset-0 z-40 cursor-default bg-black/50"
+        aria-label="Close main navigation"
+        onClick={() => { setOpen(false); navigationMenuButtonRef.current?.focus(); }}
+      /> : null}
+      <aside ref={navigationDrawerRef} id="portal-navigation" aria-label="Main navigation" aria-hidden={!open} style={{ display: open ? "flex" : "none" }} className="portal-navigation-drawer portal-mobile-drawer fixed inset-y-0 left-0 z-50 min-h-screen w-80 max-w-[calc(100vw-1rem)] flex-col overflow-y-auto bg-navy text-paper shadow-2xl">
+        <div className="flex items-center justify-between border-b border-white/10 px-5 py-5">
           <div className="flex items-center gap-2">
             <SchoolLogo className="size-12" />
             <div>
@@ -378,6 +396,7 @@ function PortalPage() {
               <p className="text-base text-brass-soft">Exam portal</p>
             </div>
           </div>
+          <button type="button" className="grid size-10 place-items-center rounded-lg text-paper hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brass-soft" aria-label="Close main navigation" onClick={() => { setOpen(false); navigationMenuButtonRef.current?.focus(); }}><X size={22} aria-hidden="true" /></button>
         </div>
         <nav className="space-y-2 px-4 py-4">
           {views.map((item) => (
@@ -416,7 +435,7 @@ function PortalPage() {
       </aside>
       <div>
         <header className="relative flex items-center justify-between border-b border-line bg-card px-4 py-3 lg:px-8">
-          <button className="lg:hidden" type="button" onClick={() => { setDisplaySettingsOpen(false); setOpen(true); }} aria-label="Open menu" aria-expanded={open} aria-controls="portal-navigation">
+          <button ref={navigationMenuButtonRef} className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-line bg-card text-navy shadow-sm hover:bg-paper focus-visible:outline focus-visible:outline-2 focus-visible:outline-info" type="button" onClick={() => { setDisplaySettingsOpen(false); setOpen(true); }} aria-label="Open main navigation" aria-expanded={open} aria-controls="portal-navigation">
             <Menu />
           </button>
           <div className="flex min-w-0 items-center gap-2">
