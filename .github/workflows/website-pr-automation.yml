@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   validate:
-    name: validate
+    name: Website validation checks
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -61,7 +61,7 @@ jobs:
           if [[ -z "$existing_pr" ]]; then
             pr_url="$(gh pr create --repo "$GH_REPO" --base main --head "$BRANCH_NAME" \
               --title "${COMMIT_TITLE%%$'\n'*}" \
-              --body "Automated pull request for \\`$BRANCH_NAME\\`. Website type-check, full test suite, and production bundle checks passed before PR creation.")"
+              --body "Automated pull request for branch $BRANCH_NAME. Website type-check, full test suite, and production bundle checks passed before PR creation.")"
           else
             pr_url="$existing_pr"
           fi
