@@ -46,6 +46,10 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Test desktop URL isolation, update detection, and sync settings
         run: node --test desktop/navigation-policy.test.cjs desktop/update-checker.test.cjs desktop/sync-settings.test.cjs
+      - name: Test one-use Android QR pairing links
+        run: pnpm test:pairing-link
+      - name: Test static-only offline service worker policy
+        run: pnpm test:pwa-offline
       - name: Type-check portal and desktop sources
         run: pnpm typecheck
       - name: Build the local Node-server portal bundle

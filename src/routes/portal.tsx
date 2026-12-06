@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { Bell, Menu, Newspaper, Palette, SlidersHorizontal } from "lucide-react";
+import { Bell, Menu, Newspaper, Palette, SlidersHorizontal, X } from "lucide-react";
 import { SchoolLogo } from "@/components/school/logo";
 import { PortalLoadingBackdrop } from "@/components/school/portal-loading-backdrop";
 import { InstallAppPrompt } from "@/components/school/install-app-prompt";
@@ -21,7 +21,11 @@ import { TimetableView } from "@/components/school/timetable-view";
 import { SchoolServicesView } from "@/components/school/school-services-view";
 import { QrParentFeedbackInbox } from "@/components/school/qr-parent-feedback-inbox";
 import { StaffMusicDock } from "@/components/school/music-dock";
+import { OfflineCachePanel } from "@/components/school/offline-cache-panel";
 import { getCommunicationCounts, getWorkspace, getWelcomePage, logout } from "@/lib/school/api";
+import { BrowserOfflineStore } from "@/lib/school/browser-offline-store";
+import { createAuthorizedWorkspaceHandoff } from "@/lib/school/authorized-workspace-offline";
+import { forgetRememberedOfflineOwner, getRememberedOfflineOwner, rememberOfflineOwner } from "@/lib/school/browser-offline-owner";
 import { visibleViews, type Workspace } from "@/lib/school/model";
 import { parseMusicSetting, type MusicOptions } from "@/lib/school/music";
 import { normalizeWelcomeDisplay } from "@/lib/school/welcome-display";
@@ -84,9 +88,12 @@ const ACTIVITY_NOTES: Record<string, string> = {
   results: "Loading your results and report information.",
 };
 
+const browserOfflineStore = new BrowserOfflineStore();
+
 export const Route = createFileRoute("/portal")({
   validateSearch: (search: Record<string, unknown>) => ({
     view: typeof search.view === "string" ? search.view : "home",
+    ...(search.offline === true || search.offline === "1" ? { offline: true as const } : {}),
   }),
   component: PortalPage,
 });
@@ -134,8 +141,15 @@ function NatureBackdropVideo({ scene, visible, motionEnabled }: { scene: number;
 
 function PortalPage() {
   const navigate = useNavigate();
-  const { view } = Route.useSearch();
+  const { view, offline } = Route.useSearch();
   const [ws, setWs] = useState<Workspace | null>(null);
+  const [offlineOnly, setOfflineOnly] = useState(false);
+  const [offlineUnlockOwnerId, setOfflineUnlockOwnerId] = useState<string | null>(null);
+  const [offlineUnlockPassphrase, setOfflineUnlockPassphrase] = useState("");
+  const [offlineUnlockError, setOfflineUnlockError] = useState("");
+  const [offlineUnlockBusy, setOfflineUnlockBusy] = useState(false);
+  const [networkOnline, setNetworkOnline] = useState(true);
+  const [offlineCredentialOwnerId, setOfflineCredentialOwnerId] = useState<string | null>(null);
   const [communicationCounts, setCommunicationCounts] = useState({ notifications: 0, newsletters: 0 });
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -153,16 +167,66 @@ function PortalPage() {
   const [activityMessage, setActivityMessage] = useState("");
   const displayControlsRef = useRef<HTMLDivElement>(null);
   const navigationDrawerRef = useRef<HTMLElement | null>(null);
+  const navigationMenuButtonRef = useRef<HTMLButtonElement | null>(null);
+  const forceOfflineInitiallyRef = useRef(offline);
   const previousViewRef = useRef(view);
   const activityTokenRef = useRef(0);
   const activityTimerRef = useRef<number | null>(null);
   const tabOpeningTimerRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
+  const offlineCredentialRef = useRef<{ ownerId: string; passphrase: string } | null>(null);
+  const pendingAndroidWorkspaceRef = useRef<Workspace | null>(null);
+
+  const cacheAuthorizedWorkspaceToAndroid = useCallback((workspace: Workspace) => {
+    pendingAndroidWorkspaceRef.current = workspace;
+    const nativeWindow = window as Window & {
+      MukuyuDownloads?: { cacheWorkspaceSnapshot?: (nonce: string, actorId: string, payload: string) => void };
+      __MUKUYU_WORKSPACE_CACHE_NONCE?: string;
+      requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+    };
+    const save = () => {
+      const bridge = nativeWindow.MukuyuDownloads;
+      const nonce = nativeWindow.__MUKUYU_WORKSPACE_CACHE_NONCE;
+      if (!bridge?.cacheWorkspaceSnapshot || !nonce || pendingAndroidWorkspaceRef.current !== workspace) return;
+      try {
+        const handoff = createAuthorizedWorkspaceHandoff(workspace);
+        const payload = JSON.stringify(handoff);
+        if (payload.length > 20 * 1024 * 1024) return;
+        bridge.cacheWorkspaceSnapshot(nonce, handoff.actorId, payload);
+      } catch {
+        // Local-cache validation/storage must never turn a successful online load into a portal failure.
+      }
+    };
+    if (nativeWindow.requestIdleCallback) nativeWindow.requestIdleCallback(save, { timeout: 1500 });
+    else window.setTimeout(save, 150);
+  }, []);
 
   const refresh = useCallback(async () => {
     const next = await getWorkspace();
+    pendingAndroidWorkspaceRef.current = next;
+    rememberOfflineOwner(next.me.id);
     setWs(next);
-  }, []);
+    setOfflineOnly(false);
+    setOfflineUnlockOwnerId(null);
+    cacheAuthorizedWorkspaceToAndroid(next);
+    const credential = offlineCredentialRef.current;
+    if (credential?.ownerId === next.me.id) {
+      try {
+        await browserOfflineStore.saveSnapshot(next.me.id, credential.passphrase, next);
+      } catch {
+        // A cache quota or browser-storage failure must not invalidate a successful online load.
+      }
+    }
+  }, [cacheAuthorizedWorkspaceToAndroid]);
+
+  useEffect(() => {
+    const onNativeCacheReady = () => {
+      const workspace = pendingAndroidWorkspaceRef.current;
+      if (workspace) cacheAuthorizedWorkspaceToAndroid(workspace);
+    };
+    window.addEventListener("mukuyu-workspace-cache-ready", onNativeCacheReady);
+    return () => window.removeEventListener("mukuyu-workspace-cache-ready", onNativeCacheReady);
+  }, [cacheAuthorizedWorkspaceToAndroid]);
 
   const refreshCommunicationCounts = useCallback(async () => {
     const next = await getCommunicationCounts();
@@ -198,7 +262,21 @@ function PortalPage() {
   }, [showActivity]);
 
   useEffect(() => {
-    refresh().catch(() => navigate({ to: "/", search: { c: undefined } }));
+    const rememberedOwner = getRememberedOfflineOwner();
+    if ((forceOfflineInitiallyRef.current || !navigator.onLine) && rememberedOwner) {
+      setOfflineUnlockOwnerId(rememberedOwner);
+    } else {
+      refresh().catch(() => {
+        if (!navigator.onLine) {
+          const ownerId = getRememberedOfflineOwner();
+          if (ownerId) {
+            setOfflineUnlockOwnerId(ownerId);
+            return;
+          }
+        }
+        navigate({ to: "/", search: { c: undefined } });
+      });
+    }
     getWelcomePage().then((settings) => {
       const music = parseMusicSetting(settings.musicUrl || "");
       setDashboardPanelColorsEnabled(normalizeWelcomeDisplay(settings.display).dashboardPanelColorsEnabled);
@@ -212,6 +290,23 @@ function PortalPage() {
       applyPortalBackdropColors(settings.appearance);
     }).catch(() => undefined);
   }, [refresh, navigate]);
+
+  useEffect(() => {
+    const update = () => {
+      const online = navigator.onLine;
+      setNetworkOnline(online);
+      if (online && offlineOnly) {
+        void refresh().catch(() => setOfflineOnly(true));
+      }
+    };
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, [offlineOnly, refresh]);
 
   useEffect(() => {
     if (!ws) return;
@@ -277,6 +372,17 @@ function PortalPage() {
     if (open && navigationDrawerRef.current) navigationDrawerRef.current.scrollTop = 0;
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      navigationMenuButtonRef.current?.focus();
+    };
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [open]);
+
   useEffect(() => () => {
     if (activityTimerRef.current !== null) window.clearTimeout(activityTimerRef.current);
     if (tabOpeningTimerRef.current !== null) window.clearTimeout(tabOpeningTimerRef.current);
@@ -326,6 +432,46 @@ function PortalPage() {
   const nextPalette = DISPLAY_PALETTES[(paletteIndex + 1 + DISPLAY_PALETTES.length) % DISPLAY_PALETTES.length];
   const currentPaletteName = DISPLAY_PALETTES.find((palette) => palette.id === display.theme)?.name ?? "School colours";
 
+  async function unlockOfflineCopy(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!offlineUnlockOwnerId) return;
+    setOfflineUnlockBusy(true);
+    setOfflineUnlockError("");
+    try {
+      const cached = await browserOfflineStore.loadSnapshot<Workspace>(offlineUnlockOwnerId, offlineUnlockPassphrase);
+      if (!cached) throw new Error("No unexpired offline copy is available for this account. Reconnect and save an offline copy first.");
+      if (cached.data?.me?.id !== offlineUnlockOwnerId || cached.data.me.active !== true) {
+        throw new Error("The offline copy does not match the remembered account or is not active. It was not opened.");
+      }
+      offlineCredentialRef.current = { ownerId: offlineUnlockOwnerId, passphrase: offlineUnlockPassphrase };
+      setOfflineCredentialOwnerId(offlineUnlockOwnerId);
+      setWs(cached.data);
+      setOfflineOnly(true);
+      setOfflineUnlockOwnerId(null);
+      setOfflineUnlockPassphrase("");
+    } catch (reason) {
+      setOfflineUnlockError(reason instanceof Error ? reason.message : "The offline copy could not be unlocked; its data was preserved.");
+    } finally {
+      setOfflineUnlockBusy(false);
+    }
+  }
+
+  if (offlineUnlockOwnerId) {
+    return <main id="main-content" tabIndex={-1} className="grid min-h-screen place-items-center bg-paper px-4 py-10">
+      <section className="w-full max-w-lg rounded-2xl border border-line bg-card p-6 shadow-card">
+        <p className="text-xs font-bold uppercase tracking-[.18em] text-info">MUKUYU JUNIOR SCHOOL · OFFLINE ACCESS</p>
+        <h1 className="mt-2 font-serif text-3xl text-navy">Unlock your saved school copy</h1>
+        <p className="mt-3 text-sm text-muted">Enter the separate offline passphrase you set while online. The copy contains only records returned to this account by the authorized portal session and expires after 7 days.</p>
+        <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">While disconnected, the server cannot check whether this account or its permissions changed after the snapshot. This view is read-only. Reconnect to revalidate before editing or relying on current permissions.</p>
+        <form className="mt-4 space-y-3" onSubmit={unlockOfflineCopy}>
+          <label className="block text-sm font-medium">Offline passphrase<input className="mt-1 h-11 w-full rounded-md border border-line bg-card px-3 text-sm text-ink" type="password" autoComplete="current-password" minLength={8} maxLength={256} value={offlineUnlockPassphrase} onChange={(event) => setOfflineUnlockPassphrase(event.target.value)} required autoFocus /></label>
+          {offlineUnlockError ? <p className="text-sm text-bad" role="alert">{offlineUnlockError}</p> : null}
+          <div className="flex flex-wrap gap-2"><button className="inline-flex h-11 items-center justify-center rounded-md bg-navy px-4 text-sm font-semibold text-paper disabled:opacity-50" type="submit" disabled={offlineUnlockBusy}>{offlineUnlockBusy ? "Checking encrypted copy…" : "Unlock read-only copy"}</button><button className="inline-flex h-11 items-center justify-center rounded-md border border-line bg-card px-4 text-sm font-semibold text-ink" type="button" onClick={() => { setOfflineUnlockOwnerId(null); setOfflineUnlockPassphrase(""); navigate({ to: "/", search: { c: undefined } }); }}>Back to sign in</button></div>
+        </form>
+      </section>
+    </main>;
+  }
+
   if (!ws) {
     return (
       <main id="main-content" tabIndex={-1} className="portal-loading grid min-h-screen place-items-center bg-paper px-6">
@@ -366,10 +512,16 @@ function PortalPage() {
   const gate = { ws, refresh, flash, beginActivity, onWelcomeChange: (settings: { enabled: boolean; url: string }) => setStaffMusic({ ...settings, options: parseMusicSetting(settings.url || "").options }) };
 
   return (
-    <div className={`portal-animated-background min-h-screen w-full min-w-0 max-w-none overflow-x-clip bg-paper lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]${tabOpeningView ? " portal-tab-opening-active" : ""}`} data-portal-section={current}>
+    <div className={`portal-animated-background min-h-screen w-full min-w-0 max-w-none overflow-x-clip bg-paper${tabOpeningView ? " portal-tab-opening-active" : ""}`} data-portal-section={current}>
       <InstallAppPrompt />
-      <aside ref={navigationDrawerRef} id="portal-navigation" aria-label="Main navigation" className={`portal-navigation-drawer flex min-h-screen flex-col overflow-y-auto ${open ? "portal-mobile-drawer fixed inset-0 z-20" : "hidden"} bg-navy text-paper lg:sticky lg:top-0 lg:block lg:h-screen`}>
-        <div className="flex items-center justify-between border-b border-white/10 px-5 py-5 lg:border-b-0">
+      {open ? <button
+        type="button"
+        className="fixed inset-0 z-40 cursor-default bg-black/50"
+        aria-label="Close main navigation"
+        onClick={() => { setOpen(false); navigationMenuButtonRef.current?.focus(); }}
+      /> : null}
+      <aside ref={navigationDrawerRef} id="portal-navigation" aria-label="Main navigation" aria-hidden={!open} style={{ display: open ? "flex" : "none" }} className="portal-navigation-drawer portal-mobile-drawer fixed inset-y-0 left-0 z-50 min-h-screen w-80 max-w-[calc(100vw-1rem)] flex-col overflow-y-auto bg-navy text-paper shadow-2xl">
+        <div className="flex items-center justify-between border-b border-white/10 px-5 py-5">
           <div className="flex items-center gap-2">
             <SchoolLogo className="size-12" />
             <div>
@@ -378,6 +530,7 @@ function PortalPage() {
               <p className="text-base text-brass-soft">Exam portal</p>
             </div>
           </div>
+          <button type="button" className="grid size-10 place-items-center rounded-lg text-paper hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brass-soft" aria-label="Close main navigation" onClick={() => { setOpen(false); navigationMenuButtonRef.current?.focus(); }}><X size={22} aria-hidden="true" /></button>
         </div>
         <nav className="space-y-2 px-4 py-4">
           {views.map((item) => (
@@ -406,7 +559,10 @@ function PortalPage() {
             className="mt-3 text-base font-semibold text-brass-soft"
             type="button"
             onClick={async () => {
-              await logout();
+              offlineCredentialRef.current = null;
+              setOfflineCredentialOwnerId(null);
+              forgetRememberedOfflineOwner();
+              try { await logout(); } catch { /* Local access is locked even if the network is unavailable. */ }
               navigate({ to: "/", search: { c: undefined } });
             }}
           >
@@ -416,11 +572,13 @@ function PortalPage() {
       </aside>
       <div>
         <header className="relative flex items-center justify-between border-b border-line bg-card px-4 py-3 lg:px-8">
-          <button className="lg:hidden" type="button" onClick={() => { setDisplaySettingsOpen(false); setOpen(true); }} aria-label="Open menu" aria-expanded={open} aria-controls="portal-navigation">
+          <button ref={navigationMenuButtonRef} className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-line bg-card text-navy shadow-sm hover:bg-paper focus-visible:outline focus-visible:outline-2 focus-visible:outline-info" type="button" onClick={() => { setDisplaySettingsOpen(false); setOpen(true); }} aria-label="Open main navigation" aria-expanded={open} aria-controls="portal-navigation">
             <Menu />
           </button>
           <div className="flex min-w-0 items-center gap-2">
             <p className="truncate text-base text-muted">{ws.profile.termName} {ws.profile.academicYear}</p>
+            <NetworkStatusIndicator />
+            <OfflineCachePanel workspace={ws} disabled={offlineOnly || !networkOnline} credentialReady={offlineCredentialOwnerId === ws.me.id} onCredential={(ownerId, passphrase) => { offlineCredentialRef.current = { ownerId, passphrase }; setOfflineCredentialOwnerId(ownerId); }} onLock={() => { offlineCredentialRef.current = null; setOfflineCredentialOwnerId(null); }} />
             {views.includes("notifications") ? <button type="button" className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-line bg-card px-3 text-xs font-semibold text-navy shadow-sm" onClick={() => navigateToView("notifications")} aria-label={`${communicationCounts.notifications} unread notifications`}>
               <Bell size={16} aria-hidden="true" /><span className="hidden sm:inline">Notifications</span><span className="rounded-full bg-brass-soft px-2 py-0.5 text-[11px] font-bold text-navy">{communicationCounts.notifications > 99 ? "99+" : communicationCounts.notifications}</span>
             </button> : null}
@@ -482,24 +640,28 @@ function PortalPage() {
         <main id="main-content" tabIndex={-1} className={`portal-page-content w-full min-w-0 max-w-none px-4 py-6 lg:px-8 ${dashboardPanelColorsEnabled && display.motion && display.accentMotion ? "portal-panel-color-motion" : ""}`}>
           {Array.from({ length: 18 }, (_, scene) => <span key={scene} className="portal-background-scene" data-background-scene={scene} data-active={backdropScene === scene} aria-hidden="true" />)}
           <NatureBackdropVideo scene={backdropScene % NATURE_BACKDROP_SCENES.length} visible={backdropTheme === "nature-cycle"} motionEnabled={display.motion && !systemReducedMotion && !tabOpeningView} />
+          {offlineOnly || !networkOnline ? <p className="relative z-[1] mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950" role="status" aria-live="polite">{offlineOnly ? "Offline copy unlocked: this authorized snapshot is read-only and expires after 7 days." : "Connection lost: this open workspace is read-only. No edits are queued or saved while offline."} Reconnect to revalidate your account and refresh the copy.</p> : null}
           {error ? <p className="mb-4 rounded-md border border-bad/30 bg-card px-3 py-2 text-sm text-bad">{error}</p> : null}
           {notice ? <p className="mb-4 rounded-md border border-good/30 bg-card px-3 py-2 text-sm text-good">{notice}</p> : null}
-          {current === "home" ? <DashboardView {...gate} unreadNotificationCount={communicationCounts.notifications} unreadNewsletterCount={communicationCounts.newsletters} onOpenView={navigateToView} /> : null}
-          {current === "learners" ? <LearnersView {...gate} /> : null}
-          {current === "marks" ? <MarksView {...gate} /> : null}
-          {current === "analysis" ? <AnalysisView {...gate} /> : null}
-          {current === "reports" ? <ReportsView {...gate} /> : null}
-          {current === "marklists" ? <MarklistsView {...gate} /> : null}
-          {current === "students-progress" ? <StudentsProgressView {...gate} /> : null}
-          {current === "staff" ? <StaffView {...gate} /> : null}
-          {current === "mail" ? <MailView {...gate} /> : null}
-          {current === "notifications" ? <CommunicationsView {...gate} section="notifications" onCountsChanged={refreshCommunicationCounts} /> : null}
-          {current === "newsletters" ? <CommunicationsView {...gate} section="newsletters" onCountsChanged={refreshCommunicationCounts} /> : null}
-          {current === "timetable" ? <TimetableView {...gate} /> : null}
-          {current === "services" ? <SchoolServicesView {...gate} /> : null}
-          {current === "parent-feedback" ? <QrParentFeedbackInbox flash={flash} /> : null}
-          {current === "settings" ? <SettingsView {...gate} /> : null}
-          {current === "results" ? <ResultsView {...gate} /> : null}
+          <fieldset disabled={offlineOnly || !networkOnline} className="relative z-[1] m-0 min-w-0 border-0 p-0">
+            <legend className="sr-only">Portal records are read-only while offline</legend>
+            {current === "home" ? <DashboardView {...gate} unreadNotificationCount={communicationCounts.notifications} unreadNewsletterCount={communicationCounts.newsletters} onOpenView={navigateToView} /> : null}
+            {current === "learners" ? <LearnersView {...gate} /> : null}
+            {current === "marks" ? <MarksView {...gate} /> : null}
+            {current === "analysis" ? <AnalysisView {...gate} /> : null}
+            {current === "reports" ? <ReportsView {...gate} /> : null}
+            {current === "marklists" ? <MarklistsView {...gate} /> : null}
+            {current === "students-progress" ? <StudentsProgressView {...gate} /> : null}
+            {current === "staff" ? <StaffView {...gate} /> : null}
+            {current === "mail" ? <MailView {...gate} /> : null}
+            {current === "notifications" ? <CommunicationsView {...gate} section="notifications" onCountsChanged={refreshCommunicationCounts} /> : null}
+            {current === "newsletters" ? <CommunicationsView {...gate} section="newsletters" onCountsChanged={refreshCommunicationCounts} /> : null}
+            {current === "timetable" ? <TimetableView {...gate} /> : null}
+            {current === "services" ? <SchoolServicesView {...gate} /> : null}
+            {current === "parent-feedback" ? <QrParentFeedbackInbox flash={flash} /> : null}
+            {current === "settings" ? <SettingsView {...gate} /> : null}
+            {current === "results" ? <ResultsView {...gate} /> : null}
+          </fieldset>
         </main>
       </div>
       {ws.me.active ? <StaffMusicDock url={staffMusic.enabled ? staffMusic.url : ""} options={staffMusic.options || {}} /> : null}
@@ -527,4 +689,28 @@ function PortalPage() {
       </div> : null}
     </div>
   );
+}
+
+function NetworkStatusIndicator() {
+  const [online, setOnline] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
+
+  const label = online === null ? "Checking" : online ? "Network" : "Offline";
+  const title = online === false
+    ? "The browser reports no network. Online school operations need a connection; this indicator does not mean changes were saved."
+    : "Browser network status only; it does not confirm that the school server is reachable.";
+
+  return <span role="status" aria-live="polite" title={title} className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-2 text-[11px] font-semibold sm:h-9 sm:px-2.5 sm:text-xs ${online === false ? "border-warn/30 bg-warn/10 text-warn" : "border-good/25 bg-good/5 text-good"}`}>
+    <span className={`size-2 rounded-full ${online === false ? "bg-warn" : "bg-good"}`} aria-hidden="true" />{label}
+  </span>;
 }
