@@ -19,6 +19,11 @@ export type DesktopSyncEntity = typeof DESKTOP_SYNC_ENTITIES[number];
 export type SyncPrimitive = string | number | boolean | null;
 export type SyncRecord = Record<string, SyncPrimitive>;
 export type SyncSnapshot = Record<DesktopSyncEntity, SyncRecord[]>;
+export type SyncRecordCounts = Record<DesktopSyncEntity, number>;
+
+export function countSyncSnapshotRecords(snapshot: SyncSnapshot): SyncRecordCounts {
+  return Object.fromEntries(DESKTOP_SYNC_ENTITIES.map((entity) => [entity, snapshot[entity].length])) as SyncRecordCounts;
+}
 
 const ENTITY_FIELDS: Record<DesktopSyncEntity, readonly string[]> = {
   grades: ["id", "name", "level", "reportTitle"],
@@ -644,7 +649,7 @@ export async function applyDesktopSyncResponse(sql: Sql, actorId: string, rawRes
       await tx`delete from desktop_sync_local_conflicts where entity_type=${entity} and record_key=${key}`;
     }
     await tx`insert into desktop_sync_local_state (id, initialized, initialized_at) values (1, true, now()) on conflict (id) do update set initialized=true, initialized_at=coalesce(desktop_sync_local_state.initialized_at, now())`;
-    return { conflicts: nextConflicts.size, initialized: true };
+    return { conflicts: nextConflicts.size, initialized: true, recordCounts: countSyncSnapshotRecords(normalized) };
   });
 }
 

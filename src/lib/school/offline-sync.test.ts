@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { PGlite } from "@electric-sql/pglite";
 import type { Sql } from "../db.ts";
-import { authenticateDesktopDevice, createDesktopPairingCode, listDesktopSyncDevices, normalizeSyncRow, pairDesktopDevice, revokeDesktopSyncDevice, syncRowHash } from "./offline-sync.ts";
+import { authenticateDesktopDevice, countSyncSnapshotRecords, createDesktopPairingCode, DESKTOP_SYNC_ENTITIES, listDesktopSyncDevices, normalizeSyncRow, pairDesktopDevice, revokeDesktopSyncDevice, syncRowHash, type SyncSnapshot } from "./offline-sync.ts";
 
 const learner = {
   id: "learner_001", roll: 1, fullName: "Test Learner", gender: "FEMALE", gradeId: "grade_1", streamId: "stream_a",
@@ -36,6 +36,18 @@ test("approved marks are valid and other unrecognized mark states are rejected",
 test("hashes are stable for identical normalized row values", () => {
   const normalized = normalizeSyncRow("learners", learner);
   assert.equal(syncRowHash(normalized), syncRowHash(normalizeSyncRow("learners", { ...learner })));
+});
+
+test("sync snapshot counts report every supported record group accurately", () => {
+  const snapshot = Object.fromEntries(DESKTOP_SYNC_ENTITIES.map((entity) => [entity, []])) as unknown as SyncSnapshot;
+  snapshot.learners = [normalizeSyncRow("learners", learner)];
+  const mark = { learnerId: "learner_001", subjectId: "math", examId: "cat1", score: 87, yearId: "2026", termId: "term_1", gradeId: "grade_1", streamId: "stream_a", status: "approved" };
+  snapshot.marks = [normalizeSyncRow("marks", mark), normalizeSyncRow("marks", { ...mark, subjectId: "english" })];
+  const counts = countSyncSnapshotRecords(snapshot);
+  assert.equal(counts.learners, 1);
+  assert.equal(counts.marks, 2);
+  assert.equal(counts.dailyAttendance, 0);
+  assert.deepEqual(Object.keys(counts).sort(), [...DESKTOP_SYNC_ENTITIES].sort());
 });
 
 async function pairingDatabase() {

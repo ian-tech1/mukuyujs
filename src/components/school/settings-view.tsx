@@ -121,6 +121,21 @@ function desktopBridge(): DesktopBridge | undefined {
   return (window as Window & { mukuyuDesktop?: DesktopBridge }).mukuyuDesktop;
 }
 
+const syncRecordCountLabels: Record<string, string> = {
+  grades: "Classes",
+  streams: "Streams",
+  subjects: "Subjects",
+  exams: "Examinations",
+  academicYears: "Academic years",
+  terms: "Terms",
+  termDates: "Term dates",
+  gradingBands: "Grading bands",
+  learners: "Learners",
+  marks: "Subject marks",
+  dailyAttendance: "Attendance records",
+  learnerTermNotes: "Term notes",
+};
+
 function DesktopSyncClientCard({ flash }: Pick<Gate, "flash">) {
   const [desktop, setDesktop] = useState(false);
   const [status, setStatus] = useState<{ paired: boolean; secureTokenStorage: boolean } | null>(null);
@@ -136,6 +151,7 @@ function DesktopSyncClientCard({ flash }: Pick<Gate, "flash">) {
   const [conflicts, setConflicts] = useState<Awaited<ReturnType<typeof getDesktopLocalSyncConflicts>>>([]);
   const [pendingChanges, setPendingChanges] = useState<number | null>(null);
   const [lastSync, setLastSync] = useState("");
+  const [recordCounts, setRecordCounts] = useState<Record<string, number> | null>(null);
   const syncInFlight = useRef(false);
   const refreshConflicts = useCallback(async () => {
     setConflicts(await getDesktopLocalSyncConflicts());
@@ -160,6 +176,7 @@ function DesktopSyncClientCard({ flash }: Pick<Gate, "flash">) {
       const result = await applyDesktopRemoteSyncResponse({ data: { result: response.data } });
       await refreshConflicts();
       await refreshPendingChanges();
+      setRecordCounts(result.recordCounts);
       recordSuccessfulTransfer();
       if (!quiet) flash(`School data refreshed: ${result.conflicts} conflict(s) need review. No laptop edits were uploaded.`);
     } catch (error) {
@@ -233,6 +250,7 @@ function DesktopSyncClientCard({ flash }: Pick<Gate, "flash">) {
       if (!response.ok) throw new Error(response.data?.error || (response.status === 401 ? "Laptop access was revoked. Ask the Super Admin to pair it again." : "The school server could not be reached."));
       const result = await applyDesktopRemoteSyncResponse({ data: { result: response.data } });
       await Promise.all([refreshConflicts(), refreshPendingChanges()]);
+      setRecordCounts(result.recordCounts);
       recordSuccessfulTransfer();
       if (!automatic) flash(`Synchronization finished: ${changes.length} local change(s) sent; ${result.conflicts} conflict(s) need review.`);
     } catch (error) { flash(errText(error), true); }
@@ -275,6 +293,7 @@ function DesktopSyncClientCard({ flash }: Pick<Gate, "flash">) {
   if (!desktop) return null;
 
   return <section className="space-y-4 rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 via-white to-cyan-50 p-5 shadow-card">
+    {status?.paired && recordCounts ? <div className="space-y-2 rounded-xl border border-sky-200 bg-sky-50/80 p-4" aria-live="polite"><h3 className="text-sm font-bold text-navy">Current local record totals · most recent successful transfer</h3><div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3 lg:grid-cols-4">{Object.entries(syncRecordCountLabels).map(([entity, label]) => <div key={entity} className="rounded-lg bg-white/80 px-3 py-2"><span className="text-muted">{label}</span><strong className="ml-2 text-navy">{(recordCounts[entity] ?? 0).toLocaleString()}</strong></div>)}</div><p className="text-xs text-muted">Counts cover only the supported offline-sync categories, not every portal record or a complete backup.</p></div> : null}
     {status?.paired ? <div className="space-y-3 rounded-xl border border-emerald-200 bg-white/90 p-4"><div className="flex flex-wrap gap-x-5 gap-y-1 text-sm"><span><strong className="text-navy">Changes ready to sync:</strong> {pendingChanges === null ? "Checking…" : pendingChanges}</span><span><strong className="text-navy">Last successful transfer:</strong> {lastSync ? new Date(lastSync).toLocaleString() : "Not recorded on this laptop yet"}</span></div><label className="flex cursor-pointer items-start gap-2 text-sm"><input className="mt-1 size-4 accent-emerald-700" type="checkbox" checked={autoSync} disabled={busy} onChange={(event) => setAutoSync(event.target.checked)} /><span><strong className="block text-navy">Automatically sync when internet is available or returns</strong><span className="text-xs text-muted">Opt-in. While this sync screen is open and visible, the app sends supported local changes and fetches school updates when online, when connectivity returns, and every 15 minutes. It does not run while the app is closed or this screen is hidden. Conflicts are never resolved automatically and still require review.</span></span></label></div> : null}
     <div>
       <p className="text-xs font-bold uppercase tracking-[.18em] text-emerald-800">Installed laptop · local database</p>
