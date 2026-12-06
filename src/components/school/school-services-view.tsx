@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { Gate } from "@/components/school/gate";
 import { btnClass, btnGhost, inputClass } from "@/components/school/gate";
 import { errText } from "@/components/school/error-text";
+import { cacheNativeModule, readNativeModule } from "@/lib/school/native-module-cache";
 import { btnDownload } from "@/components/school/download-button";
 import { can, isAdmin } from "@/lib/school/model";
 import { createHomeworkTask, createParentMeetingRequest, createSchoolEvent, createStaffAbsenceRequest, getSchoolServices, logGuardianContact, respondParentMeeting, reviewStaffAbsenceRequest, saveDailyAttendance, saveGuardianContact, saveLearnerEmergencyProfile, saveLearnerSupportEvent, setHomeworkProgress } from "@/lib/school/api";
@@ -29,6 +30,7 @@ export function SchoolServicesView({ ws, refresh, flash, beginActivity }: Gate) 
   const [data, setData] = useState<ServiceData | null>(null);
   const [attendanceDrafts, setAttendanceDrafts] = useState<Record<string, Record<string, string>>>({});
   const [loadError, setLoadError] = useState("");
+  const [usingOfflineCache, setUsingOfflineCache] = useState(false);
   const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState(false);
   const [selectedStream, setSelectedStream] = useState("");
@@ -47,12 +49,17 @@ export function SchoolServicesView({ ws, refresh, flash, beginActivity }: Gate) 
     const finish = beginActivity?.("Loading School Services…");
     setLoadError("");
     getSchoolServices({ data: { date } }).then((result) => {
-      if (active) setData(result as unknown as ServiceData);
+      const serviceData = result as unknown as ServiceData;
+      cacheNativeModule(ws.me.id, "school_services_latest", serviceData);
+      if (active) { setData(serviceData); setUsingOfflineCache(false); }
     }).catch((error) => {
-      if (active) { setData(null); setLoadError(errText(error)); }
+      const cached = readNativeModule<ServiceData>(ws.me.id, "school_services_latest");
+      if (active && cached?.data.date === date) {
+        setData(cached.data); setUsingOfflineCache(true); setLoadError("");
+      } else if (active) { setData(null); setLoadError(errText(error)); }
     }).finally(() => finish?.("School Services ready."));
     return () => { active = false; };
-  }, [beginActivity, date, retry]);
+  }, [beginActivity, date, retry, ws.me.id]);
 
   const service = data;
   const learners = service?.learners ?? [];
@@ -80,7 +87,9 @@ export function SchoolServicesView({ ws, refresh, flash, beginActivity }: Gate) 
 
   async function reload() {
     const next = await getSchoolServices({ data: { date } }) as unknown as ServiceData;
+    cacheNativeModule(ws.me.id, "school_services_latest", next);
     setData(next);
+    setUsingOfflineCache(false);
   }
   async function action(work: () => Promise<unknown>, message: string) {
     setBusy(true);
@@ -130,6 +139,7 @@ export function SchoolServicesView({ ws, refresh, flash, beginActivity }: Gate) 
       <p className="text-xs font-semibold uppercase tracking-[0.22em] text-brass-soft">School office · connected workflows</p>
       <h1 className="mt-2 font-serif text-3xl sm:text-4xl">School Services</h1>
       <p className="mt-2 max-w-3xl text-sm text-white/80">Attendance, homework, family engagement, staff requests, learner support and progress tools—kept separate from existing marks and timetable records.</p>
+      {usingOfflineCache ? <p className="mt-3 rounded-xl border border-white/30 bg-white/10 p-3 text-sm">Showing the last server-authorized Room snapshot for {service.date}. Sensitive records remain encrypted. This cached view is read-only: create, review, or modify server records only after reconnecting and revalidating permissions.</p> : null}
       <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">{[["Attendance", service.attendance.length], ["Homework", service.homework.length], ["Events", service.events.length], ["Meeting requests", service.meetings.length]].map(([label, value]) => <div key={label} className="rounded-xl border border-white/10 bg-white/10 px-3 py-2"><div className="text-lg font-semibold">{value}</div><div className="text-xs text-white/70">{label}</div></div>)}</div>
     </header>
 

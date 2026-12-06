@@ -4731,6 +4731,7 @@ export const getSchoolServices = createServerFn({ method: "GET" })
     const familyIds = await linkedFamilyLearnerIds(sql, me);
     const classStreams = await sql<{id:string;gradeId:string;gradeName:string;name:string}>`select s.id,s.grade_id as "gradeId",g.name as "gradeName",s.name from streams s join grades g on g.id=s.grade_id order by g.level,s.sort`;
     const staffIds = isAdmin(me.role) ? classStreams.map((s) => s.id) : classStreams.filter((s) => serviceCanStream(me, assignments, s.id)).map((s) => s.id);
+    const visibleStreams = classStreams.filter((stream) => staffIds.includes(stream.id));
     const learnerRows = await sql<{id:string;fullName:string;roll:number;gradeId:string;streamId:string;gender:string;admissionNumber:string|null}>`select id, full_name as "fullName", roll, grade_id as "gradeId", stream_id as "streamId", gender, admission_number as "admissionNumber" from learners where status = 'active' order by grade_id, stream_id, roll`;
     const learners = isAdmin(me.role) ? learnerRows : me.role === "parent" || me.role === "student" ? learnerRows.filter((l) => familyIds.includes(l.id)) : learnerRows.filter((l) => staffIds.includes(l.streamId));
     const allEvents = await sql<{id:string;title:string;eventDate:string;audience:string;venue:string;details:string}>`select id, title, event_date::text as "eventDate", audience, venue, details from school_events where event_date >= current_date - interval '30 days' order by event_date limit 200`;
@@ -4768,7 +4769,7 @@ export const getSchoolServices = createServerFn({ method: "GET" })
     const years = await sql<{id:string;name:string}>`select id,name from academic_years order by sort`;
     const terms = await sql<{id:string;name:string}>`select id,name from terms order by sort`;
     const subjects = await sql<{id:string;name:string}>`select id,name from subjects order by sort`;
-    return { date, me: { id: me.id, role: me.role, isDeputy: me.isDeputy }, learners, events, homework, homeworkProgress, attendance, guardianContacts, guardianLogs, emergencyProfiles, meetings, absences, supportEvents, audit, years, terms, subjects, streams: classStreams, assignments, canManage: isPowerful(me), canReviewLeave: isPowerful(me), canViewAudit: isPowerful(me), canViewSensitive: isAdmin(me.role) || me.role === "teacher" };
+    return { date, me: { id: me.id, role: me.role, isDeputy: me.isDeputy }, learners, events, homework, homeworkProgress, attendance, guardianContacts, guardianLogs, emergencyProfiles, meetings, absences, supportEvents, audit, years, terms, subjects, streams: visibleStreams, assignments, canManage: isPowerful(me), canReviewLeave: isPowerful(me), canViewAudit: isPowerful(me), canViewSensitive: isAdmin(me.role) || me.role === "teacher" };
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown database error";
       throw new Error(message.startsWith("School Services") ? message : `School Services could not load. ${message}`);
