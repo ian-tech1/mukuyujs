@@ -23,7 +23,7 @@ permissions:
 
 jobs:
   build-installer:
-    name: Build Windows x64 installer and portable app
+    name: Build Windows x64 setup installer
     runs-on: windows-latest
     timeout-minutes: 50
     steps:
@@ -50,18 +50,15 @@ jobs:
         run: pnpm typecheck
       - name: Build the local Node-server portal bundle
         run: pnpm run build:desktop
-      - name: Package and name Windows setup and portable apps
+      - name: Package and test Windows setup installer
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          pnpm exec electron-builder --win nsis portable --publish never
+          pnpm exec electron-builder --win nsis --publish never
           $executables = @(Get-ChildItem -LiteralPath 'desktop-dist' -Filter '*.exe' -File)
           $setup = $executables | Where-Object { $_.Name -match 'Setup.*\.exe$' } | Select-Object -First 1
           if (-not $setup) { throw 'NSIS setup executable was not created.' }
-          $portable = $executables | Where-Object { $_.FullName -ne $setup.FullName } | Select-Object -First 1
-          if (-not $portable) { throw 'Portable Windows executable was not created.' }
           Copy-Item -LiteralPath $setup.FullName -Destination 'desktop-dist/Mukuyu-Junior-School-Desktop-Setup.exe' -Force
-          Copy-Item -LiteralPath $portable.FullName -Destination 'desktop-dist/Mukuyu-Junior-School-Desktop-Portable.exe' -Force
           $installDir = Join-Path $env:RUNNER_TEMP 'mukuyu-desktop-smoke-install'
           if (Test-Path -LiteralPath $installDir) { Remove-Item -LiteralPath $installDir -Recurse -Force }
           $installed = Start-Process -FilePath $setup.FullName -ArgumentList @('/S', "/D=$installDir") -Wait -PassThru
@@ -76,34 +73,33 @@ jobs:
           $uninstaller = Join-Path $installDir 'Uninstall MUKUYU JUNIOR SCHOOL.exe'
           if (Test-Path -LiteralPath $uninstaller) { Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait }
           Remove-Item -LiteralPath $installDir -Recurse -Force -ErrorAction SilentlyContinue
-      - name: Upload Windows installer artifacts
+      - name: Upload Windows setup installer artifact
         uses: actions/upload-artifact@v4
         with:
-          name: mukuyu-junior-school-desktop-windows-x64
+          name: mukuyu-junior-school-windows-setup-x64
           path: |
             desktop-dist/Mukuyu-Junior-School-Desktop-Setup.exe
-            desktop-dist/Mukuyu-Junior-School-Desktop-Portable.exe
           if-no-files-found: error
           retention-days: 30
 
   publish-release:
-    name: Publish Windows desktop installers to GitHub Releases
+    name: Publish Windows setup installer to GitHub Releases
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build-installer
     runs-on: windows-latest
     permissions:
       contents: write
     steps:
-      - name: Download Windows installer artifacts
+      - name: Download Windows setup installer artifact
         uses: actions/download-artifact@v4
         with:
-          name: mukuyu-junior-school-desktop-windows-x64
+          name: mukuyu-junior-school-windows-setup-x64
           path: release-assets
       - name: Verify and checksum Windows release payload
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $names = @('Mukuyu-Junior-School-Desktop-Setup.exe', 'Mukuyu-Junior-School-Desktop-Portable.exe')
+          $names = @('Mukuyu-Junior-School-Desktop-Setup.exe')
           foreach ($name in $names) {
             $file = Join-Path 'release-assets' $name
             if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing release asset: $file" }
@@ -124,11 +120,10 @@ jobs:
           $tag = "desktop-v1.0.0-build-$env:GITHUB_RUN_NUMBER-$env:GITHUB_RUN_ATTEMPT"
           $notesPath = Join-Path $env:RUNNER_TEMP 'desktop-release-notes.md'
           @'
-          Windows 10/11 x64 setup and portable executable. Older Linux releases remain available in their original releases; Linux builds are temporarily deferred while Android and Windows are prioritized. The desktop app opens the live HTTPS portal by default so school users can sign in with their normal website account; Offline local database mode remains available from the app menu. F11 toggles full screen and View provides zoom controls. A paired laptop can opt into automatic two-way sync while the local sync settings screen is open; conflicts still require manual review. Sync is limited to supported academic setup, learners and marks, attendance, and term notes, not every website record, and is not a complete backup/restore facility. SHA-256 checksums are included.
+          Windows 10/11 x64 setup installer. The desktop app opens the live HTTPS portal by default so school users can sign in with their normal website account; Offline local database mode remains available from the app menu. F11 toggles full screen and View provides zoom controls. A paired laptop can opt into automatic two-way sync while the local sync settings screen is open; conflicts still require manual review. Sync is limited to supported academic setup, learners and marks, attendance, and term notes, not every website record, and is not a complete backup/restore facility. SHA-256 checksums are included.
           '@ | Set-Content -LiteralPath $notesPath -Encoding utf8
           gh release create $tag `
             'release-assets/Mukuyu-Junior-School-Desktop-Setup.exe' `
-            'release-assets/Mukuyu-Junior-School-Desktop-Portable.exe' `
             'release-assets/SHA256SUMS.txt' `
             --repo $env:GITHUB_REPOSITORY `
             --title "MUKUYU JUNIOR SCHOOL Windows Desktop $env:GITHUB_RUN_NUMBER" `

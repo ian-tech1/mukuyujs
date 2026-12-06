@@ -102,7 +102,7 @@ async function checkForDesktopUpdate({ manual = false } = {}) {
       cancelId: 1,
       title: "A desktop update is available",
       message: `A newer desktop build (${latestTag}) is available.`,
-      detail: "The app will not install updates silently. Open the official GitHub release page to download the Windows setup or portable app; close the app before installing.",
+      detail: "The app will not install updates silently. Open the official GitHub release page to download the Windows Setup installer; close the app before installing.",
     });
     if (!manual) writeFileSync(stateFile, JSON.stringify({ lastNotifiedTag: latestTag }), { mode: 0o600 });
     if (choice === 0) await shell.openExternal(releaseUrl);
