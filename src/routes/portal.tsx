@@ -21,7 +21,10 @@ import { TimetableView } from "@/components/school/timetable-view";
 import { SchoolServicesView } from "@/components/school/school-services-view";
 import { QrParentFeedbackInbox } from "@/components/school/qr-parent-feedback-inbox";
 import { StaffMusicDock } from "@/components/school/music-dock";
+import { OfflineCachePanel } from "@/components/school/offline-cache-panel";
 import { getCommunicationCounts, getWorkspace, getWelcomePage, logout } from "@/lib/school/api";
+import { BrowserOfflineStore } from "@/lib/school/browser-offline-store";
+import { forgetRememberedOfflineOwner, getRememberedOfflineOwner, rememberOfflineOwner } from "@/lib/school/browser-offline-owner";
 import { visibleViews, type Workspace } from "@/lib/school/model";
 import { parseMusicSetting, type MusicOptions } from "@/lib/school/music";
 import { normalizeWelcomeDisplay } from "@/lib/school/welcome-display";
@@ -84,9 +87,12 @@ const ACTIVITY_NOTES: Record<string, string> = {
   results: "Loading your results and report information.",
 };
 
+const browserOfflineStore = new BrowserOfflineStore();
+
 export const Route = createFileRoute("/portal")({
   validateSearch: (search: Record<string, unknown>) => ({
     view: typeof search.view === "string" ? search.view : "home",
+    ...(search.offline === true || search.offline === "1" ? { offline: true as const } : {}),
   }),
   component: PortalPage,
 });
@@ -134,8 +140,15 @@ function NatureBackdropVideo({ scene, visible, motionEnabled }: { scene: number;
 
 function PortalPage() {
   const navigate = useNavigate();
-  const { view } = Route.useSearch();
+  const { view, offline } = Route.useSearch();
   const [ws, setWs] = useState<Workspace | null>(null);
+  const [offlineOnly, setOfflineOnly] = useState(false);
+  const [offlineUnlockOwnerId, setOfflineUnlockOwnerId] = useState<string | null>(null);
+  const [offlineUnlockPassphrase, setOfflineUnlockPassphrase] = useState("");
+  const [offlineUnlockError, setOfflineUnlockError] = useState("");
+  const [offlineUnlockBusy, setOfflineUnlockBusy] = useState(false);
+  const [networkOnline, setNetworkOnline] = useState(true);
+  const [offlineCredentialOwnerId, setOfflineCredentialOwnerId] = useState<string | null>(null);
   const [communicationCounts, setCommunicationCounts] = useState({ notifications: 0, newsletters: 0 });
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -154,15 +167,28 @@ function PortalPage() {
   const displayControlsRef = useRef<HTMLDivElement>(null);
   const navigationDrawerRef = useRef<HTMLElement | null>(null);
   const navigationMenuButtonRef = useRef<HTMLButtonElement | null>(null);
+  const forceOfflineInitiallyRef = useRef(offline);
   const previousViewRef = useRef(view);
   const activityTokenRef = useRef(0);
   const activityTimerRef = useRef<number | null>(null);
   const tabOpeningTimerRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
+  const offlineCredentialRef = useRef<{ ownerId: string; passphrase: string } | null>(null);
 
   const refresh = useCallback(async () => {
     const next = await getWorkspace();
+    rememberOfflineOwner(next.me.id);
     setWs(next);
+    setOfflineOnly(false);
+    setOfflineUnlockOwnerId(null);
+    const credential = offlineCredentialRef.current;
+    if (credential?.ownerId === next.me.id) {
+      try {
+        await browserOfflineStore.saveSnapshot(next.me.id, credential.passphrase, next);
+      } catch {
+        // A cache quota or browser-storage failure must not invalidate a successful online load.
+      }
+    }
   }, []);
 
   const refreshCommunicationCounts = useCallback(async () => {
@@ -199,7 +225,21 @@ function PortalPage() {
   }, [showActivity]);
 
   useEffect(() => {
-    refresh().catch(() => navigate({ to: "/", search: { c: undefined } }));
+    const rememberedOwner = getRememberedOfflineOwner();
+    if ((forceOfflineInitiallyRef.current || !navigator.onLine) && rememberedOwner) {
+      setOfflineUnlockOwnerId(rememberedOwner);
+    } else {
+      refresh().catch(() => {
+        if (!navigator.onLine) {
+          const ownerId = getRememberedOfflineOwner();
+          if (ownerId) {
+            setOfflineUnlockOwnerId(ownerId);
+            return;
+          }
+        }
+        navigate({ to: "/", search: { c: undefined } });
+      });
+    }
     getWelcomePage().then((settings) => {
       const music = parseMusicSetting(settings.musicUrl || "");
       setDashboardPanelColorsEnabled(normalizeWelcomeDisplay(settings.display).dashboardPanelColorsEnabled);
@@ -213,6 +253,23 @@ function PortalPage() {
       applyPortalBackdropColors(settings.appearance);
     }).catch(() => undefined);
   }, [refresh, navigate]);
+
+  useEffect(() => {
+    const update = () => {
+      const online = navigator.onLine;
+      setNetworkOnline(online);
+      if (online && offlineOnly) {
+        void refresh().catch(() => setOfflineOnly(true));
+      }
+    };
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, [offlineOnly, refresh]);
 
   useEffect(() => {
     if (!ws) return;
@@ -338,6 +395,46 @@ function PortalPage() {
   const nextPalette = DISPLAY_PALETTES[(paletteIndex + 1 + DISPLAY_PALETTES.length) % DISPLAY_PALETTES.length];
   const currentPaletteName = DISPLAY_PALETTES.find((palette) => palette.id === display.theme)?.name ?? "School colours";
 
+  async function unlockOfflineCopy(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!offlineUnlockOwnerId) return;
+    setOfflineUnlockBusy(true);
+    setOfflineUnlockError("");
+    try {
+      const cached = await browserOfflineStore.loadSnapshot<Workspace>(offlineUnlockOwnerId, offlineUnlockPassphrase);
+      if (!cached) throw new Error("No unexpired offline copy is available for this account. Reconnect and save an offline copy first.");
+      if (cached.data?.me?.id !== offlineUnlockOwnerId || cached.data.me.active !== true) {
+        throw new Error("The offline copy does not match the remembered account or is not active. It was not opened.");
+      }
+      offlineCredentialRef.current = { ownerId: offlineUnlockOwnerId, passphrase: offlineUnlockPassphrase };
+      setOfflineCredentialOwnerId(offlineUnlockOwnerId);
+      setWs(cached.data);
+      setOfflineOnly(true);
+      setOfflineUnlockOwnerId(null);
+      setOfflineUnlockPassphrase("");
+    } catch (reason) {
+      setOfflineUnlockError(reason instanceof Error ? reason.message : "The offline copy could not be unlocked; its data was preserved.");
+    } finally {
+      setOfflineUnlockBusy(false);
+    }
+  }
+
+  if (offlineUnlockOwnerId) {
+    return <main id="main-content" tabIndex={-1} className="grid min-h-screen place-items-center bg-paper px-4 py-10">
+      <section className="w-full max-w-lg rounded-2xl border border-line bg-card p-6 shadow-card">
+        <p className="text-xs font-bold uppercase tracking-[.18em] text-info">MUKUYU JUNIOR SCHOOL · OFFLINE ACCESS</p>
+        <h1 className="mt-2 font-serif text-3xl text-navy">Unlock your saved school copy</h1>
+        <p className="mt-3 text-sm text-muted">Enter the separate offline passphrase you set while online. The copy contains only records returned to this account by the authorized portal session and expires after 7 days.</p>
+        <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">While disconnected, the server cannot check whether this account or its permissions changed after the snapshot. This view is read-only. Reconnect to revalidate before editing or relying on current permissions.</p>
+        <form className="mt-4 space-y-3" onSubmit={unlockOfflineCopy}>
+          <label className="block text-sm font-medium">Offline passphrase<input className="mt-1 h-11 w-full rounded-md border border-line bg-card px-3 text-sm text-ink" type="password" autoComplete="current-password" minLength={8} maxLength={256} value={offlineUnlockPassphrase} onChange={(event) => setOfflineUnlockPassphrase(event.target.value)} required autoFocus /></label>
+          {offlineUnlockError ? <p className="text-sm text-bad" role="alert">{offlineUnlockError}</p> : null}
+          <div className="flex flex-wrap gap-2"><button className="inline-flex h-11 items-center justify-center rounded-md bg-navy px-4 text-sm font-semibold text-paper disabled:opacity-50" type="submit" disabled={offlineUnlockBusy}>{offlineUnlockBusy ? "Checking encrypted copy…" : "Unlock read-only copy"}</button><button className="inline-flex h-11 items-center justify-center rounded-md border border-line bg-card px-4 text-sm font-semibold text-ink" type="button" onClick={() => { setOfflineUnlockOwnerId(null); setOfflineUnlockPassphrase(""); navigate({ to: "/", search: { c: undefined } }); }}>Back to sign in</button></div>
+        </form>
+      </section>
+    </main>;
+  }
+
   if (!ws) {
     return (
       <main id="main-content" tabIndex={-1} className="portal-loading grid min-h-screen place-items-center bg-paper px-6">
@@ -425,7 +522,10 @@ function PortalPage() {
             className="mt-3 text-base font-semibold text-brass-soft"
             type="button"
             onClick={async () => {
-              await logout();
+              offlineCredentialRef.current = null;
+              setOfflineCredentialOwnerId(null);
+              forgetRememberedOfflineOwner();
+              try { await logout(); } catch { /* Local access is locked even if the network is unavailable. */ }
               navigate({ to: "/", search: { c: undefined } });
             }}
           >
@@ -441,6 +541,7 @@ function PortalPage() {
           <div className="flex min-w-0 items-center gap-2">
             <p className="truncate text-base text-muted">{ws.profile.termName} {ws.profile.academicYear}</p>
             <NetworkStatusIndicator />
+            <OfflineCachePanel workspace={ws} disabled={offlineOnly || !networkOnline} credentialReady={offlineCredentialOwnerId === ws.me.id} onCredential={(ownerId, passphrase) => { offlineCredentialRef.current = { ownerId, passphrase }; setOfflineCredentialOwnerId(ownerId); }} onLock={() => { offlineCredentialRef.current = null; setOfflineCredentialOwnerId(null); }} />
             {views.includes("notifications") ? <button type="button" className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-line bg-card px-3 text-xs font-semibold text-navy shadow-sm" onClick={() => navigateToView("notifications")} aria-label={`${communicationCounts.notifications} unread notifications`}>
               <Bell size={16} aria-hidden="true" /><span className="hidden sm:inline">Notifications</span><span className="rounded-full bg-brass-soft px-2 py-0.5 text-[11px] font-bold text-navy">{communicationCounts.notifications > 99 ? "99+" : communicationCounts.notifications}</span>
             </button> : null}
@@ -502,24 +603,28 @@ function PortalPage() {
         <main id="main-content" tabIndex={-1} className={`portal-page-content w-full min-w-0 max-w-none px-4 py-6 lg:px-8 ${dashboardPanelColorsEnabled && display.motion && display.accentMotion ? "portal-panel-color-motion" : ""}`}>
           {Array.from({ length: 18 }, (_, scene) => <span key={scene} className="portal-background-scene" data-background-scene={scene} data-active={backdropScene === scene} aria-hidden="true" />)}
           <NatureBackdropVideo scene={backdropScene % NATURE_BACKDROP_SCENES.length} visible={backdropTheme === "nature-cycle"} motionEnabled={display.motion && !systemReducedMotion && !tabOpeningView} />
+          {offlineOnly || !networkOnline ? <p className="relative z-[1] mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950" role="status" aria-live="polite">{offlineOnly ? "Offline copy unlocked: this authorized snapshot is read-only and expires after 7 days." : "Connection lost: this open workspace is read-only. No edits are queued or saved while offline."} Reconnect to revalidate your account and refresh the copy.</p> : null}
           {error ? <p className="mb-4 rounded-md border border-bad/30 bg-card px-3 py-2 text-sm text-bad">{error}</p> : null}
           {notice ? <p className="mb-4 rounded-md border border-good/30 bg-card px-3 py-2 text-sm text-good">{notice}</p> : null}
-          {current === "home" ? <DashboardView {...gate} unreadNotificationCount={communicationCounts.notifications} unreadNewsletterCount={communicationCounts.newsletters} onOpenView={navigateToView} /> : null}
-          {current === "learners" ? <LearnersView {...gate} /> : null}
-          {current === "marks" ? <MarksView {...gate} /> : null}
-          {current === "analysis" ? <AnalysisView {...gate} /> : null}
-          {current === "reports" ? <ReportsView {...gate} /> : null}
-          {current === "marklists" ? <MarklistsView {...gate} /> : null}
-          {current === "students-progress" ? <StudentsProgressView {...gate} /> : null}
-          {current === "staff" ? <StaffView {...gate} /> : null}
-          {current === "mail" ? <MailView {...gate} /> : null}
-          {current === "notifications" ? <CommunicationsView {...gate} section="notifications" onCountsChanged={refreshCommunicationCounts} /> : null}
-          {current === "newsletters" ? <CommunicationsView {...gate} section="newsletters" onCountsChanged={refreshCommunicationCounts} /> : null}
-          {current === "timetable" ? <TimetableView {...gate} /> : null}
-          {current === "services" ? <SchoolServicesView {...gate} /> : null}
-          {current === "parent-feedback" ? <QrParentFeedbackInbox flash={flash} /> : null}
-          {current === "settings" ? <SettingsView {...gate} /> : null}
-          {current === "results" ? <ResultsView {...gate} /> : null}
+          <fieldset disabled={offlineOnly || !networkOnline} className="relative z-[1] m-0 min-w-0 border-0 p-0">
+            <legend className="sr-only">Portal records are read-only while offline</legend>
+            {current === "home" ? <DashboardView {...gate} unreadNotificationCount={communicationCounts.notifications} unreadNewsletterCount={communicationCounts.newsletters} onOpenView={navigateToView} /> : null}
+            {current === "learners" ? <LearnersView {...gate} /> : null}
+            {current === "marks" ? <MarksView {...gate} /> : null}
+            {current === "analysis" ? <AnalysisView {...gate} /> : null}
+            {current === "reports" ? <ReportsView {...gate} /> : null}
+            {current === "marklists" ? <MarklistsView {...gate} /> : null}
+            {current === "students-progress" ? <StudentsProgressView {...gate} /> : null}
+            {current === "staff" ? <StaffView {...gate} /> : null}
+            {current === "mail" ? <MailView {...gate} /> : null}
+            {current === "notifications" ? <CommunicationsView {...gate} section="notifications" onCountsChanged={refreshCommunicationCounts} /> : null}
+            {current === "newsletters" ? <CommunicationsView {...gate} section="newsletters" onCountsChanged={refreshCommunicationCounts} /> : null}
+            {current === "timetable" ? <TimetableView {...gate} /> : null}
+            {current === "services" ? <SchoolServicesView {...gate} /> : null}
+            {current === "parent-feedback" ? <QrParentFeedbackInbox flash={flash} /> : null}
+            {current === "settings" ? <SettingsView {...gate} /> : null}
+            {current === "results" ? <ResultsView {...gate} /> : null}
+          </fieldset>
         </main>
       </div>
       {ws.me.active ? <StaffMusicDock url={staffMusic.enabled ? staffMusic.url : ""} options={staffMusic.options || {}} /> : null}
