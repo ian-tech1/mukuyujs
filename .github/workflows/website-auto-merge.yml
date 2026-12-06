@@ -1,0 +1,63 @@
+name: Auto-merge validated website PRs
+
+on:
+  workflow_run:
+    workflows: [Website PR validation]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-auto-merge-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  merge-validated-pr:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      startsWith(github.event.workflow_run.head_branch, 'feature/') &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Locate the PR for the exact validated commit and merge only when all checks are clean
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          pull_requests="$(gh pr list --repo "$GH_REPO" --state open --base main --head "$HEAD_BRANCH" \
+            --json number,headRefOid,baseRefName,isDraft)"
+          pr_number="$(jq -r --arg sha "$HEAD_SHA" \
+            '[.[] | select(.headRefOid == $sha and .baseRefName == "main" and .isDraft == false)][0].number // empty' \
+            <<< "$pull_requests")"
+          if [[ -z "$pr_number" ]]; then
+            echo "No non-draft main PR exists for validated commit $HEAD_SHA; leaving the branch untouched."
+            exit 0
+          fi
+
+          pr_state="$(gh pr view "$pr_number" --repo "$GH_REPO" \
+            --json mergeable,mergeStateStatus,statusCheckRollup)"
+          if ! jq -e '
+            .mergeable == "MERGEABLE" and
+            .mergeStateStatus == "CLEAN" and
+            any(.statusCheckRollup[]?; .name == "Website validation checks" and .conclusion == "SUCCESS") and
+            all(.statusCheckRollup[]?;
+              ((has("status") and .status == "COMPLETED" and (.conclusion == "SUCCESS" or .conclusion == "NEUTRAL" or .conclusion == "SKIPPED")) or
+               (has("state") and .state == "SUCCESS"))
+            )
+          ' <<< "$pr_state" >/dev/null; then
+            echo "PR #$pr_number has pending, failed, stale, or non-clean checks; refusing to merge."
+            jq '{mergeable,mergeStateStatus,statusCheckRollup}' <<< "$pr_state"
+            exit 1
+          fi
+
+          gh pr merge "$pr_number" --repo "$GH_REPO" --squash --delete-branch
