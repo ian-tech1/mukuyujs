@@ -658,7 +658,7 @@ function PortalPage() {
             {current === "newsletters" ? <CommunicationsView {...gate} section="newsletters" onCountsChanged={refreshCommunicationCounts} /> : null}
             {current === "timetable" ? <TimetableView {...gate} /> : null}
             {current === "services" ? <SchoolServicesView {...gate} /> : null}
-            {current === "parent-feedback" ? <QrParentFeedbackInbox flash={flash} /> : null}
+            {current === "parent-feedback" ? <QrParentFeedbackInbox flash={flash} actorId={ws.me.id} /> : null}
             {current === "settings" ? <SettingsView {...gate} /> : null}
             {current === "results" ? <ResultsView {...gate} /> : null}
           </fieldset>

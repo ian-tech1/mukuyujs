@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import type { Gate } from "@/components/school/gate";
 import { btnClass, btnGhost, inputClass } from "@/components/school/gate";
 import { errText } from "@/components/school/error-text";
+import { cacheNativeModule, readNativeModule } from "@/lib/school/native-module-cache";
 import {
   createPortalNotification,
   deleteCommunication,
@@ -65,6 +66,7 @@ export function CommunicationsView({
   const [receipts, setReceipts] = useState<Record<string, Receipt[]>>({});
   const [receiptOpen, setReceiptOpen] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
+  const [usingOfflineCache, setUsingOfflineCache] = useState(false);
   const [replyOpen, setReplyOpen] = useState<Record<string, boolean>>({});
   const [replyText, setReplyText] = useState<Record<string, string>>({});
   const [replyEmail, setReplyEmail] = useState<Record<string, boolean>>({});
@@ -93,54 +95,72 @@ export function CommunicationsView({
 
   const isNewsletter = section === "newsletters";
   const kind = isNewsletter ? "newsletter" : "notification";
+  const inboxCacheKey = isNewsletter ? "newsletters_inbox" : "communications_inbox";
+  const sentCacheKey = isNewsletter ? "newsletters_sent" : "communications_sent";
+
+  async function loadModuleRows<T>(key: "newsletters_inbox" | "newsletters_sent" | "communications_inbox" | "communications_sent", load: () => Promise<unknown>): Promise<{ data: T; cached: boolean }> {
+    try {
+      const data = await load() as T;
+      cacheNativeModule(ws.me.id, key, data);
+      return { data, cached: false };
+    } catch (error) {
+      const cached = readNativeModule<T>(ws.me.id, key);
+      if (cached) return { data: cached.data, cached: true };
+      throw error;
+    }
+  }
 
   async function reload() {
-    const [nextOptions, nextInbox, nextSent] = await Promise.all([
-      getCommunicationOptions(),
-      listPortalCommunications({ data: { kind } }),
-      listSentCommunications({ data: { kind } }),
+    const [nextOptions, inboxResult, sentResult] = await Promise.all([
+      getCommunicationOptions().catch(() => null),
+      loadModuleRows<Message[]>(inboxCacheKey, () => listPortalCommunications({ data: { kind } })),
+      loadModuleRows<SentMessage[]>(sentCacheKey, () => listSentCommunications({ data: { kind } })),
     ]);
-    setOptions(nextOptions as Options);
-    let nextMessages = nextInbox as Message[];
-    const unreadIds = kind === "notification" ? nextMessages.filter((message) => !message.readAt).map((message) => message.id) : [];
+    setOptions(nextOptions as Options | null);
+    setUsingOfflineCache(inboxResult.cached || sentResult.cached || !nextOptions);
+    let nextMessages = inboxResult.data;
+    const unreadIds = !inboxResult.cached && kind === "notification" ? nextMessages.filter((message) => !message.readAt).map((message) => message.id) : [];
     if (unreadIds.length) {
       try {
         await markPortalCommunicationsRead({ data: { ids: unreadIds } });
         const readAt = new Date().toISOString();
         nextMessages = nextMessages.map((message) => unreadIds.includes(message.id) ? { ...message, readAt } : message);
+        cacheNativeModule(ws.me.id, inboxCacheKey, nextMessages);
       } catch (error) {
         flash(errText(error), true);
       }
     }
     setInbox(nextMessages);
-    setSent(nextSent as SentMessage[]);
+    setSent(sentResult.data);
     onCountsChanged?.();
   }
 
   useEffect(() => {
     let active = true;
     Promise.all([
-      getCommunicationOptions(),
-      listPortalCommunications({ data: { kind } }),
-      listSentCommunications({ data: { kind } }),
+      getCommunicationOptions().catch(() => null),
+      loadModuleRows<Message[]>(inboxCacheKey, () => listPortalCommunications({ data: { kind } })),
+      loadModuleRows<SentMessage[]>(sentCacheKey, () => listSentCommunications({ data: { kind } })),
     ])
-      .then(async ([nextOptions, nextInbox, nextSent]) => {
+      .then(async ([nextOptions, inboxResult, sentResult]) => {
         if (!active) return;
-        setOptions(nextOptions as Options);
-        let nextMessages = nextInbox as Message[];
-        const unreadIds = kind === "notification" ? nextMessages.filter((message) => !message.readAt).map((message) => message.id) : [];
+        setOptions(nextOptions as Options | null);
+        setUsingOfflineCache(inboxResult.cached || sentResult.cached || !nextOptions);
+        let nextMessages = inboxResult.data;
+        const unreadIds = !inboxResult.cached && kind === "notification" ? nextMessages.filter((message) => !message.readAt).map((message) => message.id) : [];
         if (unreadIds.length) {
           try {
             await markPortalCommunicationsRead({ data: { ids: unreadIds } });
             const readAt = new Date().toISOString();
             nextMessages = nextMessages.map((message) => unreadIds.includes(message.id) ? { ...message, readAt } : message);
+            cacheNativeModule(ws.me.id, inboxCacheKey, nextMessages);
           } catch (error) {
             if (active) flash(errText(error), true);
           }
         }
         if (!active) return;
         setInbox(nextMessages);
-        setSent(nextSent as SentMessage[]);
+        setSent(sentResult.data);
         onCountsChanged?.();
       })
       .catch((error) => {
@@ -462,6 +482,7 @@ export function CommunicationsView({
       </header>
 
       {!options ? <p className="text-sm text-muted">Loading communication tools…</p> : null}
+      {usingOfflineCache ? <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">Showing the last authorized, encrypted Room snapshot{isNewsletter ? " of newsletters" : " of communications"}. It may be up to 7 days old. Sending, replying, read receipts, and removal require a live server response; no action is reported as delivered offline.</p> : null}
 
       {!isNewsletter && parentCanMessage ? (
         <form
