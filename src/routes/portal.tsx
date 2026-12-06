@@ -24,6 +24,7 @@ import { StaffMusicDock } from "@/components/school/music-dock";
 import { OfflineCachePanel } from "@/components/school/offline-cache-panel";
 import { getCommunicationCounts, getWorkspace, getWelcomePage, logout } from "@/lib/school/api";
 import { BrowserOfflineStore } from "@/lib/school/browser-offline-store";
+import { createAuthorizedWorkspaceHandoff } from "@/lib/school/authorized-workspace-offline";
 import { forgetRememberedOfflineOwner, getRememberedOfflineOwner, rememberOfflineOwner } from "@/lib/school/browser-offline-owner";
 import { visibleViews, type Workspace } from "@/lib/school/model";
 import { parseMusicSetting, type MusicOptions } from "@/lib/school/music";
@@ -174,13 +175,40 @@ function PortalPage() {
   const tabOpeningTimerRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
   const offlineCredentialRef = useRef<{ ownerId: string; passphrase: string } | null>(null);
+  const pendingAndroidWorkspaceRef = useRef<Workspace | null>(null);
+
+  const cacheAuthorizedWorkspaceToAndroid = useCallback((workspace: Workspace) => {
+    pendingAndroidWorkspaceRef.current = workspace;
+    const nativeWindow = window as Window & {
+      MukuyuDownloads?: { cacheWorkspaceSnapshot?: (nonce: string, actorId: string, payload: string) => void };
+      __MUKUYU_WORKSPACE_CACHE_NONCE?: string;
+      requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+    };
+    const save = () => {
+      const bridge = nativeWindow.MukuyuDownloads;
+      const nonce = nativeWindow.__MUKUYU_WORKSPACE_CACHE_NONCE;
+      if (!bridge?.cacheWorkspaceSnapshot || !nonce || pendingAndroidWorkspaceRef.current !== workspace) return;
+      try {
+        const handoff = createAuthorizedWorkspaceHandoff(workspace);
+        const payload = JSON.stringify(handoff);
+        if (payload.length > 20 * 1024 * 1024) return;
+        bridge.cacheWorkspaceSnapshot(nonce, handoff.actorId, payload);
+      } catch {
+        // Local-cache validation/storage must never turn a successful online load into a portal failure.
+      }
+    };
+    if (nativeWindow.requestIdleCallback) nativeWindow.requestIdleCallback(save, { timeout: 1500 });
+    else window.setTimeout(save, 150);
+  }, []);
 
   const refresh = useCallback(async () => {
     const next = await getWorkspace();
+    pendingAndroidWorkspaceRef.current = next;
     rememberOfflineOwner(next.me.id);
     setWs(next);
     setOfflineOnly(false);
     setOfflineUnlockOwnerId(null);
+    cacheAuthorizedWorkspaceToAndroid(next);
     const credential = offlineCredentialRef.current;
     if (credential?.ownerId === next.me.id) {
       try {
@@ -189,7 +217,16 @@ function PortalPage() {
         // A cache quota or browser-storage failure must not invalidate a successful online load.
       }
     }
-  }, []);
+  }, [cacheAuthorizedWorkspaceToAndroid]);
+
+  useEffect(() => {
+    const onNativeCacheReady = () => {
+      const workspace = pendingAndroidWorkspaceRef.current;
+      if (workspace) cacheAuthorizedWorkspaceToAndroid(workspace);
+    };
+    window.addEventListener("mukuyu-workspace-cache-ready", onNativeCacheReady);
+    return () => window.removeEventListener("mukuyu-workspace-cache-ready", onNativeCacheReady);
+  }, [cacheAuthorizedWorkspaceToAndroid]);
 
   const refreshCommunicationCounts = useCallback(async () => {
     const next = await getCommunicationCounts();
