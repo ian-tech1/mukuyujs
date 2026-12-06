@@ -643,7 +643,7 @@ function PortalPage() {
           {offlineOnly || !networkOnline ? <p className="relative z-[1] mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950" role="status" aria-live="polite">{offlineOnly ? "Offline copy unlocked: this authorized snapshot is read-only and expires after 7 days." : "Connection lost: this open workspace is read-only. No edits are queued or saved while offline."} Reconnect to revalidate your account and refresh the copy.</p> : null}
           {error ? <p className="mb-4 rounded-md border border-bad/30 bg-card px-3 py-2 text-sm text-bad">{error}</p> : null}
           {notice ? <p className="mb-4 rounded-md border border-good/30 bg-card px-3 py-2 text-sm text-good">{notice}</p> : null}
-          <fieldset disabled={offlineOnly || !networkOnline} className="relative z-[1] m-0 min-w-0 border-0 p-0">
+          <fieldset disabled={(offlineOnly || !networkOnline) && !["newsletters", "services", "parent-feedback"].includes(current)} className="relative z-[1] m-0 min-w-0 border-0 p-0">
             <legend className="sr-only">Portal records are read-only while offline</legend>
             {current === "home" ? <DashboardView {...gate} unreadNotificationCount={communicationCounts.notifications} unreadNewsletterCount={communicationCounts.newsletters} onOpenView={navigateToView} /> : null}
             {current === "learners" ? <LearnersView {...gate} /> : null}
@@ -655,10 +655,10 @@ function PortalPage() {
             {current === "staff" ? <StaffView {...gate} /> : null}
             {current === "mail" ? <MailView {...gate} /> : null}
             {current === "notifications" ? <CommunicationsView {...gate} section="notifications" onCountsChanged={refreshCommunicationCounts} /> : null}
-            {current === "newsletters" ? <CommunicationsView {...gate} section="newsletters" onCountsChanged={refreshCommunicationCounts} /> : null}
+            {current === "newsletters" ? <CommunicationsView key={`${ws.me.id}:newsletters`} {...gate} section="newsletters" onCountsChanged={refreshCommunicationCounts} /> : null}
             {current === "timetable" ? <TimetableView {...gate} /> : null}
-            {current === "services" ? <SchoolServicesView {...gate} /> : null}
-            {current === "parent-feedback" ? <QrParentFeedbackInbox flash={flash} actorId={ws.me.id} /> : null}
+            {current === "services" ? <SchoolServicesView key={`${ws.me.id}:services`} {...gate} /> : null}
+            {current === "parent-feedback" ? <QrParentFeedbackInbox key={`${ws.me.id}:parent-feedback`} flash={flash} actorId={ws.me.id} /> : null}
             {current === "settings" ? <SettingsView {...gate} /> : null}
             {current === "results" ? <ResultsView {...gate} /> : null}
           </fieldset>

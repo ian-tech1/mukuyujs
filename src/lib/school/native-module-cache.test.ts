@@ -7,6 +7,7 @@ test("native module cache uses the nonce bridge and returns saved actor-scoped d
   const bridge = {
     cacheAuthorizedModule(_nonce: string, actorId: string, key: string, payload: string) {
       captured.current = { actorId, key, payload };
+      return true;
     },
     getAuthorizedModule(nonce: string, actorId: string, key: string) {
       const value = captured.current;
@@ -20,7 +21,7 @@ test("native module cache uses the nonce bridge and returns saved actor-scoped d
   });
 
   const rows = [{ id: "news-1", title: "Term update" }];
-  cacheNativeModule("staff-1", "newsletters_inbox", rows);
+  assert.equal(cacheNativeModule("staff-1", "newsletters_inbox", rows), true);
   assert.equal(captured.current?.actorId, "staff-1");
   assert.equal(captured.current?.key, "newsletters_inbox");
   assert.deepEqual(readNativeModule("staff-1", "newsletters_inbox")?.data, rows);
@@ -33,5 +34,17 @@ test("native module cache safely no-ops outside the Android bridge", () => {
   Object.defineProperty(globalThis, "window", { configurable: true, value: {} });
   assert.doesNotThrow(() => cacheNativeModule("staff-1", "parent_feedback", []));
   assert.equal(readNativeModule("staff-1", "parent_feedback"), null);
+  Reflect.deleteProperty(globalThis, "window");
+});
+
+test("native module cache does not claim persistence when Android rejects the Room save", () => {
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: {
+      MukuyuDownloads: { cacheAuthorizedModule: () => false },
+      __MUKUYU_WORKSPACE_CACHE_NONCE: "trusted-nonce",
+    },
+  });
+  assert.equal(cacheNativeModule("staff-1", "parent_feedback_status_queue", [{ id: "test" }]), false);
   Reflect.deleteProperty(globalThis, "window");
 });

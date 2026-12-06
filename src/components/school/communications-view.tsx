@@ -67,6 +67,7 @@ export function CommunicationsView({
   const [receiptOpen, setReceiptOpen] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
   const [usingOfflineCache, setUsingOfflineCache] = useState(false);
+  const [moduleCachePersisted, setModuleCachePersisted] = useState(false);
   const [replyOpen, setReplyOpen] = useState<Record<string, boolean>>({});
   const [replyText, setReplyText] = useState<Record<string, string>>({});
   const [replyEmail, setReplyEmail] = useState<Record<string, boolean>>({});
@@ -92,33 +93,72 @@ export function CommunicationsView({
   const [parentMessageTitle, setParentMessageTitle] = useState("");
   const [parentMessageBody, setParentMessageBody] = useState("");
   const [parentMessageEmail, setParentMessageEmail] = useState(false);
+  const [draftsLoaded, setDraftsLoaded] = useState(false);
+  const [draftsPersisted, setDraftsPersisted] = useState(false);
 
   const isNewsletter = section === "newsletters";
   const kind = isNewsletter ? "newsletter" : "notification";
   const inboxCacheKey = isNewsletter ? "newsletters_inbox" : "communications_inbox";
   const sentCacheKey = isNewsletter ? "newsletters_sent" : "communications_sent";
 
-  async function loadModuleRows<T>(key: "newsletters_inbox" | "newsletters_sent" | "communications_inbox" | "communications_sent", load: () => Promise<unknown>): Promise<{ data: T; cached: boolean }> {
+  useEffect(() => {
+    const saved = readNativeModule<Record<string, unknown>>(ws.me.id, "communications_drafts")?.data;
+    if (saved && typeof saved === "object") {
+      const text = (key: string) => typeof saved[key] === "string" ? saved[key] as string : "";
+      setNewsletterTitle(text("newsletterTitle")); setNewsletterBody(text("newsletterBody"));
+      if (saved.newsletterTarget === "class_parents" || saved.newsletterTarget === "all_parents") setNewsletterTarget(saved.newsletterTarget);
+      setNewsletterStreamId(text("newsletterStreamId")); setNewsletterEmail(saved.newsletterEmail === true);
+      setNoticeTitle(text("noticeTitle")); setNoticeBody(text("noticeBody"));
+      if (["staff", "person", "class_parents", "all_parents"].includes(String(saved.noticeTarget))) setNoticeTarget(saved.noticeTarget as typeof noticeTarget);
+      setNoticeTargetId(text("noticeTargetId")); setNoticeStreamId(text("noticeStreamId")); setNoticeEmail(saved.noticeEmail === true);
+      setParentTeacherChoice(text("parentTeacherChoice")); setParentMessageTitle(text("parentMessageTitle"));
+      setParentMessageBody(text("parentMessageBody")); setParentMessageEmail(saved.parentMessageEmail === true);
+      if (saved.replyText && typeof saved.replyText === "object" && !Array.isArray(saved.replyText)) setReplyText(saved.replyText as Record<string, string>);
+    }
+    setDraftsLoaded(true);
+  }, [ws.me.id]);
+
+  useEffect(() => {
+    if (!draftsLoaded) return;
+    setDraftsPersisted(cacheNativeModule(ws.me.id, "communications_drafts", {
+      newsletterTitle, newsletterBody, newsletterTarget, newsletterStreamId, newsletterEmail,
+      noticeTitle, noticeBody, noticeTarget, noticeTargetId, noticeStreamId, noticeEmail,
+      parentTeacherChoice, parentMessageTitle, parentMessageBody, parentMessageEmail, replyText,
+    }));
+  }, [draftsLoaded, ws.me.id, newsletterTitle, newsletterBody, newsletterTarget, newsletterStreamId, newsletterEmail,
+    noticeTitle, noticeBody, noticeTarget, noticeTargetId, noticeStreamId, noticeEmail,
+    parentTeacherChoice, parentMessageTitle, parentMessageBody, parentMessageEmail, replyText]);
+
+  async function loadCommunicationOptions(): Promise<{ data: Options | null; cached: boolean; persisted: boolean }> {
+    try {
+      const data = await getCommunicationOptions() as Options;
+      return { data, cached: false, persisted: cacheNativeModule(ws.me.id, "communications_options", data) };
+    } catch {
+      const cached = readNativeModule<Options>(ws.me.id, "communications_options");
+      return { data: cached?.data ?? null, cached: Boolean(cached), persisted: Boolean(cached) };
+    }
+  }
+
+  async function loadModuleRows<T>(key: "newsletters_inbox" | "newsletters_sent" | "communications_inbox" | "communications_sent", load: () => Promise<unknown>): Promise<{ data: T | null; cached: boolean; persisted: boolean }> {
     try {
       const data = await load() as T;
-      cacheNativeModule(ws.me.id, key, data);
-      return { data, cached: false };
-    } catch (error) {
+      return { data, cached: false, persisted: cacheNativeModule(ws.me.id, key, data) };
+    } catch {
       const cached = readNativeModule<T>(ws.me.id, key);
-      if (cached) return { data: cached.data, cached: true };
-      throw error;
+      return { data: cached?.data ?? null, cached: true, persisted: Boolean(cached) };
     }
   }
 
   async function reload() {
-    const [nextOptions, inboxResult, sentResult] = await Promise.all([
-      getCommunicationOptions().catch(() => null),
+    const [optionsResult, inboxResult, sentResult] = await Promise.all([
+      loadCommunicationOptions(),
       loadModuleRows<Message[]>(inboxCacheKey, () => listPortalCommunications({ data: { kind } })),
       loadModuleRows<SentMessage[]>(sentCacheKey, () => listSentCommunications({ data: { kind } })),
     ]);
-    setOptions(nextOptions as Options | null);
-    setUsingOfflineCache(inboxResult.cached || sentResult.cached || !nextOptions);
-    let nextMessages = inboxResult.data;
+    setOptions(optionsResult.data);
+    setUsingOfflineCache(inboxResult.cached || sentResult.cached || optionsResult.cached || !optionsResult.data);
+    setModuleCachePersisted(inboxResult.persisted && sentResult.persisted && optionsResult.persisted);
+    let nextMessages = inboxResult.data ?? [];
     const unreadIds = !inboxResult.cached && kind === "notification" ? nextMessages.filter((message) => !message.readAt).map((message) => message.id) : [];
     if (unreadIds.length) {
       try {
@@ -131,22 +171,23 @@ export function CommunicationsView({
       }
     }
     setInbox(nextMessages);
-    setSent(sentResult.data);
+    setSent(sentResult.data ?? []);
     onCountsChanged?.();
   }
 
   useEffect(() => {
     let active = true;
     Promise.all([
-      getCommunicationOptions().catch(() => null),
+      loadCommunicationOptions(),
       loadModuleRows<Message[]>(inboxCacheKey, () => listPortalCommunications({ data: { kind } })),
       loadModuleRows<SentMessage[]>(sentCacheKey, () => listSentCommunications({ data: { kind } })),
     ])
-      .then(async ([nextOptions, inboxResult, sentResult]) => {
+      .then(async ([optionsResult, inboxResult, sentResult]) => {
         if (!active) return;
-        setOptions(nextOptions as Options | null);
-        setUsingOfflineCache(inboxResult.cached || sentResult.cached || !nextOptions);
-        let nextMessages = inboxResult.data;
+        setOptions(optionsResult.data);
+        setUsingOfflineCache(inboxResult.cached || sentResult.cached || optionsResult.cached || !optionsResult.data);
+        setModuleCachePersisted(inboxResult.persisted && sentResult.persisted && optionsResult.persisted);
+        let nextMessages = inboxResult.data ?? [];
         const unreadIds = !inboxResult.cached && kind === "notification" ? nextMessages.filter((message) => !message.readAt).map((message) => message.id) : [];
         if (unreadIds.length) {
           try {
@@ -160,7 +201,7 @@ export function CommunicationsView({
         }
         if (!active) return;
         setInbox(nextMessages);
-        setSent(sentResult.data);
+        setSent(sentResult.data ?? []);
         onCountsChanged?.();
       })
       .catch((error) => {
@@ -388,7 +429,7 @@ export function CommunicationsView({
                             />
                             <span>Also email a copy of this reply to the sender.</span>
                           </label>
-                          <button className={btnClass} type="submit" disabled={busy}>
+                          <button className={btnClass} type="submit" disabled={busy || usingOfflineCache}>
                             {busy ? "Sending…" : "Send reply"}
                           </button>
                         </form>
@@ -400,6 +441,7 @@ export function CommunicationsView({
                   <button
                     type="button"
                     className={btnGhost}
+                    disabled={usingOfflineCache}
                     onClick={() => void markRead(message.id)}
                   >
                     Mark as read
@@ -415,6 +457,7 @@ export function CommunicationsView({
                   <button
                     type="button"
                     className="font-semibold text-info underline"
+                    disabled={usingOfflineCache}
                     aria-expanded={Boolean(receiptOpen[message.id])}
                     onClick={() => void showReceipts(message.id)}
                   >
@@ -424,6 +467,7 @@ export function CommunicationsView({
                     <button
                       type="button"
                       className="ml-auto font-semibold text-bad underline"
+                      disabled={usingOfflineCache}
                       onClick={() => void removeMessage(message.id)}
                     >
                       Remove for everyone
@@ -483,6 +527,9 @@ export function CommunicationsView({
 
       {!options ? <p className="text-sm text-muted">Loading communication tools…</p> : null}
       {usingOfflineCache ? <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">Showing the last authorized, encrypted Room snapshot{isNewsletter ? " of newsletters" : " of communications"}. It may be up to 7 days old. Sending, replying, read receipts, and removal require a live server response; no action is reported as delivered offline.</p> : null}
+      {!moduleCachePersisted ? <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">Room did not confirm durable storage for every {isNewsletter ? "newsletter" : "communications"} list and options snapshot. These screens are available now, but offline readiness for this module is not confirmed.</p> : null}
+      {draftsPersisted ? <p className="rounded-xl border border-line bg-paper p-3 text-sm text-muted">Composer changes are saved locally in encrypted Room as drafts. They are not delivered or auto-published; reconnect and explicitly submit to send.</p> : null}
+      {draftsLoaded && !draftsPersisted && Boolean(newsletterTitle || newsletterBody || noticeTitle || noticeBody || parentMessageTitle || parentMessageBody || Object.values(replyText).some(Boolean)) ? <p className="rounded-xl border border-bad/30 bg-bad/5 p-3 text-sm text-bad">Room did not confirm durable storage of the current unsent composer text. It has not been delivered or published; keep a copy before closing this page.</p> : null}
 
       {!isNewsletter && parentCanMessage ? (
         <form
@@ -552,7 +599,7 @@ export function CommunicationsView({
           <button
             className={btnClass}
             type="submit"
-            disabled={busy || !options?.parentTeachers.length}
+            disabled={busy || usingOfflineCache || !options?.parentTeachers.length}
           >
             {busy ? "Sending…" : "Send in portal"}
           </button>
@@ -650,7 +697,7 @@ export function CommunicationsView({
             />
             Also send a copy by email
           </label>
-          <button className={btnClass} type="submit" disabled={busy}>
+          <button className={btnClass} type="submit" disabled={busy || usingOfflineCache || !options}>
             {busy ? "Sending…" : "Send notification"}
           </button>
         </form>
@@ -726,7 +773,7 @@ export function CommunicationsView({
             />
             Also send a copy by email
           </label>
-          <button className={btnClass} type="submit" disabled={busy}>
+          <button className={btnClass} type="submit" disabled={busy || usingOfflineCache || !options}>
             {busy ? "Publishing…" : "Publish newsletter"}
           </button>
         </form>

@@ -3,8 +3,15 @@ const MODULE_KEYS = [
   "newsletters_sent",
   "communications_inbox",
   "communications_sent",
+  "communications_options",
+  "communications_drafts",
   "school_services_latest",
+  "school_services_sensitive",
+  "school_services_private",
+  "school_services_drafts",
   "parent_feedback",
+  "parent_feedback_status_queue",
+  "parent_feedback_reply_drafts",
 ] as const;
 
 export type NativeModuleKey = (typeof MODULE_KEYS)[number];
@@ -15,7 +22,7 @@ type NativeCacheBridge = {
     actorId: string,
     moduleKey: string,
     payloadJson: string,
-  ) => void;
+  ) => boolean;
   getAuthorizedModule?: (
     nonce: string,
     actorId: string,
@@ -31,18 +38,18 @@ type NativeWindow = Window & {
 
 export type CachedModule<T> = { data: T; savedAt: string };
 
-export function cacheNativeModule<T>(actorId: string, key: NativeModuleKey, data: T): void {
-  if (!MODULE_KEYS.includes(key) || !actorId || typeof window === "undefined") return;
+export function cacheNativeModule<T>(actorId: string, key: NativeModuleKey, data: T): boolean {
+  if (!MODULE_KEYS.includes(key) || !actorId || typeof window === "undefined") return false;
   const nativeWindow = window as NativeWindow;
   const bridge = nativeWindow.MukuyuDownloads;
   const nonce = nativeWindow.__MUKUYU_WORKSPACE_CACHE_NONCE;
-  if (!bridge?.cacheAuthorizedModule || !nonce) return;
+  if (!bridge?.cacheAuthorizedModule || !nonce) return false;
   try {
     const payload = JSON.stringify(data);
-    if (new TextEncoder().encode(payload).byteLength > 4 * 1024 * 1024) return;
-    bridge.cacheAuthorizedModule(nonce, actorId, key, payload);
+    if (new TextEncoder().encode(payload).byteLength > 4 * 1024 * 1024) return false;
+    return bridge.cacheAuthorizedModule(nonce, actorId, key, payload) === true;
   } catch {
-    // Optional cache persistence must not fail a successful online read.
+    return false;
   }
 }
 
