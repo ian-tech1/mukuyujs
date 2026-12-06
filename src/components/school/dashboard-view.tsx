@@ -387,6 +387,7 @@ export function DashboardView({ ws: sourceWs, refresh, flash, beginActivity, unr
           return `${dateStr} · ${timeStr} · ${roleLine(ws.me.role)} · ${ws.profile.name}`;
         })()}</p>
       </header>
+      {ws.me.role === "teacher" ? <TeacherWorkspace ws={sourceWs} onOpenView={onOpenView} /> : null}
       <section className="grid gap-3 sm:grid-cols-2" aria-label="School communications">
         <button type="button" className="flex min-h-24 items-center justify-between gap-3 rounded-2xl border border-info/20 bg-card p-4 text-left shadow-card transition hover:border-info/50 hover:bg-info/5" onClick={() => onOpenView?.("notifications")}>
           <span><span className="block font-serif text-xl text-navy">Notifications</span><span className="mt-1 block text-sm text-muted">In-app notices, parent messages and read receipts</span></span>
@@ -750,6 +751,33 @@ function roleLine(role: string) {
   if (role === "teacher") return "Teacher";
   if (role === "parent") return "Parent";
   return "Learner";
+}
+
+function TeacherWorkspace({ ws, onOpenView }: { ws: Gate["ws"]; onOpenView?: (view: string) => void }) {
+  const assignments = ws.assignments.filter((assignment) => assignment.userId === ws.me.id);
+  const classAssignments = assignments.filter((assignment) => assignment.kind === "class_teacher" && assignment.streamId);
+  const subjectAssignments = assignments.filter((assignment) => ["subject_teacher", "hod"].includes(assignment.kind) && assignment.subjectId);
+  const dosAssignments = assignments.filter((assignment) => assignment.kind === "dos");
+  const streamLabel = (streamId: string) => {
+    const stream = ws.streams.find((item) => item.id === streamId);
+    const grade = stream ? ws.grades.find((item) => item.id === stream.gradeId) : null;
+    return stream ? `${grade?.name ?? "Class"} · ${stream.name}` : "Assigned class";
+  };
+  const subjectLabel = (subjectId: string) => ws.subjects.find((item) => item.id === subjectId)?.name ?? "Assigned subject";
+  const assignmentLabels = [
+    ...classAssignments.map((assignment) => `${streamLabel(assignment.streamId!)} · class teacher`),
+    ...subjectAssignments.map((assignment) => `${subjectLabel(assignment.subjectId!)} · ${assignment.kind === "hod" ? "HOD" : "subject teacher"}${assignment.streamId ? ` · ${streamLabel(assignment.streamId)}` : ""}`),
+    ...dosAssignments.map((assignment) => `Director of studies${assignment.streamId ? ` · ${streamLabel(assignment.streamId)}` : " · school-wide"}`),
+  ];
+
+  return <section className="rounded-2xl border border-info/20 bg-gradient-to-br from-card via-card to-info/5 p-4 shadow-card" aria-labelledby="teacher-workspace-title">
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div><p className="text-xs font-bold uppercase tracking-[0.18em] text-info">Role workspace</p><h2 id="teacher-workspace-title" className="mt-1 font-serif text-2xl text-navy">Your teaching workspace</h2><p className="mt-1 text-sm text-muted">Quick access for your assigned classes and learning areas. Your record visibility and permissions remain controlled by the school.</p></div>
+      <span className="rounded-full bg-info/10 px-3 py-1.5 text-xs font-semibold text-info">{assignmentLabels.length} assignment{assignmentLabels.length === 1 ? "" : "s"}</span>
+    </div>
+    {assignmentLabels.length ? <ul className="mt-3 grid gap-2 sm:grid-cols-2">{assignmentLabels.map((label, index) => <li key={`${label}-${index}`} className="rounded-xl border border-line bg-card/80 px-3 py-2 text-sm font-medium text-navy">{label}</li>)}</ul> : <p className="mt-3 rounded-xl border border-warn/20 bg-warn/5 p-3 text-sm text-muted">No class or subject assignment is currently linked to this account. Ask a school administrator to check your staff assignment before entering marks.</p>}
+    <div className="mt-3 flex flex-wrap gap-2"><button type="button" className="rounded-lg bg-navy px-3 py-2 text-sm font-semibold text-paper" onClick={() => onOpenView?.("marks")}>Open marks</button><button type="button" className="rounded-lg border border-line bg-card px-3 py-2 text-sm font-semibold text-navy" onClick={() => onOpenView?.("timetable")}>Open timetable</button><button type="button" className="rounded-lg border border-line bg-card px-3 py-2 text-sm font-semibold text-navy" onClick={() => onOpenView?.("services")}>Open attendance & services</button></div>
+  </section>;
 }
 
 function Tile({ label, value, hint }: { label: string; value: string; hint: string }) {
