@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0e2a4a">
+  <title>Offline · MUKUYU JUNIOR SCHOOL</title>
+  <style>
+    :root { color-scheme: light; font-family: "Source Sans 3", system-ui, sans-serif; color: #1c1915; background: #f4f0e6; }
+    body { min-height: 100vh; margin: 0; display: grid; place-items: center; padding: 1.25rem; box-sizing: border-box; }
+    main { width: min(100%, 36rem); box-sizing: border-box; border: 1px solid #e3dac8; border-radius: 1.25rem; background: #fffcf7; padding: clamp(1.25rem, 5vw, 2.5rem); box-shadow: 0 1rem 3rem #0e2a4a14; }
+    .brand { margin: 0; color: #9a7430; font-size: .75rem; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; }
+    h1 { margin: .75rem 0; color: #0e2a4a; font-family: Georgia, serif; font-size: clamp(1.6rem, 7vw, 2.25rem); }
+    p { line-height: 1.6; }
+    .notice { margin: 1.25rem 0; border-left: 4px solid #9a7430; border-radius: .5rem; background: #f3e6c4; padding: .9rem 1rem; }
+    button { min-height: 2.75rem; border: 0; border-radius: .65rem; background: #0e2a4a; color: #fff; padding: .65rem 1rem; font: inherit; font-weight: 700; cursor: pointer; }
+    button:focus-visible { outline: 3px solid #1d4e89; outline-offset: 3px; }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="brand">Mukuyu Junior School · Learning Portal</p>
+    <h1>You’re offline</h1>
+    <p>The school portal needs a connection to sign in and to confirm changes with the school server. This offline page does not contain learner records.</p>
+    <div class="notice"><strong>Important:</strong> Online actions have not been saved or synchronized while offline. Reconnect before continuing. The browser’s offline records and queued mark entry are not available yet.</div>
+    <button type="button" onclick="location.reload()">Try again</button>
+  </main>
+</body>
+</html>

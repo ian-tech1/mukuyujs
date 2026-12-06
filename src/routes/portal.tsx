@@ -440,6 +440,7 @@ function PortalPage() {
           </button>
           <div className="flex min-w-0 items-center gap-2">
             <p className="truncate text-base text-muted">{ws.profile.termName} {ws.profile.academicYear}</p>
+            <NetworkStatusIndicator />
             {views.includes("notifications") ? <button type="button" className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-line bg-card px-3 text-xs font-semibold text-navy shadow-sm" onClick={() => navigateToView("notifications")} aria-label={`${communicationCounts.notifications} unread notifications`}>
               <Bell size={16} aria-hidden="true" /><span className="hidden sm:inline">Notifications</span><span className="rounded-full bg-brass-soft px-2 py-0.5 text-[11px] font-bold text-navy">{communicationCounts.notifications > 99 ? "99+" : communicationCounts.notifications}</span>
             </button> : null}
@@ -546,4 +547,28 @@ function PortalPage() {
       </div> : null}
     </div>
   );
+}
+
+function NetworkStatusIndicator() {
+  const [online, setOnline] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
+
+  const label = online === null ? "Checking" : online ? "Network" : "Offline";
+  const title = online === false
+    ? "The browser reports no network. Online school operations need a connection; this indicator does not mean changes were saved."
+    : "Browser network status only; it does not confirm that the school server is reachable.";
+
+  return <span role="status" aria-live="polite" title={title} className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-2 text-[11px] font-semibold sm:h-9 sm:px-2.5 sm:text-xs ${online === false ? "border-warn/30 bg-warn/10 text-warn" : "border-good/25 bg-good/5 text-good"}`}>
+    <span className={`size-2 rounded-full ${online === false ? "bg-warn" : "bg-good"}`} aria-hidden="true" />{label}
+  </span>;
 }
