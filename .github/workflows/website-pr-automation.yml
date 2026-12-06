@@ -1,0 +1,69 @@
+name: Website PR validation
+
+on:
+  push:
+    branches:
+      - 'feature/**'
+      - 'fix/**'
+      - 'hotfix/**'
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.4
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+          run_install: false
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Type-check
+        run: pnpm run typecheck
+      - name: Run automated tests
+        run: pnpm test
+      - name: Build the production website bundle
+        run: pnpm run build:dev
+
+  create-pull-request:
+    name: create-pull-request
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/feature/')
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Create or reuse the feature pull request and request squash auto-merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH_NAME: ${{ github.ref_name }}
+          COMMIT_TITLE: ${{ github.event.head_commit.message }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          existing_pr="$(gh pr list --repo "$GH_REPO" --state open --base main --head "$BRANCH_NAME" --json url --jq '.[0].url // empty')"
+          if [[ -z "$existing_pr" ]]; then
+            pr_url="$(gh pr create --repo "$GH_REPO" --base main --head "$BRANCH_NAME" \
+              --title "${COMMIT_TITLE%%$'\n'*}" \
+              --body "Automated pull request for \\`$BRANCH_NAME\\`. Website type-check, full test suite, and production bundle checks passed before PR creation.")"
+          else
+            pr_url="$existing_pr"
+          fi
+          echo "Pull request: $pr_url"
+          gh pr merge "$pr_url" --repo "$GH_REPO" --squash --auto --delete-branch
