@@ -408,7 +408,7 @@ export async function syncDesktopDevice(sql: Sql, device: { id: string; ownerId:
     // batch aborts instead of being silently overwritten. Callers can retry.
     await tx.query("set transaction isolation level serializable");
     const activeDevice = await tx<{ id: string }>`select id from desktop_sync_devices where id=${device.id} and owner_id=${device.ownerId} and revoked_at is null for update`;
-    if (!activeDevice[0]) throw new Error("This laptop is unpaired or its access has been revoked.");
+    if (!activeDevice[0]) throw new Error("This paired device is unpaired or its access has been revoked.");
     await tx.query("select pg_advisory_xact_lock(hashtext($1), hashtext('mukuyu-desktop-sync'))", [device.ownerId]);
     const before = await readDesktopSyncSnapshot(tx);
     const currentRows = snapshotMap(before);
@@ -475,7 +475,7 @@ export async function syncDesktopDevice(sql: Sql, device: { id: string; ownerId:
           const learner = await tx<{ full_name: string }>`select full_name from learners where id=${String(row.learnerId)}`;
           const subject = await tx<{ name: string }>`select name from subjects where id=${String(row.subjectId)}`;
           await tx`insert into mark_audit_log (id, actor_id, actor_name, actor_role, action, source, learner_id, learner_name, subject_id, subject_name, exam_id, year_id, term_id, old_score, new_score, reason)
-            values (${makeId("mka")}, ${device.ownerId}, ${device.ownerName}, 'super_admin', ${old ? "edited" : "entered"}, 'offline-sync', ${String(row.learnerId)}, ${learner[0]?.full_name ?? ""}, ${String(row.subjectId)}, ${subject[0]?.name ?? ""}, ${String(row.examId)}, ${String(row.yearId)}, ${String(row.termId)}, ${old ? Number(old.score) : null}, ${Number(row.score)}, 'Synchronized from an authorized offline laptop')`;
+            values (${makeId("mka")}, ${device.ownerId}, ${device.ownerName}, 'super_admin', ${old ? "edited" : "entered"}, 'offline-sync', ${String(row.learnerId)}, ${learner[0]?.full_name ?? ""}, ${String(row.subjectId)}, ${subject[0]?.name ?? ""}, ${String(row.examId)}, ${String(row.yearId)}, ${String(row.termId)}, ${old ? Number(old.score) : null}, ${Number(row.score)}, 'Synchronized from an authorized paired device')`;
         }
       }
       applied.push({ entity: change.entity, key: change.key, hash: incomingHash });

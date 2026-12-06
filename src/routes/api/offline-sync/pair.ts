@@ -31,7 +31,7 @@ export const Route = createFileRoute("/api/offline-sync/pair")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        if (!process.env.DATABASE_URL?.trim()) return Response.json({ error: "Online laptop pairing is unavailable because the school database is not configured." }, { status: 503, headers });
+        if (!process.env.DATABASE_URL?.trim()) return Response.json({ error: "Offline device pairing is unavailable because the school database is not configured." }, { status: 503, headers });
         if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") return Response.json({ error: "Content-Type must be application/json." }, { status: 415, headers });
         try {
           const body = await readBoundedJson(request, 4_096);
