@@ -16,6 +16,7 @@ import { DEFAULT_ADMISSION_NUMBER_SETTINGS, formatAdmissionNumberExample, type A
 import { getAdmissionNumberSettings, saveAdmissionNumberSettings } from "@/lib/school/api";
 import { MAX_GZIPPED_BACKUP_BYTES, MAX_WEB_BACKUP_JSON_BYTES } from "@/lib/school/backup-format";
 import { isValidSchoolAppIconDataUrl, MAX_SCHOOL_APP_ICON_BYTES } from "@/lib/school/app-icon";
+import { createAndroidPairingLink } from "@/lib/school/device-pairing-link";
 
 export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChange }: Gate) {
   const canDownloadParentDetails = canActorAccess(ws.roleAccess, ws.me.role, "parentDetails", "download");
@@ -77,8 +78,10 @@ function DesktopSyncAdminCard({ flash }: Pick<Gate, "flash">) {
   const [isDesktopBuild, setIsDesktopBuild] = useState(false);
   const [devices, setDevices] = useState<Awaited<ReturnType<typeof getDesktopSyncDevices>>>([]);
   const [pairCode, setPairCode] = useState<{ code: string; expiresAt: string } | null>(null);
+  const [pairQr, setPairQr] = useState("");
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [pairClock, setPairClock] = useState(Date.now());
   const load = useCallback(async () => {
     try { setDevices(await getDesktopSyncDevices()); }
     catch (error) { flash(errText(error), true); }
@@ -89,21 +92,61 @@ function DesktopSyncAdminCard({ flash }: Pick<Gate, "flash">) {
     if (bridge) { bridge.getStatus().then((status) => setIsDesktopBuild(status.isDesktop)).catch(() => undefined); return; }
     void load();
   }, [load]);
+  useEffect(() => {
+    let active = true;
+    setPairQr("");
+    if (!pairCode) return () => { active = false; };
+    void import("qrcode").then(({ default: QRCode }) => QRCode.toDataURL(
+      createAndroidPairingLink(pairCode.code),
+      { width: 280, margin: 2, color: { dark: "#142d4e", light: "#ffffff" } },
+    )).then((dataUrl) => { if (active) setPairQr(dataUrl); }).catch(() => { if (active) setPairQr(""); });
+    return () => { active = false; };
+  }, [pairCode]);
+  useEffect(() => {
+    if (!pairCode) return;
+    setPairClock(Date.now());
+    const timer = window.setInterval(() => setPairClock(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
+  }, [pairCode]);
   if (isDesktopBuild) return null;
+  const expiresInMs = pairCode ? Date.parse(pairCode.expiresAt) - pairClock : 0;
+  const pairCodeExpired = Boolean(pairCode && expiresInMs <= 0);
   return <section className="space-y-4 rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50 via-white to-sky-50 p-5 shadow-card">
     <div>
       <p className="text-xs font-bold uppercase tracking-[.18em] text-indigo-800">Super Admin · offline device access</p>
-      <h2 className="font-serif text-2xl text-navy">Pair each device for offline access</h2>
+      <h2 className="font-serif text-2xl text-navy">Offline Pairing &amp; Sync</h2>
       <p className="mt-1 text-sm text-muted">Pairing securely authorizes one approved device to use the school server. It is not a direct phone-to-laptop connection and does not create or share a person's website login.</p>
       <ol className="mt-3 grid gap-2 text-sm text-muted md:grid-cols-2">
-        <li className="rounded-lg bg-white/80 p-3"><strong className="text-navy">1. Super Admin creates a code.</strong> Sign in to the online school portal, open Settings → Device synchronization, and select Create device pairing code. The 24-character code works once, expires after 10 minutes, and is shown only once. Create a separate code for every approved phone or laptop; share it privately.</li>
-        <li className="rounded-lg bg-white/80 p-3"><strong className="text-navy">2. Pair the device while online.</strong> Connect that phone or laptop to the internet (Wi-Fi or an internet-enabled hotspot), enter its code in the installed app, and choose Pair and sync. The school server issues revocable device access; no Neon credentials are placed on the device.</li>
+        <li className="rounded-lg bg-white/80 p-3"><strong className="text-navy">1. Super Admin creates a code.</strong> Sign in to the online school portal, open Settings → Offline Pairing &amp; Sync, and select Create device pairing code. The 24-character code works once, expires after 10 minutes, and is shown only once. Create a separate code for every approved phone or laptop; share it privately.</li>
+        <li className="rounded-lg bg-white/80 p-3"><strong className="text-navy">2. Pair by QR or manual code while online.</strong> On Android, scan the one-use QR with the phone camera/QR reader and open MUKUYU JUNIOR SCHOOL, or type the displayed code. A Wi-Fi or phone hotspot works only when it provides internet access. The school server issues revocable device access; no Neon credentials are placed on the device.</li>
         <li className="rounded-lg bg-white/80 p-3"><strong className="text-navy">3. Know what sync does.</strong> Android downloads an encrypted, read-only snapshot; it cannot upload phone edits. Windows stores a local database: Refresh from school only downloads, while Sync now manually sends supported local changes and downloads server updates. Review conflicts before choosing a version.</li>
         <li className="rounded-lg bg-white/80 p-3"><strong className="text-navy">4. Use the limits safely.</strong> Devices sync through the school HTTPS server—not directly over a hotspot. Sync covers academic setup, learners, marks, attendance, and term notes; it is not a full backup, and parent contacts, messaging, and confidential learner-support records are excluded. Revoke a lost device here.</li>
       </ol>
     </div>
-    <div className="flex flex-wrap gap-2"><button className={btnClass} type="button" disabled={busy} onClick={async () => { setBusy(true); try { const result = await createDesktopSyncPairingCode(); setPairCode(result); flash("A one-use pairing code is ready. Share it only with the approved device being paired."); } catch (error) { flash(errText(error), true); } finally { setBusy(false); } }}>{busy ? "Creating code…" : "Create device pairing code"}</button><button className={btnGhost} type="button" disabled={busy} onClick={() => void load()}>Refresh devices</button></div>
-    {pairCode ? <div className="rounded-xl border-2 border-indigo-300 bg-white p-4"><p className="text-xs font-semibold uppercase tracking-wide text-muted">One-time pairing code · expires {new Date(pairCode.expiresAt).toLocaleTimeString()}</p><p className="mt-1 select-all font-mono text-2xl font-extrabold tracking-[.18em] text-indigo-950">{pairCode.code}</p><p className="mt-2 text-xs text-muted">This code is shown once and is not stored in plaintext. Create a new one if it expires or is exposed.</p></div> : null}
+    <div className="flex flex-wrap gap-2">
+      <button className={btnClass} type="button" disabled={busy} onClick={async () => {
+        if (pairCode && !pairCodeExpired && !window.confirm("Creating a new pairing code will invalidate this unused code. Continue?")) return;
+        setBusy(true);
+        try { const result = await createDesktopSyncPairingCode(); setPairCode(result); flash("A one-use pairing code is ready. Share it only with the approved device being paired."); }
+        catch (error) { flash(errText(error), true); }
+        finally { setBusy(false); }
+      }}>{busy ? "Creating code…" : pairCode ? "Create / replace pairing code" : "Create device pairing code"}</button>
+      <button className={btnGhost} type="button" disabled={busy} onClick={() => void load()}>Refresh devices</button>
+    </div>
+    {pairCode ? <div className="grid gap-4 rounded-xl border-2 border-indigo-300 bg-white p-4 sm:grid-cols-[auto_1fr] sm:items-center">
+      <div className="flex justify-center">{pairQr ? <img className={`h-56 w-56 rounded-lg border border-line bg-white p-2 ${pairCodeExpired ? "opacity-40 grayscale" : ""}`} src={pairQr} alt="One-use Mukuyu phone pairing QR code" /> : <div className="flex h-56 w-56 items-center justify-center rounded-lg border border-dashed border-indigo-300 bg-indigo-50 p-4 text-center text-sm text-muted">Preparing the one-use pairing QR…</div>}</div>
+      <div>
+        <p className={`text-xs font-semibold uppercase tracking-wide ${pairCodeExpired ? "text-rose-700" : "text-muted"}`}>{pairCodeExpired ? "Pairing code expired — create a new code" : `One-time pairing code · expires in ${Math.ceil(expiresInMs / 1_000)} seconds (${new Date(pairCode.expiresAt).toLocaleTimeString()})`}</p>
+        <p className="mt-1 select-all break-all font-mono text-2xl font-extrabold tracking-[.12em] text-indigo-950">{pairCode.code}</p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button className={btnGhost} type="button" disabled={pairCodeExpired} onClick={async () => { try { await navigator.clipboard.writeText(pairCode.code); flash("One-use pairing code copied. Share it only with the approved device."); } catch { flash("Clipboard access is unavailable. Select and copy the visible code instead.", true); } }}>Copy code</button>
+          {pairQr ? <a className={btnGhost} aria-disabled={pairCodeExpired} href={pairCodeExpired ? undefined : pairQr} download="Mukuyu-Phone-Pairing-QR.png" onClick={(event) => { if (pairCodeExpired) event.preventDefault(); }}>Download QR</a> : null}
+        </div>
+        <p className="mt-2 text-sm text-muted">Scan the QR with the approved Android phone. It contains only this short-lived, one-use pairing code—never a password, database credential, or permanent token. The phone still asks you to confirm pairing and needs internet to contact the school HTTPS service.</p>
+        <p className="mt-2 text-xs font-semibold text-amber-800">This QR does not create an offline phone-to-laptop Wi-Fi connection. Keep the manual code visible as a fallback.</p>
+        <p className="mt-2 text-xs text-muted">The code is shown once and is not stored in plaintext. Create a new one if it expires or is exposed.</p>
+      </div>
+    </div> : null}
     <div><h3 className="font-semibold text-navy">Paired devices</h3>{devices.length ? <div className="mt-2 space-y-2">{devices.map((device) => <article key={device.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-white/80 p-3"><div><p className="font-semibold">{device.name}{device.revokedAt ? <span className="ml-2 text-xs font-bold text-rose-700">REVOKED</span> : null}</p><p className="text-xs text-muted">Added {new Date(device.createdAt).toLocaleString()} · Last sync {device.lastSeenAt ? new Date(device.lastSeenAt).toLocaleString() : "never"}</p></div>{!device.revokedAt ? <button className="rounded-md border border-rose-300 px-3 py-2 text-sm font-semibold text-rose-800 hover:bg-rose-50" type="button" disabled={busy} onClick={async () => { setBusy(true); try { await revokeDesktopSyncDevice({ data: { deviceId: device.id } }); await load(); flash(`Access revoked for ${device.name}.`); } catch (error) { flash(errText(error), true); } finally { setBusy(false); } }}>Revoke access</button> : null}</article>)}</div> : <p className="mt-2 rounded-lg border border-dashed border-line p-3 text-sm text-muted">{loaded ? "No devices have been paired." : "Loading paired devices…"}</p>}</div>
   </section>;
 }
