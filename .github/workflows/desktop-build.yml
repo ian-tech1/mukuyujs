@@ -56,8 +56,9 @@ jobs:
           $ErrorActionPreference = 'Stop'
           pnpm exec electron-builder --win nsis --publish never
           $executables = @(Get-ChildItem -LiteralPath 'desktop-dist' -Filter '*.exe' -File)
-          $setup = $executables | Where-Object { $_.Name -match 'Setup.*\.exe$' } | Select-Object -First 1
-          if (-not $setup) { throw 'NSIS setup executable was not created.' }
+          $setups = @($executables | Where-Object { $_.Name -match 'Setup.*\.exe$' })
+          if ($setups.Count -ne 1) { throw "Expected exactly one NSIS setup executable; found $($setups.Count)." }
+          $setup = $setups[0]
           Copy-Item -LiteralPath $setup.FullName -Destination 'desktop-dist/Mukuyu-Junior-School-Desktop-Setup.exe' -Force
           $installDir = Join-Path $env:RUNNER_TEMP 'mukuyu-desktop-smoke-install'
           if (Test-Path -LiteralPath $installDir) { Remove-Item -LiteralPath $installDir -Recurse -Force }
@@ -71,7 +72,10 @@ jobs:
           node scripts/desktop-server-smoke.mjs "$($installedExe.FullName)" "$installedAppRoot"
           if ($LASTEXITCODE -ne 0) { throw 'The installed Windows app failed its embedded-server readiness smoke test.' }
           $uninstaller = Join-Path $installDir 'Uninstall MUKUYU JUNIOR SCHOOL.exe'
-          if (Test-Path -LiteralPath $uninstaller) { Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait }
+          if (-not (Test-Path -LiteralPath $uninstaller -PathType Leaf)) { throw 'The installed Windows uninstaller was not found.' }
+          $uninstall = Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0) { throw "Windows uninstaller exited with code $($uninstall.ExitCode)." }
+          if (Test-Path -LiteralPath $installDir) { throw 'The Windows uninstaller left the disposable install directory behind.' }
           Remove-Item -LiteralPath $installDir -Recurse -Force -ErrorAction SilentlyContinue
       - name: Upload Windows setup installer artifact
         uses: actions/upload-artifact@v4
@@ -87,6 +91,9 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build-installer
     runs-on: windows-latest
+    concurrency:
+      group: mukuyu-windows-desktop-release
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
@@ -118,6 +125,23 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $tag = "desktop-v1.0.0-build-$env:GITHUB_RUN_NUMBER-$env:GITHUB_RUN_ATTEMPT"
+          $listed = gh release list --repo $env:GITHUB_REPOSITORY --limit 1000 --json tagName
+          if ($LASTEXITCODE -ne 0) { throw 'Could not inspect existing releases before updating the latest pointer.' }
+          $highestRun = -1
+          $highestAttempt = -1
+          foreach ($release in @($listed | ConvertFrom-Json)) {
+            if ($release.tagName -match '^desktop-v1\.0\.0-build-(\d+)-(\d+)$') {
+              $runNumber = [int]$Matches[1]
+              $runAttempt = [int]$Matches[2]
+              if (($runNumber -gt $highestRun) -or (($runNumber -eq $highestRun) -and ($runAttempt -gt $highestAttempt))) {
+                $highestRun = $runNumber
+                $highestAttempt = $runAttempt
+              }
+            }
+          }
+          $currentRun = [int]$env:GITHUB_RUN_NUMBER
+          $currentAttempt = [int]$env:GITHUB_RUN_ATTEMPT
+          $latestFlag = if (($currentRun -gt $highestRun) -or (($currentRun -eq $highestRun) -and ($currentAttempt -ge $highestAttempt))) { '--latest' } else { '--latest=false' }
           $notesPath = Join-Path $env:RUNNER_TEMP 'desktop-release-notes.md'
           @'
           Windows 10/11 x64 setup installer. The desktop app opens the live HTTPS portal by default so school users can sign in with their normal website account; Offline local database mode remains available from the app menu. F11 toggles full screen and View provides zoom controls. A paired laptop can opt into automatic two-way sync while the local sync settings screen is open; conflicts still require manual review. Sync is limited to supported academic setup, learners and marks, attendance, and term notes, not every website record, and is not a complete backup/restore facility. SHA-256 checksums are included.
@@ -128,4 +152,4 @@ jobs:
             --repo $env:GITHUB_REPOSITORY `
             --title "MUKUYU JUNIOR SCHOOL Windows Desktop $env:GITHUB_RUN_NUMBER" `
             --notes-file $notesPath `
-            --latest
+            $latestFlag
