@@ -19,6 +19,12 @@ export const GATE_PROVIDER_ID = "grok-gate";
 const GATE_ACCOUNT_ISSUER = "https://grok.com";
 const LOG = "[gate-identity]";
 
+/** Log only a coarse error category; auth errors may contain cookies, tokens or identity data. */
+function logFailure(operation: string, error?: unknown): void {
+  const category = error instanceof Error ? "Error" : error === undefined ? "Unknown" : "NonError";
+  console.error(`${LOG} ${operation} failed (${category})`);
+}
+
 type GateAccount = Parameters<typeof handleOAuthUserInfo>[1]["account"];
 
 /**
@@ -51,7 +57,7 @@ async function emitSessionCookie(
       cookieOptions,
     );
   } catch (err) {
-    console.error(`${LOG} setSignedCookie failed`, err);
+    logFailure("setSignedCookie", err);
     return null;
   }
 
@@ -59,9 +65,7 @@ async function emitSessionCookie(
     sessionTokenName,
   )?.value;
   if (!sessionValue) {
-    console.error(`${LOG} signed Set-Cookie missing session token value`, {
-      cookiePreview: signedCookie.slice(0, 120),
-    });
+    console.error(`${LOG} signed Set-Cookie missing session token value`);
     return null;
   }
 
@@ -77,7 +81,7 @@ async function emitSessionCookie(
       domain: cookieOptions.domain,
     });
   } catch (err) {
-    console.error(`${LOG} TanStack setCookie failed`, err);
+    logFailure("TanStack setCookie", err);
   }
 
   // Also stash on Better Auth responseHeaders so after-hooks (tanstackStartCookies)
@@ -90,7 +94,7 @@ async function emitSessionCookie(
       console.error(`${LOG} ctx.context.responseHeaders is missing`);
     }
   } catch (err) {
-    console.error(`${LOG} responseHeaders.append(set-cookie) failed`, err);
+    logFailure("responseHeaders.append(set-cookie)", err);
   }
 
   return sessionValue;
@@ -119,7 +123,7 @@ async function expireSessionDataCookie(
       maxAge: 0,
     });
   } catch (err) {
-    console.error(`${LOG} TanStack setCookie (expire session_data) failed`, err);
+    logFailure("TanStack setCookie (expire session_data)", err);
   }
   try {
     ctx.context.responseHeaders?.append(
@@ -128,10 +132,7 @@ async function expireSessionDataCookie(
         `${secure ? "Secure; " : ""}SameSite=Lax; Max-Age=0`,
     );
   } catch (err) {
-    console.error(
-      `${LOG} responseHeaders.append (expire session_data) failed`,
-      err,
-    );
+    logFailure("responseHeaders.append (expire session_data)", err);
   }
 }
 
@@ -162,7 +163,7 @@ async function writeGateMarkerCookie(
       maxAge,
     });
   } catch (err) {
-    console.error(`${LOG} TanStack setCookie (gate marker) failed`, err);
+    logFailure("TanStack setCookie (gate marker)", err);
   }
   try {
     ctx.context.responseHeaders?.append(
@@ -171,7 +172,7 @@ async function writeGateMarkerCookie(
         (maxAge === undefined ? "" : `; Max-Age=${maxAge}`),
     );
   } catch (err) {
-    console.error(`${LOG} responseHeaders.append (gate marker) failed`, err);
+    logFailure("responseHeaders.append (gate marker)", err);
   }
 }
 
@@ -238,20 +239,19 @@ export function gateIdentitySessions() {
             const cookieHeader = inbound.get("cookie") ?? "";
             if (cookieHeader.includes(`${sessionCookieName}=`)) {
               const existing = await getSessionFromCtx(ctx).catch((err) => {
-                console.error(`${LOG} getSessionFromCtx failed`, err);
+                logFailure("getSessionFromCtx", err);
                 return null;
               });
               if (existing?.session && existing.user) {
                 const accounts = await ctx.context.internalAdapter
                   .findAccounts(existing.user.id)
                   .catch((err) => {
-                    console.error(`${LOG} findAccounts failed`, err);
+                    logFailure("findAccounts", err);
                     return null;
                   });
                 if (!accounts) {
                   console.error(
                     `${LOG} could not load accounts for existing session user`,
-                    { userId: existing.user.id },
                   );
                   return;
                 }
@@ -268,10 +268,7 @@ export function gateIdentitySessions() {
                 await ctx.context.internalAdapter
                   .deleteSession(existing.session.token)
                   .catch((err) => {
-                    console.error(
-                      `${LOG} deleteSession (stale non-gate session) failed`,
-                      err,
-                    );
+                    logFailure("deleteSession (stale non-gate session)", err);
                     return null;
                   });
               }
@@ -287,11 +284,7 @@ export function gateIdentitySessions() {
                 } as GateAccount,
               });
               if (result.error || !result.data) {
-                console.error(`${LOG} handleOAuthUserInfo failed`, {
-                  error: result.error,
-                  hasData: Boolean(result.data),
-                  sub: identity.sub,
-                });
+                logFailure("handleOAuthUserInfo", result.error ?? undefined);
                 return;
               }
 
@@ -309,7 +302,6 @@ export function gateIdentitySessions() {
               if (!sessionValue) {
                 console.error(
                   `${LOG} session created in DB but cookie was not emitted`,
-                  { userId: result.data.user.id },
                 );
                 return;
               }
@@ -328,7 +320,7 @@ export function gateIdentitySessions() {
               removeRequestCookie(headers, sessionDataCookie.name);
               return { context: { headers } };
             } catch (err) {
-              console.error(`${LOG} gate identity session hook threw`, err);
+              logFailure("gate identity session hook", err);
               return;
             }
           }),
