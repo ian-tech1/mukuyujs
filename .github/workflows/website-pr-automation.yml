@@ -48,7 +48,7 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - name: Create or reuse the feature pull request and request squash auto-merge
+      - name: Create or reuse the feature pull request after checks pass
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -66,4 +66,3 @@ jobs:
             pr_url="$existing_pr"
           fi
           echo "Pull request: $pr_url"
-          gh pr merge "$pr_url" --repo "$GH_REPO" --squash --auto --delete-branch
