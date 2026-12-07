@@ -24,6 +24,7 @@ import { StaffMusicDock } from "@/components/school/music-dock";
 import { OfflineCachePanel } from "@/components/school/offline-cache-panel";
 import { getCommunicationCounts, getWorkspace, getWelcomePage, logout } from "@/lib/school/api";
 import { BrowserOfflineStore } from "@/lib/school/browser-offline-store";
+import { localFirstRepository } from "@/lib/school/local-first-repository";
 import { createAuthorizedWorkspaceHandoff } from "@/lib/school/authorized-workspace-offline";
 import { forgetRememberedOfflineOwner, getRememberedOfflineOwner, rememberOfflineOwner } from "@/lib/school/browser-offline-owner";
 import { visibleViews, type Workspace } from "@/lib/school/model";
@@ -150,6 +151,7 @@ function PortalPage() {
   const [offlineUnlockBusy, setOfflineUnlockBusy] = useState(false);
   const [networkOnline, setNetworkOnline] = useState(true);
   const [offlineCredentialOwnerId, setOfflineCredentialOwnerId] = useState<string | null>(null);
+  const [localWorkspaceSource, setLocalWorkspaceSource] = useState<"server" | "local" | null>(null);
   const [communicationCounts, setCommunicationCounts] = useState({ notifications: 0, newsletters: 0 });
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -206,9 +208,13 @@ function PortalPage() {
     pendingAndroidWorkspaceRef.current = next;
     rememberOfflineOwner(next.me.id);
     setWs(next);
+    setLocalWorkspaceSource("server");
     setOfflineOnly(false);
     setOfflineUnlockOwnerId(null);
     cacheAuthorizedWorkspaceToAndroid(next);
+    // Prepare the local projection automatically after every authorized load.
+    // The legacy passphrase snapshot below remains only for backwards compatibility.
+    await localFirstRepository.saveWorkspace(next).catch(() => undefined);
     const credential = offlineCredentialRef.current;
     if (credential?.ownerId === next.me.id) {
       try {
@@ -217,6 +223,21 @@ function PortalPage() {
         // A cache quota or browser-storage failure must not invalidate a successful online load.
       }
     }
+  }, [cacheAuthorizedWorkspaceToAndroid]);
+
+  const loadLocalWorkspace = useCallback(async () => {
+    const ownerId = getRememberedOfflineOwner();
+    if (!ownerId) return false;
+    const cached = await localFirstRepository.loadWorkspace(ownerId);
+    if (!cached) return false;
+    pendingAndroidWorkspaceRef.current = cached;
+    setWs(cached);
+    setLocalWorkspaceSource("local");
+    setOfflineOnly(false);
+    setOfflineUnlockOwnerId(null);
+    setOfflineUnlockPassphrase("");
+    cacheAuthorizedWorkspaceToAndroid(cached);
+    return true;
   }, [cacheAuthorizedWorkspaceToAndroid]);
 
   useEffect(() => {
@@ -263,20 +284,11 @@ function PortalPage() {
 
   useEffect(() => {
     const rememberedOwner = getRememberedOfflineOwner();
-    if ((forceOfflineInitiallyRef.current || !navigator.onLine) && rememberedOwner) {
-      setOfflineUnlockOwnerId(rememberedOwner);
-    } else {
-      refresh().catch(() => {
-        if (!navigator.onLine) {
-          const ownerId = getRememberedOfflineOwner();
-          if (ownerId) {
-            setOfflineUnlockOwnerId(ownerId);
-            return;
-          }
-        }
-        navigate({ to: "/", search: { c: undefined } });
-      });
-    }
+    void refresh().catch(async () => {
+      if (await loadLocalWorkspace()) return;
+      if (forceOfflineInitiallyRef.current && rememberedOwner) setOfflineUnlockOwnerId(rememberedOwner);
+      else navigate({ to: "/", search: { c: undefined } });
+    });
     getWelcomePage().then((settings) => {
       const music = parseMusicSetting(settings.musicUrl || "");
       setDashboardPanelColorsEnabled(normalizeWelcomeDisplay(settings.display).dashboardPanelColorsEnabled);
@@ -289,15 +301,13 @@ function PortalPage() {
       applyDisplayPreferences(readDisplayPreferences());
       applyPortalBackdropColors(settings.appearance);
     }).catch(() => undefined);
-  }, [refresh, navigate]);
+  }, [loadLocalWorkspace, refresh, navigate]);
 
   useEffect(() => {
     const update = () => {
       const online = navigator.onLine;
       setNetworkOnline(online);
-      if (online && offlineOnly) {
-        void refresh().catch(() => setOfflineOnly(true));
-      }
+      if (online && (offlineOnly || localWorkspaceSource === "local")) void refresh().catch(() => undefined);
     };
     update();
     window.addEventListener("online", update);
@@ -306,7 +316,7 @@ function PortalPage() {
       window.removeEventListener("online", update);
       window.removeEventListener("offline", update);
     };
-  }, [offlineOnly, refresh]);
+  }, [localWorkspaceSource, offlineOnly, refresh]);
 
   useEffect(() => {
     if (!ws) return;

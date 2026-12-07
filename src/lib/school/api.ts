@@ -162,6 +162,59 @@ async function requireActor(options: { allowParentPasswordChange?: boolean } = {
   return me;
 }
 
+/**
+ * Reserve or replay a stable local-first operation. Mutation handlers must call
+ * this inside their transaction before changing domain rows, then write the
+ * final response to the same ledger row. A duplicate operation ID with a
+ * different payload is rejected rather than silently replayed.
+ */
+export const claimLocalFirstOperation = createServerFn({ method: "POST" })
+  .validator((input: {
+    operationId: string;
+    entityType: string;
+    entityId: string;
+    operationKind: string;
+    payloadHash: string;
+  }) => input)
+  .handler(async ({ data }) => {
+    const me = await requireActor();
+    const operationId = data.operationId.trim();
+    const entityType = data.entityType.trim();
+    const entityId = data.entityId.trim();
+    const operationKind = data.operationKind.trim();
+    const payloadHash = data.payloadHash.trim().toLowerCase();
+    if (!/^[0-9a-f-]{16,128}$/i.test(operationId)) throw new Error("Invalid local-first operation ID.");
+    if (!entityType || !entityId || !operationKind) throw new Error("Local-first operation metadata is incomplete.");
+    if (!/^[0-9a-f]{64}$/.test(payloadHash)) throw new Error("Invalid local-first payload hash.");
+    const sql = await getSql();
+    await sql`
+      insert into local_first_operation_ledger
+        (school_id, operation_id, actor_id, entity_type, entity_id, operation_kind, payload_hash)
+      values (1, ${operationId}, ${me.id}, ${entityType}, ${entityId}, ${operationKind}, ${payloadHash})
+      on conflict (school_id, operation_id) do nothing
+    `;
+    const rows = await sql<{
+      actor_id: string;
+      entity_type: string;
+      entity_id: string;
+      operation_kind: string;
+      payload_hash: string;
+      status: "processing" | "acknowledged" | "conflict" | "rejected";
+      response: unknown;
+    }>`
+      select actor_id, entity_type, entity_id, operation_kind, payload_hash, status, response
+      from local_first_operation_ledger
+      where school_id = 1 and operation_id = ${operationId}
+      limit 1
+    `;
+    const row = rows[0];
+    if (!row) throw new Error("The local-first operation could not be recorded.");
+    if (row.actor_id !== me.id || row.entity_type !== entityType || row.entity_id !== entityId || row.operation_kind !== operationKind || row.payload_hash !== payloadHash) {
+      throw new Error("This operation ID is already bound to a different actor or payload.");
+    }
+    return { operationId, status: row.status, response: row.response ?? null };
+  });
+
 function readGender(value?: string) {
   const text = (value ?? "").trim().toUpperCase();
   if (!text) return "";
