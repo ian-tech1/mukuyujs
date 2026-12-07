@@ -10,6 +10,7 @@ import { completeParentFirstLoginPasswordChange, getParentPasswordChangeStatus, 
 import { applyDisplayPreferences, DEFAULT_DISPLAY_PREFERENCES, DISPLAY_PALETTES, readDisplayPreferences, saveDisplayPreferences, type LocalDisplayPreferences } from "@/lib/school/display";
 import { DEFAULT_WELCOME_DISPLAY, hexToRgba, normalizeWelcomeDisplay, type WelcomeDisplayOptions } from "@/lib/school/welcome-display";
 import { splitWelcomeParagraphs, welcomeCopyColour } from "@/lib/welcome-copy";
+import { isNativeAndroidApp } from "@/lib/pwa-install";
 
 export const Route = createFileRoute("/")({
   validateSearch: (search: Record<string, unknown>) => {
@@ -31,6 +32,7 @@ const WELCOME_PORTAL_TITLE = "MUKUYU JUNIOR SCHOOL PORTAL";
 
 function isChromeBrowser() {
   if (typeof navigator === "undefined") return false;
+  if (isNativeAndroidApp()) return false;
   const userAgent = navigator.userAgent;
   return /(?:Chrome|CriOS)\//.test(userAgent) && !/(?:Edg|OPR|SamsungBrowser|Vivaldi)\//.test(userAgent);
 }

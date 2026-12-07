@@ -3,6 +3,7 @@ import { Check, Download, RefreshCw, X } from "lucide-react";
 import {
   getPwaInstallState,
   initializePwaInstallCapture,
+  isNativeAndroidApp,
   isStandalonePwa,
   requestPwaInstall,
   subscribePwaInstallState,
@@ -43,6 +44,7 @@ function installActionLabel() {
 }
 
 export function InstallAppPrompt() {
+  const nativeAndroidApp = isNativeAndroidApp();
   const [installState, setInstallState] = useState<PwaInstallState>(() => getPwaInstallState());
   const inInstalledApp = isStandalonePwa();
   const [ready, setReady] = useState(false);
@@ -120,7 +122,7 @@ export function InstallAppPrompt() {
     setShortcutDialogOpen(true);
   }
 
-  if (!shouldShow) {
+  if (nativeAndroidApp || !shouldShow) {
     return showShortcutLauncher ? <button type="button" onClick={openShortcutDialog} className="fixed bottom-20 right-4 z-[9998] inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-emerald-700 bg-white/95 px-4 py-2 text-sm font-extrabold text-emerald-900 shadow-lg shadow-slate-950/20 transition hover:bg-emerald-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 sm:right-5">
       <Download size={17} aria-hidden="true" />{installActionLabel()}
     </button> : null;

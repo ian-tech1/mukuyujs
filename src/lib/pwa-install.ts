@@ -41,6 +41,11 @@ export function isStandalonePwa() {
     ("standalone" in navigator && Boolean((navigator as Navigator & { standalone?: boolean }).standalone));
 }
 
+/** True only for the real Mukuyu Android WebView, not Chrome or another browser. */
+export function isNativeAndroidApp() {
+  return typeof navigator !== "undefined" && /MukuyuAndroidNative\/1/i.test(navigator.userAgent);
+}
+
 /** Start at the app root so Chrome's one-shot event is captured before sign-in. */
 export function initializePwaInstallCapture() {
   if (typeof window === "undefined" || captureInitialized) return;
