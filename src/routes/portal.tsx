@@ -675,7 +675,7 @@ function PortalPage() {
             {current === "textbooks" ? <TextbooksView key={`${ws.me.id}:textbooks`} {...gate} /> : null}
             {current === "parent-feedback" ? <QrParentFeedbackInbox key={`${ws.me.id}:parent-feedback`} flash={flash} actorId={ws.me.id} /> : null}
             {current === "settings" ? <SettingsView {...gate} /> : null}
-            {current === "results" ? <ResultsView {...gate} /> : null}
+            {current === "results" ? <ResultsView {...gate} onOpenView={navigateToView} /> : null}
           </fieldset>
         </main>
       </div>

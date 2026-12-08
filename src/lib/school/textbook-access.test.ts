@@ -42,6 +42,17 @@ test("textbooks appear for students and teachers but not parents", () => {
   assert.ok(!visibleViews(actor("parent"), DEFAULT_ROLE_ACCESS).includes("textbooks"));
 });
 
+test("textbooks sit directly beside the dashboard shortcut", () => {
+  const teacherViews = visibleViews(actor("teacher"), DEFAULT_ROLE_ACCESS);
+  assert.equal(teacherViews[0], "home");
+  assert.equal(teacherViews[1], "textbooks");
+  const adminViews = visibleViews(actor("admin"), DEFAULT_ROLE_ACCESS);
+  assert.equal(adminViews[1], "textbooks");
+  const studentViews = visibleViews(actor("student"), DEFAULT_ROLE_ACCESS);
+  assert.equal(studentViews[0], "results");
+  assert.equal(studentViews[1], "textbooks");
+});
+
 test("class teachers can assign only in their own stream", () => {
   assert.equal(canAssignTextbook(actor("teacher"), [assignment()], learner), true);
   assert.equal(

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { ArrowRight, BookOpen } from "lucide-react";
 import { ReportSheet } from "@/components/school/report-sheet";
 import { ReportRangeOptions } from "@/components/school/report-range-options";
 import type { Gate } from "@/components/school/gate";
@@ -16,7 +17,7 @@ import { canActorAccess } from "@/lib/school/role-access";
 import { QrParentFeedback } from "@/components/school/qr-parent-feedback";
 import { buildReportExamChoices, reportChoicesForDownload, reportTermIds, reportExamLabel, type ReportDownloadScope } from "@/lib/school/report-period";
 
-export function ResultsView({ ws, flash }: Gate) {
+export function ResultsView({ ws, flash, onOpenView }: Gate & { onOpenView?: (view: string) => void }) {
   const canDownload = canActorAccess(ws.roleAccess, ws.me.role, "familyResults", "download");
   const subjects = [...ws.subjects].sort((a, b) => a.sort - b.sort);
   const allExams = useMemo(() => [...ws.exams].sort((a, b) => a.sort - b.sort), [ws.exams]);
@@ -133,6 +134,18 @@ export function ResultsView({ ws, flash }: Gate) {
   if (!grade) return null;
   return (
     <div className="space-y-4">
+      {ws.me.role === "student" && onOpenView ? (
+        <button
+          type="button"
+          onClick={() => onOpenView("textbooks")}
+          className="group flex w-full items-center gap-4 rounded-2xl border border-info/20 bg-gradient-to-r from-card via-card to-info/5 p-4 text-left shadow-card transition hover:border-info/40 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-info"
+          aria-label="Open my textbooks to see the books assigned to you"
+        >
+          <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-navy text-paper"><BookOpen size={23} aria-hidden="true" /></span>
+          <span className="min-w-0 flex-1"><span className="block font-serif text-xl text-navy">My textbooks</span><span className="mt-1 block text-sm text-muted">View the books your teachers have assigned to you.</span></span>
+          <ArrowRight className="shrink-0 text-info transition group-hover:translate-x-1" size={20} aria-hidden="true" />
+        </button>
+      ) : null}
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-xs text-muted">Official result slip · {reportProfile.termName} {reportProfile.academicYear}{learner.publicCode ? ` · code ${learner.publicCode}` : ""}</p>

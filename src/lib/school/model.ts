@@ -663,14 +663,15 @@ export function canViewTextbookAssignment(
 export function visibleViews(me: Me, policy: RoleAccessPolicy): string[] {
   if (me.role === "student") return [...(canActorAccess(policy, me.role, "familyResults", "view") ? ["results"] : []), "textbooks", "notifications", "newsletters", "timetable", "services", "settings"];
   if (me.role === "parent") return [...(canActorAccess(policy, me.role, "familyResults", "view") ? ["results"] : []), "notifications", "newsletters", "timetable", "services", "settings"];
-  const views = ["home", "learners", "marks", "timetable", "services", "parent-feedback", "notifications", "newsletters"];
+  const views = ["home"];
+  if (me.role === "teacher" || isAdmin(me.role)) views.push("textbooks");
+  views.push("learners", "marks", "timetable", "services", "parent-feedback", "notifications", "newsletters");
   if (canActorAccess(policy, me.role, "analysis", "view")) views.push("analysis");
   if (canActorAccess(policy, me.role, "reports", "view")) views.push("reports");
   if (canActorAccess(policy, me.role, "marklists", "view")) views.push("marklists");
   if (me.role === "teacher" || isAdmin(me.role)) views.push("students-progress");
   if (me.role === "super_admin" || (me.isDeputy && (me.delegatedResponsibilities ?? ["settings", "staff", "import", "calendar"]).includes("staff")) || (me.role === "admin" && me.privStaff)) views.push("staff");
   if (me.role === "super_admin" || me.isDeputy) views.push("mail");
-  if (me.role === "teacher" || isAdmin(me.role)) views.push("textbooks");
   views.push("settings");
   return views;
 }
