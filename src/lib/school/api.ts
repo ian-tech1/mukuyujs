@@ -5009,7 +5009,7 @@ export const getTextbookWorkspace = createServerFn({ method: "GET" })
     return {
       canAssign: me.role === "teacher" || isAdmin(me.role),
       subjectRequired,
-      learners: allowedLearners.map(({ id, fullName, gradeName, streamName }) => ({ id, fullName, gradeName, streamName })),
+      learners: allowedLearners.map(({ id, fullName, gradeId, gradeName, streamId, streamName }) => ({ id, fullName, gradeId, gradeName, streamId, streamName })),
       subjects: allowedSubjects,
       assignments: visibleAssignments.map((record) => ({
         id: record.id, assignmentGroupId: record.assignmentGroupId,

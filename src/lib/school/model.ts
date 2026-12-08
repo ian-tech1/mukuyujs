@@ -153,7 +153,14 @@ export type Assignment = {
   streamId: string | null;
   subjectId: string | null;
 };
-export type TextbookLearnerOption = { id: string; fullName: string; gradeName: string; streamName: string };
+export type TextbookLearnerOption = {
+  id: string;
+  fullName: string;
+  gradeId: string;
+  gradeName: string;
+  streamId: string;
+  streamName: string;
+};
 export const MAX_TEXTBOOK_RECIPIENTS = 200;
 export type TextbookRecord = {
   id: string;
