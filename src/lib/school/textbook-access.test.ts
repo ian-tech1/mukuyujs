@@ -6,6 +6,7 @@ import {
   canAssignTextbookToAll,
   canDeleteTextbookAssignment,
   canViewTextbookAssignment,
+  toggleTextbookLearnerGroupSelection,
   visibleViews,
 } from "./model.ts";
 import { DEFAULT_ROLE_ACCESS } from "./role-access.ts";
@@ -150,4 +151,16 @@ test("only the assigning teacher or an administrator can revoke a book", () => {
     canDeleteTextbookAssignment({ ...actor("teacher"), active: false }, "teacher-1", true),
     false,
   );
+});
+
+test("group selection adds, completes, and toggles off class selections safely", () => {
+  assert.deepEqual(toggleTextbookLearnerGroupSelection(["a"], ["a", "b"]), ["a", "b"]);
+  assert.deepEqual(toggleTextbookLearnerGroupSelection(["a", "b"], ["a", "b"]), []);
+  assert.deepEqual(toggleTextbookLearnerGroupSelection(["a", "outside"], ["a", "b"]), ["a", "outside", "b"]);
+  assert.deepEqual(toggleTextbookLearnerGroupSelection(["a"], ["b", "b"]), ["a", "b"]);
+});
+
+test("group selection respects the maximum recipient limit without partial changes", () => {
+  assert.equal(toggleTextbookLearnerGroupSelection(["a"], ["b", "c"], 2), null);
+  assert.deepEqual(toggleTextbookLearnerGroupSelection(["a", "b"], ["a", "b"], 2), []);
 });

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   BookOpen,
   CalendarDays,
+  Download,
   GraduationCap,
   RefreshCw,
   Search,
@@ -19,6 +20,7 @@ import {
 } from "@/lib/school/api";
 import {
   MAX_TEXTBOOK_RECIPIENTS,
+  toggleTextbookLearnerGroupSelection,
   type TextbookRecord,
   type TextbookWorkspace,
 } from "@/lib/school/model";
@@ -167,6 +169,16 @@ export function TextbooksView({ ws, flash }: Gate) {
     setSelectedLearnerIds((current) => [...new Set([...current, ...visibleLearnerIds])]);
   }
 
+  function toggleLearnerGroup(ids: string[], label: string) {
+    if (!ids.length) return;
+    const nextSelection = toggleTextbookLearnerGroupSelection(selectedLearnerIds, ids);
+    if (!nextSelection) {
+      flash(`Cannot add all of ${label}; assignments are limited to ${MAX_TEXTBOOK_RECIPIENTS} learners. Clear some selections first.`, true);
+      return;
+    }
+    setSelectedLearnerIds(nextSelection);
+  }
+
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selectedLearnerIds.length || !title.trim()) {
@@ -219,6 +231,46 @@ export function TextbooksView({ ws, flash }: Gate) {
     } finally {
       setRemovingId("");
     }
+  }
+
+  function downloadAllocations() {
+    const columns = [
+      "Textbook",
+      "Author / Publisher",
+      "Subject",
+      "Learner",
+      "Grade",
+      "Stream / Class",
+      "Assigned by",
+      "Assigned date",
+      "Due date",
+      "Due status",
+      "Shared with learners",
+      "Learner note",
+    ];
+    const cell = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+    const rows = filteredAssignments.map((book) => [
+      book.title,
+      book.author,
+      book.subjectName,
+      ws.me.role === "student" ? ws.me.fullName : book.learnerName,
+      book.gradeName,
+      book.streamName,
+      book.assignedByName,
+      new Date(book.assignedAt).toLocaleDateString(),
+      book.dueDate ?? "",
+      dueMeta(book.dueDate)?.label ?? (book.dueDate ? "Due date unavailable" : "No due date"),
+      book.sharedWithCount,
+      book.notes,
+    ].map(cell).join(","));
+    const csv = `\uFEFF${[columns.map(cell).join(","), ...rows].join("\r\n")}\r\n`;
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `mukuyu-textbook-allocations-${new Date().toISOString().slice(0, 10)}.csv`;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    flash(`Downloaded ${filteredAssignments.length} textbook allocation ${filteredAssignments.length === 1 ? "row" : "rows"}.`);
   }
 
   return (
@@ -348,6 +400,51 @@ export function TextbooksView({ ws, flash }: Gate) {
                 >
                   Clear selection
                 </button>
+              </div>
+              <div className="mt-3 rounded-lg border border-line bg-paper/70 p-3">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <p className="text-xs font-bold uppercase tracking-wide text-navy">Quick-select groups</p>
+                  <p className="text-xs text-muted">Tap a group to add everyone; tap it again to remove that group.</p>
+                </div>
+                <div className="mt-2 space-y-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="mr-1 text-xs font-semibold text-muted">Grades</span>
+                    {gradeOptions.map((grade) => {
+                      const ids = learners.filter((learner) => learner.gradeId === grade.id).map((learner) => learner.id);
+                      const count = ids.filter((id) => selectedLearnerSet.has(id)).length;
+                      return <button key={grade.id} type="button" aria-pressed={count === ids.length}
+                        className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${count === ids.length ? "border-info bg-info/10 text-info" : "border-line bg-card text-navy"}`}
+                        onClick={() => toggleLearnerGroup(ids, grade.name)}>
+                        {grade.name} · {count}/{ids.length}
+                      </button>;
+                    })}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="mr-1 text-xs font-semibold text-muted">Streams</span>
+                    {streamOptions.map((stream) => {
+                      const ids = learners.filter((learner) => learner.streamId === stream.id && (gradeFilter === "all" || learner.gradeId === gradeFilter)).map((learner) => learner.id);
+                      const count = ids.filter((id) => selectedLearnerSet.has(id)).length;
+                      return <button key={stream.id} type="button" aria-pressed={count === ids.length}
+                        className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${count === ids.length ? "border-info bg-info/10 text-info" : "border-line bg-card text-navy"}`}
+                        onClick={() => toggleLearnerGroup(ids, stream.name)}>
+                        {stream.name} · {count}/{ids.length}
+                      </button>;
+                    })}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="mr-1 text-xs font-semibold text-muted">Classes</span>
+                    {classOptions.map((item) => {
+                      const [gradeId, streamId] = item.id.split("::");
+                      const ids = learners.filter((learner) => learner.gradeId === gradeId && learner.streamId === streamId).map((learner) => learner.id);
+                      const count = ids.filter((id) => selectedLearnerSet.has(id)).length;
+                      return <button key={item.id} type="button" aria-pressed={count === ids.length}
+                        className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${count === ids.length ? "border-info bg-info/10 text-info" : "border-line bg-card text-navy"}`}
+                        onClick={() => toggleLearnerGroup(ids, item.name)}>
+                        {item.name} · {count}/{ids.length}
+                      </button>;
+                    })}
+                  </div>
+                </div>
               </div>
               <p className="mt-2 text-xs text-muted" role="status">
                 Showing {filteredLearners.length} of {workspace.learners.length} authorized learners
@@ -502,12 +599,21 @@ export function TextbooksView({ ws, flash }: Gate) {
                 : "Book assignments visible within your authorized school scope. Shared books show every learner who received the same title."}
             </p>
           </div>
-          {workspace ? (
-            <span className="rounded-full border border-line bg-card px-3 py-1 text-xs font-semibold text-muted">
-              {filteredAssignments.length} of {assignments.length}{" "}
-              {assignments.length === 1 ? "book" : "books"}
-            </span>
-          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            {workspace ? (
+              <span className="rounded-full border border-line bg-card px-3 py-1 text-xs font-semibold text-muted">
+                {filteredAssignments.length} of {assignments.length}{" "}
+                {assignments.length === 1 ? "book" : "books"}
+              </span>
+            ) : null}
+            {filteredAssignments.length ? (
+              <button type="button" onClick={downloadAllocations}
+                className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-card px-3 text-sm font-semibold text-navy hover:bg-paper"
+                aria-label={`Download ${filteredAssignments.length} textbook allocation rows as CSV`}>
+                <Download size={16} aria-hidden="true" /> Download allocation list (CSV)
+              </button>
+            ) : null}
+          </div>
         </div>
 
         {workspace && ws.me.role !== "student" && assignments.length ? (
