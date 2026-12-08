@@ -1,4 +1,5 @@
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { BookOpen, ArrowRight } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { SchoolIntelligenceCenter } from "@/components/school/school-intelligence-center";
 import { PeriodBar } from "@/components/school/period-bar";
@@ -440,6 +441,16 @@ export function DashboardView({ ws: sourceWs, refresh, flash, beginActivity, unr
           </div>
         </div>
       </section>
+      {onOpenView && (ws.me.role === "teacher" || isAdmin(ws.me.role)) ? <button
+        type="button"
+        onClick={() => onOpenView("textbooks")}
+        className="group flex w-full items-center gap-4 rounded-2xl border border-info/20 bg-gradient-to-r from-card via-card to-info/5 p-4 text-left shadow-card transition hover:border-info/40 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-info sm:p-5"
+        aria-label="Open textbooks to assign books to learners"
+      >
+        <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-navy text-paper"><BookOpen size={23} aria-hidden="true" /></span>
+        <span className="min-w-0 flex-1"><span className="block font-serif text-xl text-navy">Textbooks</span><span className="mt-1 block text-sm text-muted">Assign books to learners in your teaching scope and review current assignments.</span></span>
+        <ArrowRight className="shrink-0 text-info transition group-hover:translate-x-1" size={20} aria-hidden="true" />
+      </button> : null}
       <section className="space-y-3" aria-label={`Mean comparison for ${selectedTerm?.name ?? "selected term"}, ${scopeLabel}`}>
         <div><h2 className="font-serif text-xl text-navy">School mean by year · {selectedTerm?.name ?? "selected term"}</h2><p className="mt-1 text-sm text-muted">Compare the same term and grade/stream scope across years. Select a year above to open its detailed dashboard results.</p></div>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">

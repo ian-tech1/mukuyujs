@@ -1,0 +1,303 @@
+import { useCallback, useEffect, useState } from "react";
+import { BookOpen, CalendarDays, GraduationCap, RefreshCw } from "lucide-react";
+import { Field, inputClass, btnClass } from "@/components/school/gate";
+import type { Gate } from "@/components/school/gate";
+import { errText } from "@/components/school/error-text";
+import { createTextbookAssignment, getTextbookWorkspace } from "@/lib/school/api";
+import type { TextbookWorkspace } from "@/lib/school/model";
+
+export function TextbooksView({ ws, flash }: Gate) {
+  const [workspace, setWorkspace] = useState<TextbookWorkspace | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [learnerId, setLearnerId] = useState("");
+  const [title, setTitle] = useState("");
+  const [author, setAuthor] = useState("");
+  const [subjectId, setSubjectId] = useState("");
+  const [dueDate, setDueDate] = useState("");
+  const [notes, setNotes] = useState("");
+  const [loadError, setLoadError] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError("");
+    try {
+      setWorkspace(await getTextbookWorkspace({ data: {} }));
+    } catch (error) {
+      setLoadError(errText(error));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!learnerId || !title.trim()) {
+      flash("Choose a learner and enter a textbook title.", true);
+      return;
+    }
+    setSaving(true);
+    try {
+      await createTextbookAssignment({
+        data: { learnerId, title, author, subjectId, dueDate, notes },
+      });
+      setTitle("");
+      setAuthor("");
+      setSubjectId("");
+      setDueDate("");
+      setNotes("");
+      flash("Textbook assigned successfully.");
+      await load();
+    } catch (error) {
+      flash(errText(error), true);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="mx-auto w-full max-w-6xl space-y-5" aria-labelledby="textbooks-title">
+      <header className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-line bg-card p-5 shadow-card">
+        <div className="flex items-start gap-3">
+          <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-navy text-paper">
+            <BookOpen size={24} aria-hidden="true" />
+          </span>
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-muted">
+              Mukuyu Junior School
+            </p>
+            <h1 id="textbooks-title" className="mt-1 font-serif text-2xl text-navy">
+              Textbooks
+            </h1>
+            <p className="mt-1 max-w-2xl text-sm text-muted">
+              Teachers can assign book details to learners in their teaching scope. Learners see
+              only books linked to their own account.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-card px-3 text-sm font-semibold text-navy"
+          onClick={() => void load()}
+          disabled={loading}
+        >
+          <RefreshCw size={16} aria-hidden="true" /> Refresh
+        </button>
+      </header>
+
+      {loadError ? (
+        <p className="rounded-xl border border-bad/30 bg-bad/5 p-4 text-sm text-bad" role="alert">
+          {loadError}
+        </p>
+      ) : null}
+      {loading && !workspace ? (
+        <p className="rounded-xl border border-line bg-card p-5 text-sm text-muted" role="status">
+          Loading textbook assignments…
+        </p>
+      ) : null}
+
+      {workspace?.canAssign ? (
+        <form onSubmit={submit} className="rounded-2xl border border-line bg-card p-5 shadow-card">
+          <div className="mb-4 flex items-start gap-3">
+            <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-brass-soft text-navy">
+              <GraduationCap size={20} aria-hidden="true" />
+            </span>
+            <div>
+              <h2 className="font-serif text-xl text-navy">Assign a textbook</h2>
+              <p className="mt-1 text-sm text-muted">
+                Learner choices are restricted to classes you are assigned to teach.
+              </p>
+            </div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <Field label="Learner">
+              <select
+                className={inputClass}
+                required
+                value={learnerId}
+                onChange={(event) => setLearnerId(event.target.value)}
+              >
+                <option value="">Choose a learner</option>
+                {workspace.learners.map((learner) => (
+                  <option key={learner.id} value={learner.id}>
+                    {learner.fullName} · {learner.gradeName} {learner.streamName}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Textbook title">
+              <input
+                className={inputClass}
+                required
+                maxLength={160}
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                placeholder="e.g. Integrated Science Learner’s Book"
+              />
+            </Field>
+            <Field label="Author (optional)">
+              <input
+                className={inputClass}
+                maxLength={120}
+                value={author}
+                onChange={(event) => setAuthor(event.target.value)}
+                placeholder="Author or publisher"
+              />
+            </Field>
+            <Field label={workspace.subjectRequired ? "Subject (required)" : "Subject (optional)"}>
+              <select
+                className={inputClass}
+                required={workspace.subjectRequired}
+                value={subjectId}
+                onChange={(event) => setSubjectId(event.target.value)}
+              >
+                <option value="">
+                  {workspace.subjectRequired ? "Choose an assigned subject" : "No subject selected"}
+                </option>
+                {workspace.subjects.map((subject) => (
+                  <option key={subject.id} value={subject.id}>
+                    {subject.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Return / completion date (optional)">
+              <input
+                className={inputClass}
+                type="date"
+                value={dueDate}
+                onChange={(event) => setDueDate(event.target.value)}
+              />
+            </Field>
+            <Field label="Note for the learner (optional)">
+              <input
+                className={inputClass}
+                maxLength={500}
+                value={notes}
+                onChange={(event) => setNotes(event.target.value)}
+                placeholder="Page range or reading instruction"
+              />
+            </Field>
+          </div>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <button
+              className={btnClass}
+              type="submit"
+              disabled={saving || !workspace.learners.length}
+            >
+              {saving ? "Assigning…" : "Assign textbook"}
+            </button>
+            {!workspace.learners.length ? (
+              <p className="text-sm text-muted">
+                No active learners are currently available in your assigned classes.
+              </p>
+            ) : null}
+          </div>
+        </form>
+      ) : null}
+
+      <section aria-labelledby="assigned-books-title" className="space-y-3">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h2 id="assigned-books-title" className="font-serif text-xl text-navy">
+              {ws.me.role === "student" ? "Books assigned to you" : "Assigned textbooks"}
+            </h2>
+            <p className="mt-1 text-sm text-muted">
+              {ws.me.role === "student"
+                ? "This list is private to your learner account."
+                : "Book assignments visible within your authorized school scope."}
+            </p>
+          </div>
+          {workspace ? (
+            <span className="rounded-full border border-line bg-card px-3 py-1 text-xs font-semibold text-muted">
+              {workspace.assignments.length} {workspace.assignments.length === 1 ? "book" : "books"}
+            </span>
+          ) : null}
+        </div>
+        {workspace?.assignments.length ? (
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {workspace.assignments.map((book) => (
+              <article
+                key={book.id}
+                className="rounded-2xl border border-line bg-card p-4 shadow-card"
+              >
+                <div className="flex items-start gap-3">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-info/10 text-info">
+                    <BookOpen size={19} aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <h3 className="break-words font-semibold text-navy">{book.title}</h3>
+                    {book.author ? (
+                      <p className="mt-0.5 text-sm text-muted">{book.author}</p>
+                    ) : null}
+                  </div>
+                </div>
+                <dl className="mt-4 grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
+                  {book.subjectName ? (
+                    <div>
+                      <dt className="text-xs text-muted">Subject</dt>
+                      <dd className="mt-0.5 font-medium">{book.subjectName}</dd>
+                    </div>
+                  ) : null}
+                  {ws.me.role !== "student" ? (
+                    <div>
+                      <dt className="text-xs text-muted">Learner</dt>
+                      <dd className="mt-0.5 font-medium">{book.learnerName}</dd>
+                    </div>
+                  ) : null}
+                  {ws.me.role !== "student" ? (
+                    <div>
+                      <dt className="text-xs text-muted">Class</dt>
+                      <dd className="mt-0.5 font-medium">
+                        {book.gradeName} · {book.streamName}
+                      </dd>
+                    </div>
+                  ) : null}
+                  <div>
+                    <dt className="text-xs text-muted">Assigned by</dt>
+                    <dd className="mt-0.5 font-medium">{book.assignedByName}</dd>
+                  </div>
+                  {book.dueDate ? (
+                    <div>
+                      <dt className="text-xs text-muted">Due</dt>
+                      <dd className="mt-0.5 inline-flex items-center gap-1 font-medium">
+                        <CalendarDays size={14} aria-hidden="true" />
+                        {book.dueDate}
+                      </dd>
+                    </div>
+                  ) : null}
+                </dl>
+                {book.notes ? (
+                  <p className="mt-3 rounded-lg bg-paper px-3 py-2 text-sm text-ink">
+                    {book.notes}
+                  </p>
+                ) : null}
+                <p className="mt-3 text-xs text-muted">
+                  Assigned {new Date(book.assignedAt).toLocaleDateString()}
+                </p>
+              </article>
+            ))}
+          </div>
+        ) : workspace && !loading ? (
+          <div className="rounded-2xl border border-dashed border-line bg-card px-5 py-10 text-center">
+            <BookOpen size={28} className="mx-auto text-muted" aria-hidden="true" />
+            <p className="mt-3 font-semibold text-navy">
+              {ws.me.role === "student"
+                ? "No textbooks have been assigned yet"
+                : "No textbook assignments yet"}
+            </p>
+            <p className="mt-1 text-sm text-muted">
+              {ws.me.role === "student"
+                ? "Your teacher’s assignments will appear here."
+                : "Assign a book above; learners will see it in their own portal."}
+            </p>
+          </div>
+        ) : null}
+      </section>
+    </section>
+  );
+}

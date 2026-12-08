@@ -1,0 +1,111 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { Assignment, Me, Role } from "./model.ts";
+import { canAssignTextbook, canViewTextbookAssignment, visibleViews } from "./model.ts";
+import { DEFAULT_ROLE_ACCESS } from "./role-access.ts";
+
+function actor(role: Role, id = "teacher-1"): Me {
+  return {
+    id,
+    email: `${id}@school.test`,
+    fullName: id,
+    role,
+    active: true,
+    learnerId: null,
+    privSettings: false,
+    privStaff: false,
+    privImport: false,
+    privCalendar: false,
+    isDeputy: false,
+  };
+}
+
+const learner = { gradeId: "g7", streamId: "g7n" };
+const assignment = (overrides: Partial<Assignment> = {}): Assignment => ({
+  id: "a1",
+  userId: "teacher-1",
+  kind: "class_teacher",
+  gradeId: "g7",
+  streamId: "g7n",
+  subjectId: null,
+  ...overrides,
+});
+
+test("textbooks appear for students and teachers but not parents", () => {
+  assert.ok(visibleViews(actor("student"), DEFAULT_ROLE_ACCESS).includes("textbooks"));
+  assert.ok(visibleViews(actor("teacher"), DEFAULT_ROLE_ACCESS).includes("textbooks"));
+  assert.ok(!visibleViews(actor("parent"), DEFAULT_ROLE_ACCESS).includes("textbooks"));
+});
+
+test("class teachers can assign only in their own stream", () => {
+  assert.equal(canAssignTextbook(actor("teacher"), [assignment()], learner), true);
+  assert.equal(
+    canAssignTextbook(actor("teacher"), [assignment()], { gradeId: "g7", streamId: "g7s" }),
+    false,
+  );
+  assert.equal(
+    canAssignTextbook(actor("teacher"), [assignment({ gradeId: "g8" })], learner),
+    false,
+  );
+});
+
+test("subject teachers require their assigned subject and class scope", () => {
+  const subjectAssignment = assignment({
+    kind: "subject_teacher",
+    streamId: null,
+    subjectId: "math",
+  });
+  assert.equal(canAssignTextbook(actor("teacher"), [subjectAssignment], learner, "math"), true);
+  assert.equal(canAssignTextbook(actor("teacher"), [subjectAssignment], learner, "eng"), false);
+  assert.equal(
+    canAssignTextbook(
+      actor("teacher"),
+      [assignment({ ...subjectAssignment, gradeId: "g8" })],
+      learner,
+      "math",
+    ),
+    false,
+  );
+});
+
+test("DOS scope and assigned teacher identity are enforced", () => {
+  assert.equal(
+    canAssignTextbook(
+      actor("teacher"),
+      [assignment({ kind: "dos", streamId: null, subjectId: null })],
+      learner,
+    ),
+    true,
+  );
+  assert.equal(
+    canAssignTextbook(
+      actor("teacher"),
+      [assignment({ kind: "dos", gradeId: "g8", streamId: null, subjectId: null })],
+      learner,
+    ),
+    false,
+  );
+  assert.equal(
+    canAssignTextbook(actor("teacher"), [assignment({ userId: "another-teacher" })], learner),
+    false,
+  );
+  assert.equal(
+    canAssignTextbook({ ...actor("teacher"), active: false }, [assignment()], learner),
+    false,
+  );
+});
+
+test("school administrators can assign, but students cannot", () => {
+  assert.equal(canAssignTextbook(actor("admin"), [], learner), true);
+  assert.equal(canAssignTextbook(actor("student"), [], learner), false);
+});
+
+test("students can view only textbook assignments for their server-linked learner ID", () => {
+  const student = { ...actor("student"), learnerId: "learner-a" };
+  assert.equal(canViewTextbookAssignment(student, [], learner, "learner-a"), true);
+  assert.equal(canViewTextbookAssignment(student, [], learner, "learner-b"), false);
+  assert.equal(
+    canViewTextbookAssignment({ ...student, learnerId: null }, [], learner, "learner-a"),
+    false,
+  );
+});

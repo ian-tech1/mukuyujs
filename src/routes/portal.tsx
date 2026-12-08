@@ -19,6 +19,7 @@ import { StaffView } from "@/components/school/staff-view";
 import { StudentsProgressView } from "@/components/school/students-progress-view";
 import { TimetableView } from "@/components/school/timetable-view";
 import { SchoolServicesView } from "@/components/school/school-services-view";
+import { TextbooksView } from "@/components/school/textbooks-view";
 import { QrParentFeedbackInbox } from "@/components/school/qr-parent-feedback-inbox";
 import { StaffMusicDock } from "@/components/school/music-dock";
 import { OfflineCachePanel } from "@/components/school/offline-cache-panel";
@@ -49,6 +50,7 @@ const LABELS: Record<string, string> = {
   "parent-feedback": "Parents Feedback",
   settings: "Settings",
   results: "My results",
+  textbooks: "Textbooks",
 };
 
 const MAIN_TAB_OPENING_VIEWS = new Set([
@@ -68,6 +70,7 @@ const MAIN_TAB_OPENING_VIEWS = new Set([
   "newsletters",
   "settings",
   "results",
+  "textbooks",
 ]);
 
 const ACTIVITY_NOTES: Record<string, string> = {
@@ -87,6 +90,7 @@ const ACTIVITY_NOTES: Record<string, string> = {
   "parent-feedback": "Loading feedback submitted by parents.",
   settings: "Opening school settings and the welcome-page designer.",
   results: "Loading your results and report information.",
+  textbooks: "Opening learner textbook assignments.",
 };
 
 const browserOfflineStore = new BrowserOfflineStore();
@@ -668,6 +672,7 @@ function PortalPage() {
             {current === "newsletters" ? <CommunicationsView key={`${ws.me.id}:newsletters`} {...gate} section="newsletters" onCountsChanged={refreshCommunicationCounts} /> : null}
             {current === "timetable" ? <TimetableView {...gate} /> : null}
             {current === "services" ? <SchoolServicesView key={`${ws.me.id}:services`} {...gate} /> : null}
+            {current === "textbooks" ? <TextbooksView key={`${ws.me.id}:textbooks`} {...gate} /> : null}
             {current === "parent-feedback" ? <QrParentFeedbackInbox key={`${ws.me.id}:parent-feedback`} flash={flash} actorId={ws.me.id} /> : null}
             {current === "settings" ? <SettingsView {...gate} /> : null}
             {current === "results" ? <ResultsView {...gate} /> : null}
