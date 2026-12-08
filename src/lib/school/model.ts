@@ -162,6 +162,21 @@ export type TextbookLearnerOption = {
   streamName: string;
 };
 export const MAX_TEXTBOOK_RECIPIENTS = 200;
+export function toggleTextbookLearnerGroupSelection(
+  selectedIds: string[],
+  groupIds: string[],
+  maximum = MAX_TEXTBOOK_RECIPIENTS,
+): string[] | null {
+  const selected = new Set(selectedIds);
+  const group = [...new Set(groupIds)];
+  if (!group.length) return selectedIds;
+  if (group.every((id) => selected.has(id))) {
+    return selectedIds.filter((id) => !group.includes(id));
+  }
+  const additions = group.filter((id) => !selected.has(id));
+  if (selectedIds.length + additions.length > maximum) return null;
+  return [...new Set([...selectedIds, ...group])];
+}
 export type TextbookRecord = {
   id: string;
   assignmentGroupId: string | null;

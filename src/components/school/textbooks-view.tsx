@@ -19,6 +19,7 @@ import {
 } from "@/lib/school/api";
 import {
   MAX_TEXTBOOK_RECIPIENTS,
+  toggleTextbookLearnerGroupSelection,
   type TextbookRecord,
   type TextbookWorkspace,
 } from "@/lib/school/model";
@@ -165,6 +166,16 @@ export function TextbooksView({ ws, flash }: Gate) {
       return;
     }
     setSelectedLearnerIds((current) => [...new Set([...current, ...visibleLearnerIds])]);
+  }
+
+  function toggleLearnerGroup(ids: string[], label: string) {
+    if (!ids.length) return;
+    const nextSelection = toggleTextbookLearnerGroupSelection(selectedLearnerIds, ids);
+    if (!nextSelection) {
+      flash(`Cannot add all of ${label}; assignments are limited to ${MAX_TEXTBOOK_RECIPIENTS} learners. Clear some selections first.`, true);
+      return;
+    }
+    setSelectedLearnerIds(nextSelection);
   }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -348,6 +359,51 @@ export function TextbooksView({ ws, flash }: Gate) {
                 >
                   Clear selection
                 </button>
+              </div>
+              <div className="mt-3 rounded-lg border border-line bg-paper/70 p-3">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <p className="text-xs font-bold uppercase tracking-wide text-navy">Quick-select groups</p>
+                  <p className="text-xs text-muted">Tap a group to add everyone; tap it again to remove that group.</p>
+                </div>
+                <div className="mt-2 space-y-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="mr-1 text-xs font-semibold text-muted">Grades</span>
+                    {gradeOptions.map((grade) => {
+                      const ids = learners.filter((learner) => learner.gradeId === grade.id).map((learner) => learner.id);
+                      const count = ids.filter((id) => selectedLearnerSet.has(id)).length;
+                      return <button key={grade.id} type="button" aria-pressed={count === ids.length}
+                        className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${count === ids.length ? "border-info bg-info/10 text-info" : "border-line bg-card text-navy"}`}
+                        onClick={() => toggleLearnerGroup(ids, grade.name)}>
+                        {grade.name} · {count}/{ids.length}
+                      </button>;
+                    })}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="mr-1 text-xs font-semibold text-muted">Streams</span>
+                    {streamOptions.map((stream) => {
+                      const ids = learners.filter((learner) => learner.streamId === stream.id && (gradeFilter === "all" || learner.gradeId === gradeFilter)).map((learner) => learner.id);
+                      const count = ids.filter((id) => selectedLearnerSet.has(id)).length;
+                      return <button key={stream.id} type="button" aria-pressed={count === ids.length}
+                        className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${count === ids.length ? "border-info bg-info/10 text-info" : "border-line bg-card text-navy"}`}
+                        onClick={() => toggleLearnerGroup(ids, stream.name)}>
+                        {stream.name} · {count}/{ids.length}
+                      </button>;
+                    })}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="mr-1 text-xs font-semibold text-muted">Classes</span>
+                    {classOptions.map((item) => {
+                      const [gradeId, streamId] = item.id.split("::");
+                      const ids = learners.filter((learner) => learner.gradeId === gradeId && learner.streamId === streamId).map((learner) => learner.id);
+                      const count = ids.filter((id) => selectedLearnerSet.has(id)).length;
+                      return <button key={item.id} type="button" aria-pressed={count === ids.length}
+                        className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${count === ids.length ? "border-info bg-info/10 text-info" : "border-line bg-card text-navy"}`}
+                        onClick={() => toggleLearnerGroup(ids, item.name)}>
+                        {item.name} · {count}/{ids.length}
+                      </button>;
+                    })}
+                  </div>
+                </div>
               </div>
               <p className="mt-2 text-xs text-muted" role="status">
                 Showing {filteredLearners.length} of {workspace.learners.length} authorized learners
