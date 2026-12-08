@@ -25,7 +25,7 @@ import { MAX_EXPANDED_BACKUP_JSON_BYTES, MAX_GZIPPED_BACKUP_BASE64_CHARS, MAX_GZ
 import { isValidSchoolAppIconDataUrl } from "@/lib/school/app-icon";
 import { nextQrFeedbackStatus } from "@/lib/school/qr-feedback-status";
 import { applyDesktopSyncResponse, createDesktopPairingCode as createPairCode, getDesktopLocalSyncChanges as buildLocalSyncChanges, listDesktopLocalConflicts, listDesktopSyncDevices as listSyncDevices, resolveDesktopLocalConflict, revokeDesktopSyncDevice as revokeSyncDevice } from "@/lib/school/offline-sync";
-import { canAssignTextbook, canAssignTextbookToAll, canViewTextbookAssignment, MAX_TEXTBOOK_RECIPIENTS, type TextbookWorkspace } from "@/lib/school/model";
+import { canAssignTextbook, canAssignTextbookToAll, canDeleteTextbookAssignment, canViewTextbookAssignment, MAX_TEXTBOOK_RECIPIENTS, type TextbookWorkspace } from "@/lib/school/model";
 
 type SessionData = { userId: string; v: number };
 let spotifyTokenCache: { accessToken: string; expiresAt: number } | null = null;
@@ -4947,7 +4947,8 @@ type TextbookLearnerDb = { id: string; fullName: string; gradeId: string; stream
 type TextbookRecordDb = {
   id: string; learnerId: string; learnerName: string; gradeId: string; streamId: string; gradeName: string; streamName: string;
   subjectId: string | null; title: string; author: string; subjectName: string; dueDate: string | null; notes: string;
-  assignedAt: string; assignedByName: string;
+  assignedAt: string; assignedByName: string; assignedById: string | null;
+  assignmentGroupId: string | null; sharedWithCount: number;
 };
 
 export const getTextbookWorkspace = createServerFn({ method: "GET" })
@@ -4983,7 +4984,9 @@ export const getTextbookWorkspace = createServerFn({ method: "GET" })
       : subjectRows;
     const candidateById = new Map(roster.map((learner) => [learner.id, learner]));
     const recordRows = await sql<TextbookRecordDb>`
-      select b.id, b.learner_id as "learnerId", l.full_name as "learnerName", l.grade_id as "gradeId", l.stream_id as "streamId",
+      select b.id, b.assignment_group_id as "assignmentGroupId", b.assigned_by as "assignedById",
+        coalesce((select count(*)::int from learner_textbook_assignments g where g.assignment_group_id is not null and g.assignment_group_id = b.assignment_group_id), 1) as "sharedWithCount",
+        b.learner_id as "learnerId", l.full_name as "learnerName", l.grade_id as "gradeId", l.stream_id as "streamId",
         g.name as "gradeName", s.name as "streamName", b.subject_id as "subjectId", b.title, b.author,
         coalesce(sub.name, '') as "subjectName", b.due_date::text as "dueDate", b.notes,
         b.assigned_at::text as "assignedAt", coalesce(u.full_name, 'School staff') as "assignedByName"
@@ -5009,10 +5012,13 @@ export const getTextbookWorkspace = createServerFn({ method: "GET" })
       learners: allowedLearners.map(({ id, fullName, gradeName, streamName }) => ({ id, fullName, gradeName, streamName })),
       subjects: allowedSubjects,
       assignments: visibleAssignments.map((record) => ({
-        id: record.id, learnerId: record.learnerId, learnerName: record.learnerName,
+        id: record.id, assignmentGroupId: record.assignmentGroupId,
+        sharedWithCount: record.sharedWithCount,
+        learnerId: record.learnerId, learnerName: record.learnerName,
         gradeName: record.gradeName, streamName: record.streamName, title: record.title,
         author: record.author, subjectName: record.subjectName, dueDate: record.dueDate,
         notes: record.notes, assignedAt: record.assignedAt, assignedByName: record.assignedByName,
+        canDelete: canDeleteTextbookAssignment(me, record.assignedById, true),
       })),
     };
   });
@@ -5058,17 +5064,53 @@ export const createTextbookAssignment = createServerFn({ method: "POST" })
       const subject = await sql<{ id: string }>`select id from subjects where id = ${subjectId}`;
       if (!subject[0]) throw new Error("Choose a valid subject.");
     }
+    const assignmentGroupId = newId("tbg");
     const ids = await sql.transaction(async (tx) => {
       const created: string[] = [];
       for (const learnerId of learnerIds) {
         const id = newId("tbk");
         await tx`
           insert into learner_textbook_assignments
-            (id, learner_id, title, author, subject_id, due_date, notes, assigned_by)
-          values (${id}, ${learnerId}, ${title}, ${author}, ${subjectId || null}, ${dueDate || null}::date, ${notes}, ${me.id})`;
+            (id, learner_id, assignment_group_id, title, author, subject_id, due_date, notes, assigned_by)
+          values (${id}, ${learnerId}, ${assignmentGroupId}, ${title}, ${author}, ${subjectId || null}, ${dueDate || null}::date, ${notes}, ${me.id})`;
         created.push(id);
       }
       return created;
     });
-    return { ok: true, ids, count: ids.length };
+    return { ok: true, ids, count: ids.length, assignmentGroupId };
+  });
+
+export const deleteTextbookAssignment = createServerFn({ method: "POST" })
+  .validator((input: { id: string; wholeGroup?: boolean }) => input)
+  .handler(async ({ data }) => {
+    const me = await requireActor();
+    if (me.role !== "teacher" && !isAdmin(me.role)) throw new Error("Only a teacher or school administrator can remove a textbook assignment.");
+    const id = String(data.id ?? "").trim();
+    if (!id) throw new Error("Choose a textbook assignment to remove.");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: string; learnerId: string; gradeId: string; streamId: string; subjectId: string | null;
+      assignmentGroupId: string | null; assignedById: string | null;
+    }>`
+      select b.id, b.learner_id as "learnerId", l.grade_id as "gradeId", l.stream_id as "streamId",
+        b.subject_id as "subjectId", b.assignment_group_id as "assignmentGroupId", b.assigned_by as "assignedById"
+      from learner_textbook_assignments b join learners l on l.id = b.learner_id
+      where b.id = ${id}`;
+    const record = rows[0];
+    if (!record) throw new Error("That textbook assignment was not found.");
+    const assignments = me.role === "teacher" ? await serviceAssignments(sql, me) : [];
+    const canView = canViewTextbookAssignment(me, assignments, record, record.learnerId, record.subjectId ?? "");
+    if (!canDeleteTextbookAssignment(me, record.assignedById, canView)) {
+      throw new Error("You can only remove textbook assignments you created.");
+    }
+    if (data.wholeGroup && record.assignmentGroupId) {
+      const removed = await sql<{ id: string }>`
+        delete from learner_textbook_assignments
+        where assignment_group_id = ${record.assignmentGroupId}
+          and (${me.role !== "teacher"} or assigned_by = ${me.id})
+        returning id`;
+      return { ok: true, count: removed.length };
+    }
+    await sql`delete from learner_textbook_assignments where id = ${record.id}`;
+    return { ok: true, count: 1 };
   });

@@ -4,6 +4,7 @@ import type { Assignment, Me, Role } from "./model.ts";
 import {
   canAssignTextbook,
   canAssignTextbookToAll,
+  canDeleteTextbookAssignment,
   canViewTextbookAssignment,
   visibleViews,
 } from "./model.ts";
@@ -135,6 +136,18 @@ test("students can view only textbook assignments for their server-linked learne
   assert.equal(canViewTextbookAssignment(student, [], learner, "learner-b"), false);
   assert.equal(
     canViewTextbookAssignment({ ...student, learnerId: null }, [], learner, "learner-a"),
+    false,
+  );
+});
+
+test("only the assigning teacher or an administrator can revoke a book", () => {
+  assert.equal(canDeleteTextbookAssignment(actor("teacher"), "teacher-1", true), true);
+  assert.equal(canDeleteTextbookAssignment(actor("teacher"), "teacher-2", true), false);
+  assert.equal(canDeleteTextbookAssignment(actor("teacher"), "teacher-1", false), false);
+  assert.equal(canDeleteTextbookAssignment(actor("admin"), "teacher-2", true), true);
+  assert.equal(canDeleteTextbookAssignment(actor("student"), "teacher-1", true), false);
+  assert.equal(
+    canDeleteTextbookAssignment({ ...actor("teacher"), active: false }, "teacher-1", true),
     false,
   );
 });

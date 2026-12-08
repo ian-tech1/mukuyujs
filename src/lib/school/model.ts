@@ -157,6 +157,8 @@ export type TextbookLearnerOption = { id: string; fullName: string; gradeName: s
 export const MAX_TEXTBOOK_RECIPIENTS = 200;
 export type TextbookRecord = {
   id: string;
+  assignmentGroupId: string | null;
+  sharedWithCount: number;
   learnerId: string;
   learnerName: string;
   gradeName: string;
@@ -168,6 +170,7 @@ export type TextbookRecord = {
   notes: string;
   assignedAt: string;
   assignedByName: string;
+  canDelete: boolean;
 };
 export type TextbookWorkspace = {
   canAssign: boolean;
@@ -658,6 +661,17 @@ export function canViewTextbookAssignment(
   if (!me.active) return false;
   if (me.role === "student") return Boolean(me.learnerId && me.learnerId === assignedLearnerId);
   return canAssignTextbook(me, assignments, learner, subjectId);
+}
+
+/** Only the staff member who created an assignment (or an administrator) can revoke it. */
+export function canDeleteTextbookAssignment(
+  me: Pick<Me, "id" | "role" | "active">,
+  assignedById: string | null,
+  canView: boolean,
+) {
+  if (!me.active || !canView) return false;
+  if (isAdmin(me.role)) return true;
+  return me.role === "teacher" && assignedById === me.id;
 }
 
 export function visibleViews(me: Me, policy: RoleAccessPolicy): string[] {
