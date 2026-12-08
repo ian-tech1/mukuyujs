@@ -4,13 +4,14 @@ import { Field, inputClass, btnClass } from "@/components/school/gate";
 import type { Gate } from "@/components/school/gate";
 import { errText } from "@/components/school/error-text";
 import { createTextbookAssignment, getTextbookWorkspace } from "@/lib/school/api";
-import type { TextbookWorkspace } from "@/lib/school/model";
+import { MAX_TEXTBOOK_RECIPIENTS, type TextbookWorkspace } from "@/lib/school/model";
 
 export function TextbooksView({ ws, flash }: Gate) {
   const [workspace, setWorkspace] = useState<TextbookWorkspace | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [learnerId, setLearnerId] = useState("");
+  const [selectedLearnerIds, setSelectedLearnerIds] = useState<string[]>([]);
+  const [learnerSearch, setLearnerSearch] = useState("");
   const [title, setTitle] = useState("");
   const [author, setAuthor] = useState("");
   const [subjectId, setSubjectId] = useState("");
@@ -34,23 +35,56 @@ export function TextbooksView({ ws, flash }: Gate) {
     void load();
   }, [load]);
 
-  async function submit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!learnerId || !title.trim()) {
-      flash("Choose a learner and enter a textbook title.", true);
+  const normalizedLearnerSearch = learnerSearch.trim().toLowerCase();
+  const filteredLearners = (workspace?.learners ?? []).filter((learner) =>
+    `${learner.fullName} ${learner.gradeName} ${learner.streamName}`
+      .toLowerCase()
+      .includes(normalizedLearnerSearch),
+  );
+  const visibleLearnerIds = filteredLearners.map((learner) => learner.id);
+  const selectedLearnerSet = new Set(selectedLearnerIds);
+  const allVisibleLearnersSelected =
+    visibleLearnerIds.length > 0 && visibleLearnerIds.every((id) => selectedLearnerSet.has(id));
+  const canSelectVisibleLearners =
+    selectedLearnerIds.length +
+      visibleLearnerIds.filter((id) => !selectedLearnerSet.has(id)).length <=
+    MAX_TEXTBOOK_RECIPIENTS;
+
+  function toggleVisibleLearners() {
+    if (allVisibleLearnersSelected) {
+      const visible = new Set(visibleLearnerIds);
+      setSelectedLearnerIds((current) => current.filter((id) => !visible.has(id)));
       return;
     }
+    if (!canSelectVisibleLearners) {
+      flash(`Select no more than ${MAX_TEXTBOOK_RECIPIENTS} learners per assignment.`, true);
+      return;
+    }
+    setSelectedLearnerIds((current) => [...new Set([...current, ...visibleLearnerIds])]);
+  }
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedLearnerIds.length || !title.trim()) {
+      flash("Choose one or more learners and enter a textbook title.", true);
+      return;
+    }
+    const assignedCount = selectedLearnerIds.length;
     setSaving(true);
     try {
       await createTextbookAssignment({
-        data: { learnerId, title, author, subjectId, dueDate, notes },
+        data: { learnerIds: selectedLearnerIds, title, author, subjectId, dueDate, notes },
       });
+      setSelectedLearnerIds([]);
+      setLearnerSearch("");
       setTitle("");
       setAuthor("");
       setSubjectId("");
       setDueDate("");
       setNotes("");
-      flash("Textbook assigned successfully.");
+      flash(
+        `Textbook assigned to ${assignedCount} ${assignedCount === 1 ? "learner" : "learners"}.`,
+      );
       await load();
     } catch (error) {
       flash(errText(error), true);
@@ -74,8 +108,8 @@ export function TextbooksView({ ws, flash }: Gate) {
               Textbooks
             </h1>
             <p className="mt-1 max-w-2xl text-sm text-muted">
-              Teachers can assign book details to learners in their teaching scope. Learners see
-              only books linked to their own account.
+              Teachers can share a textbook with several learners. Each learner sees only books
+              linked to their own account.
             </p>
           </div>
         </div>
@@ -109,26 +143,104 @@ export function TextbooksView({ ws, flash }: Gate) {
             <div>
               <h2 className="font-serif text-xl text-navy">Assign a textbook</h2>
               <p className="mt-1 text-sm text-muted">
-                Learner choices are restricted to classes you are assigned to teach.
+                Choose several learners to share the same book details. Each learner receives a
+                separate private assignment; learner choices are restricted to your teaching scope.
               </p>
             </div>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <Field label="Learner">
-              <select
-                className={inputClass}
-                required
-                value={learnerId}
-                onChange={(event) => setLearnerId(event.target.value)}
-              >
-                <option value="">Choose a learner</option>
-                {workspace.learners.map((learner) => (
-                  <option key={learner.id} value={learner.id}>
-                    {learner.fullName} · {learner.gradeName} {learner.streamName}
-                  </option>
-                ))}
-              </select>
-            </Field>
+            <fieldset className="min-w-0 lg:col-span-3">
+              <legend className="text-sm font-medium text-ink">
+                Learners ({selectedLearnerIds.length} selected)
+              </legend>
+              <p className="mt-1 text-xs text-muted">
+                Select up to {MAX_TEXTBOOK_RECIPIENTS} learners for one shared assignment.
+              </p>
+              <div className="mt-2 flex flex-wrap items-end gap-2">
+                <div className="w-full max-w-md">
+                  <Field label="Search learners">
+                    <input
+                      className={inputClass}
+                      type="search"
+                      value={learnerSearch}
+                      onChange={(event) => setLearnerSearch(event.target.value)}
+                      placeholder="Name, grade, or stream"
+                    />
+                  </Field>
+                </div>
+                <button
+                  className="inline-flex h-11 items-center justify-center rounded-md border border-line bg-card px-3 text-sm font-semibold text-ink disabled:opacity-50"
+                  type="button"
+                  onClick={toggleVisibleLearners}
+                  disabled={
+                    !allVisibleLearnersSelected &&
+                    (!visibleLearnerIds.length || !canSelectVisibleLearners)
+                  }
+                >
+                  {allVisibleLearnersSelected ? "Clear visible" : "Select visible"}
+                </button>
+                <button
+                  className="inline-flex h-11 items-center justify-center rounded-md border border-line bg-card px-3 text-sm font-semibold text-ink disabled:opacity-50"
+                  type="button"
+                  onClick={() => setSelectedLearnerIds([])}
+                  disabled={!selectedLearnerIds.length}
+                >
+                  Clear selection
+                </button>
+              </div>
+              <p className="mt-2 text-xs text-muted" role="status">
+                Showing {filteredLearners.length} of {workspace.learners.length} learners in your
+                authorized scope.
+              </p>
+              <div className="mt-2 max-h-60 space-y-1 overflow-y-auto rounded-md border border-line bg-card p-2">
+                {filteredLearners.map((learner) => {
+                  const checked = selectedLearnerSet.has(learner.id);
+                  return (
+                    <label
+                      key={learner.id}
+                      className="flex cursor-pointer items-start gap-3 rounded-md px-2 py-2 text-sm hover:bg-paper"
+                    >
+                      <input
+                        className="mt-0.5 size-4 accent-navy"
+                        type="checkbox"
+                        checked={checked}
+                        disabled={
+                          saving ||
+                          (!checked && selectedLearnerIds.length >= MAX_TEXTBOOK_RECIPIENTS)
+                        }
+                        onChange={(event) => {
+                          if (event.currentTarget.checked) {
+                            if (selectedLearnerIds.length >= MAX_TEXTBOOK_RECIPIENTS) {
+                              flash(
+                                `Select no more than ${MAX_TEXTBOOK_RECIPIENTS} learners per assignment.`,
+                                true,
+                              );
+                              return;
+                            }
+                            setSelectedLearnerIds((current) => [
+                              ...new Set([...current, learner.id]),
+                            ]);
+                          } else {
+                            setSelectedLearnerIds((current) =>
+                              current.filter((id) => id !== learner.id),
+                            );
+                          }
+                        }}
+                      />
+                      <span className="min-w-0">
+                        <span className="block font-medium text-ink">{learner.fullName}</span>
+                        <span className="block text-xs text-muted">
+                          {learner.gradeName} · {learner.streamName}
+                        </span>
+                      </span>
+                    </label>
+                  );
+                })}
+                {!filteredLearners.length ? (
+                  <p className="px-2 py-4 text-sm text-muted">No learners match this search.</p>
+                ) : null}
+              </div>
+            </fieldset>
             <Field label="Textbook title">
               <input
                 className={inputClass}
@@ -187,9 +299,11 @@ export function TextbooksView({ ws, flash }: Gate) {
             <button
               className={btnClass}
               type="submit"
-              disabled={saving || !workspace.learners.length}
+              disabled={saving || !selectedLearnerIds.length}
             >
-              {saving ? "Assigning…" : "Assign textbook"}
+              {saving
+                ? "Assigning…"
+                : `Assign to ${selectedLearnerIds.length} ${selectedLearnerIds.length === 1 ? "learner" : "learners"}`}
             </button>
             {!workspace.learners.length ? (
               <p className="text-sm text-muted">

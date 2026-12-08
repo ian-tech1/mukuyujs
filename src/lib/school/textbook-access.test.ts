@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Assignment, Me, Role } from "./model.ts";
-import { canAssignTextbook, canViewTextbookAssignment, visibleViews } from "./model.ts";
+import {
+  canAssignTextbook,
+  canAssignTextbookToAll,
+  canViewTextbookAssignment,
+  visibleViews,
+} from "./model.ts";
 import { DEFAULT_ROLE_ACCESS } from "./role-access.ts";
 
 function actor(role: Role, id = "teacher-1"): Me {
@@ -47,6 +52,19 @@ test("class teachers can assign only in their own stream", () => {
     canAssignTextbook(actor("teacher"), [assignment({ gradeId: "g8" })], learner),
     false,
   );
+});
+
+test("a shared textbook batch is allowed only when every learner is in scope", () => {
+  assert.equal(canAssignTextbookToAll(actor("teacher"), [assignment()], [learner, learner]), true);
+  assert.equal(
+    canAssignTextbookToAll(
+      actor("teacher"),
+      [assignment()],
+      [learner, { gradeId: "g7", streamId: "g7s" }],
+    ),
+    false,
+  );
+  assert.equal(canAssignTextbookToAll(actor("teacher"), [assignment()], []), false);
 });
 
 test("subject teachers require their assigned subject and class scope", () => {

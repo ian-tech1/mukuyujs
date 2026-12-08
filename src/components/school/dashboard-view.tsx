@@ -448,7 +448,7 @@ export function DashboardView({ ws: sourceWs, refresh, flash, beginActivity, unr
         aria-label="Open textbooks to assign books to learners"
       >
         <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-navy text-paper"><BookOpen size={23} aria-hidden="true" /></span>
-        <span className="min-w-0 flex-1"><span className="block font-serif text-xl text-navy">Textbooks</span><span className="mt-1 block text-sm text-muted">Assign books to learners in your teaching scope and review current assignments.</span></span>
+        <span className="min-w-0 flex-1"><span className="block font-serif text-xl text-navy">Textbooks</span><span className="mt-1 block text-sm text-muted">Share one textbook with several learners at once and review current assignments.</span></span>
         <ArrowRight className="shrink-0 text-info transition group-hover:translate-x-1" size={20} aria-hidden="true" />
       </button> : null}
       <section className="space-y-3" aria-label={`Mean comparison for ${selectedTerm?.name ?? "selected term"}, ${scopeLabel}`}>

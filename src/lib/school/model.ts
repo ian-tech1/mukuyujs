@@ -154,6 +154,7 @@ export type Assignment = {
   subjectId: string | null;
 };
 export type TextbookLearnerOption = { id: string; fullName: string; gradeName: string; streamName: string };
+export const MAX_TEXTBOOK_RECIPIENTS = 200;
 export type TextbookRecord = {
   id: string;
   learnerId: string;
@@ -636,6 +637,15 @@ export function canAssignTextbook(
     if (assignment.kind === "dos") return true;
     return (assignment.kind === "subject_teacher" || assignment.kind === "hod") && Boolean(subjectId) && assignment.subjectId === subjectId;
   });
+}
+
+export function canAssignTextbookToAll(
+  me: Pick<Me, "id" | "role" | "active">,
+  assignments: Array<Pick<Assignment, "userId" | "kind" | "gradeId" | "streamId" | "subjectId">>,
+  learners: Array<Pick<Learner, "gradeId" | "streamId">>,
+  subjectId = "",
+) {
+  return learners.length > 0 && learners.every((learner) => canAssignTextbook(me, assignments, learner, subjectId));
 }
 
 export function canViewTextbookAssignment(
