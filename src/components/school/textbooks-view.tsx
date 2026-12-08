@@ -69,6 +69,9 @@ export function TextbooksView({ ws, flash }: Gate) {
   const [removingId, setRemovingId] = useState("");
   const [selectedLearnerIds, setSelectedLearnerIds] = useState<string[]>([]);
   const [learnerSearch, setLearnerSearch] = useState("");
+  const [gradeFilter, setGradeFilter] = useState("all");
+  const [streamFilter, setStreamFilter] = useState("all");
+  const [classFilter, setClassFilter] = useState("all");
   const [title, setTitle] = useState("");
   const [author, setAuthor] = useState("");
   const [subjectId, setSubjectId] = useState("");
@@ -94,8 +97,23 @@ export function TextbooksView({ ws, flash }: Gate) {
     void load();
   }, [load]);
 
+  const learners = workspace?.learners ?? [];
+  const gradeOptions = [...new Map(learners.map((learner) => [learner.gradeId, learner.gradeName]))]
+    .map(([id, name]) => ({ id, name }));
+  const streamOptions = [...new Map(learners
+    .filter((learner) => gradeFilter === "all" || learner.gradeId === gradeFilter)
+    .map((learner) => [learner.streamId, learner.streamName]))]
+    .map(([id, name]) => ({ id, name }));
+  const classOptions = [...new Map(learners
+    .filter((learner) => gradeFilter === "all" || learner.gradeId === gradeFilter)
+    .filter((learner) => streamFilter === "all" || learner.streamId === streamFilter)
+    .map((learner) => [`${learner.gradeId}::${learner.streamId}`, `${learner.gradeName} · ${learner.streamName}`]))]
+    .map(([id, name]) => ({ id, name }));
   const normalizedLearnerSearch = learnerSearch.trim().toLowerCase();
-  const filteredLearners = (workspace?.learners ?? []).filter((learner) =>
+  const filteredLearners = learners.filter((learner) =>
+    (gradeFilter === "all" || learner.gradeId === gradeFilter) &&
+    (streamFilter === "all" || learner.streamId === streamFilter) &&
+    (classFilter === "all" || `${learner.gradeId}::${learner.streamId}` === classFilter) &&
     `${learner.fullName} ${learner.gradeName} ${learner.streamName}`
       .toLowerCase()
       .includes(normalizedLearnerSearch),
@@ -163,6 +181,9 @@ export function TextbooksView({ ws, flash }: Gate) {
       });
       setSelectedLearnerIds([]);
       setLearnerSearch("");
+      setGradeFilter("all");
+      setStreamFilter("all");
+      setClassFilter("all");
       setTitle("");
       setAuthor("");
       setSubjectId("");
@@ -283,6 +304,31 @@ export function TextbooksView({ ws, flash }: Gate) {
                     />
                   </Field>
                 </div>
+                <Field label="Grade">
+                  <select className={`${inputClass} min-w-36`} value={gradeFilter} onChange={(event) => {
+                    setGradeFilter(event.target.value);
+                    setStreamFilter("all");
+                    setClassFilter("all");
+                  }}>
+                    <option value="all">All grades</option>
+                    {gradeOptions.map((grade) => <option key={grade.id} value={grade.id}>{grade.name}</option>)}
+                  </select>
+                </Field>
+                <Field label="Stream">
+                  <select className={`${inputClass} min-w-36`} value={streamFilter} onChange={(event) => {
+                    setStreamFilter(event.target.value);
+                    setClassFilter("all");
+                  }}>
+                    <option value="all">All streams</option>
+                    {streamOptions.map((stream) => <option key={stream.id} value={stream.id}>{stream.name}</option>)}
+                  </select>
+                </Field>
+                <Field label="Class">
+                  <select className={`${inputClass} min-w-44`} value={classFilter} onChange={(event) => setClassFilter(event.target.value)}>
+                    <option value="all">All classes</option>
+                    {classOptions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                  </select>
+                </Field>
                 <button
                   className="inline-flex h-11 items-center justify-center rounded-md border border-line bg-card px-3 text-sm font-semibold text-ink disabled:opacity-50"
                   type="button"
@@ -292,7 +338,7 @@ export function TextbooksView({ ws, flash }: Gate) {
                     (!visibleLearnerIds.length || !canSelectVisibleLearners)
                   }
                 >
-                  {allVisibleLearnersSelected ? "Clear visible" : "Select visible"}
+                  {allVisibleLearnersSelected ? "Clear filtered learners" : "Select filtered learners"}
                 </button>
                 <button
                   className="inline-flex h-11 items-center justify-center rounded-md border border-line bg-card px-3 text-sm font-semibold text-ink disabled:opacity-50"
@@ -304,8 +350,10 @@ export function TextbooksView({ ws, flash }: Gate) {
                 </button>
               </div>
               <p className="mt-2 text-xs text-muted" role="status">
-                Showing {filteredLearners.length} of {workspace.learners.length} learners in your
-                authorized scope.
+                Showing {filteredLearners.length} of {workspace.learners.length} authorized learners
+                {gradeFilter !== "all" ? ` · ${gradeOptions.find((grade) => grade.id === gradeFilter)?.name}` : ""}
+                {streamFilter !== "all" ? ` · ${streamOptions.find((stream) => stream.id === streamFilter)?.name}` : ""}
+                {classFilter !== "all" ? ` · ${classOptions.find((item) => item.id === classFilter)?.name}` : ""}.
               </p>
               <div className="mt-2 max-h-60 space-y-1 overflow-y-auto rounded-md border border-line bg-card p-2">
                 {filteredLearners.map((learner) => {
