@@ -153,6 +153,29 @@ export type Assignment = {
   streamId: string | null;
   subjectId: string | null;
 };
+export type TextbookLearnerOption = { id: string; fullName: string; gradeName: string; streamName: string };
+export const MAX_TEXTBOOK_RECIPIENTS = 200;
+export type TextbookRecord = {
+  id: string;
+  learnerId: string;
+  learnerName: string;
+  gradeName: string;
+  streamName: string;
+  title: string;
+  author: string;
+  subjectName: string;
+  dueDate: string | null;
+  notes: string;
+  assignedAt: string;
+  assignedByName: string;
+};
+export type TextbookWorkspace = {
+  canAssign: boolean;
+  subjectRequired: boolean;
+  learners: TextbookLearnerOption[];
+  subjects: Array<{ id: string; name: string }>;
+  assignments: TextbookRecord[];
+};
 export type SubjectTeacherSlot = {
   subjectId: string;
   gradeId: string | null;
@@ -596,8 +619,49 @@ export function canEditLearner(me: Me, assignments: Assignment[], streamId: stri
   });
 }
 
+/** Teacher textbook access is limited to their class/DOS scope or their assigned subject. */
+export function canAssignTextbook(
+  me: Pick<Me, "id" | "role" | "active">,
+  assignments: Array<Pick<Assignment, "userId" | "kind" | "gradeId" | "streamId" | "subjectId">>,
+  learner: Pick<Learner, "gradeId" | "streamId">,
+  subjectId = "",
+) {
+  if (!me.active) return false;
+  if (isAdmin(me.role)) return true;
+  if (me.role !== "teacher") return false;
+  return assignments.some((assignment) => {
+    if (assignment.userId !== me.id) return false;
+    if (assignment.gradeId && assignment.gradeId !== learner.gradeId) return false;
+    if (assignment.streamId && assignment.streamId !== learner.streamId) return false;
+    if (assignment.kind === "class_teacher") return assignment.streamId === learner.streamId;
+    if (assignment.kind === "dos") return true;
+    return (assignment.kind === "subject_teacher" || assignment.kind === "hod") && Boolean(subjectId) && assignment.subjectId === subjectId;
+  });
+}
+
+export function canAssignTextbookToAll(
+  me: Pick<Me, "id" | "role" | "active">,
+  assignments: Array<Pick<Assignment, "userId" | "kind" | "gradeId" | "streamId" | "subjectId">>,
+  learners: Array<Pick<Learner, "gradeId" | "streamId">>,
+  subjectId = "",
+) {
+  return learners.length > 0 && learners.every((learner) => canAssignTextbook(me, assignments, learner, subjectId));
+}
+
+export function canViewTextbookAssignment(
+  me: Pick<Me, "id" | "role" | "active" | "learnerId">,
+  assignments: Array<Pick<Assignment, "userId" | "kind" | "gradeId" | "streamId" | "subjectId">>,
+  learner: Pick<Learner, "gradeId" | "streamId">,
+  assignedLearnerId: string,
+  subjectId = "",
+) {
+  if (!me.active) return false;
+  if (me.role === "student") return Boolean(me.learnerId && me.learnerId === assignedLearnerId);
+  return canAssignTextbook(me, assignments, learner, subjectId);
+}
+
 export function visibleViews(me: Me, policy: RoleAccessPolicy): string[] {
-  if (me.role === "student") return [...(canActorAccess(policy, me.role, "familyResults", "view") ? ["results"] : []), "notifications", "newsletters", "timetable", "services", "settings"];
+  if (me.role === "student") return [...(canActorAccess(policy, me.role, "familyResults", "view") ? ["results"] : []), "textbooks", "notifications", "newsletters", "timetable", "services", "settings"];
   if (me.role === "parent") return [...(canActorAccess(policy, me.role, "familyResults", "view") ? ["results"] : []), "notifications", "newsletters", "timetable", "services", "settings"];
   const views = ["home", "learners", "marks", "timetable", "services", "parent-feedback", "notifications", "newsletters"];
   if (canActorAccess(policy, me.role, "analysis", "view")) views.push("analysis");
@@ -606,6 +670,7 @@ export function visibleViews(me: Me, policy: RoleAccessPolicy): string[] {
   if (me.role === "teacher" || isAdmin(me.role)) views.push("students-progress");
   if (me.role === "super_admin" || (me.isDeputy && (me.delegatedResponsibilities ?? ["settings", "staff", "import", "calendar"]).includes("staff")) || (me.role === "admin" && me.privStaff)) views.push("staff");
   if (me.role === "super_admin" || me.isDeputy) views.push("mail");
+  if (me.role === "teacher" || isAdmin(me.role)) views.push("textbooks");
   views.push("settings");
   return views;
 }

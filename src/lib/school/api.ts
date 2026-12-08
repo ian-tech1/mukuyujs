@@ -25,6 +25,7 @@ import { MAX_EXPANDED_BACKUP_JSON_BYTES, MAX_GZIPPED_BACKUP_BASE64_CHARS, MAX_GZ
 import { isValidSchoolAppIconDataUrl } from "@/lib/school/app-icon";
 import { nextQrFeedbackStatus } from "@/lib/school/qr-feedback-status";
 import { applyDesktopSyncResponse, createDesktopPairingCode as createPairCode, getDesktopLocalSyncChanges as buildLocalSyncChanges, listDesktopLocalConflicts, listDesktopSyncDevices as listSyncDevices, resolveDesktopLocalConflict, revokeDesktopSyncDevice as revokeSyncDevice } from "@/lib/school/offline-sync";
+import { canAssignTextbook, canAssignTextbookToAll, canViewTextbookAssignment, MAX_TEXTBOOK_RECIPIENTS, type TextbookWorkspace } from "@/lib/school/model";
 
 type SessionData = { userId: string; v: number };
 let spotifyTokenCache: { accessToken: string; expiresAt: number } | null = null;
@@ -4939,4 +4940,135 @@ export const resolveDesktopLocalSyncConflict = createServerFn({ method: "POST" }
     const me = await requireActor();
     if (!isTrueSuper(me)) throw new Error("Only the local Super Admin can resolve synchronization conflicts.");
     return resolveDesktopLocalConflict(await getSql(), me.id, data.entity, data.key, data.choice);
+  });
+
+
+type TextbookLearnerDb = { id: string; fullName: string; gradeId: string; streamId: string; gradeName: string; streamName: string };
+type TextbookRecordDb = {
+  id: string; learnerId: string; learnerName: string; gradeId: string; streamId: string; gradeName: string; streamName: string;
+  subjectId: string | null; title: string; author: string; subjectName: string; dueDate: string | null; notes: string;
+  assignedAt: string; assignedByName: string;
+};
+
+export const getTextbookWorkspace = createServerFn({ method: "GET" })
+  .validator((input: Record<string, never>) => input)
+  .handler(async (): Promise<TextbookWorkspace> => {
+    const me = await requireActor();
+    if (me.role !== "student" && me.role !== "teacher" && !isAdmin(me.role)) {
+      throw new Error("Textbook assignments are available to learners, teachers, and school administrators.");
+    }
+    const sql = await getSql();
+    const assignments = me.role === "teacher" ? await serviceAssignments(sql, me) : [];
+    const roster = await sql<TextbookLearnerDb>`
+      select l.id, l.full_name as "fullName", l.grade_id as "gradeId", l.stream_id as "streamId",
+        g.name as "gradeName", s.name as "streamName"
+      from learners l join grades g on g.id = l.grade_id join streams s on s.id = l.stream_id
+      where l.status = 'active' and (${me.role !== "student"} or l.id = ${me.learnerId ?? ""})
+      order by g.level, s.sort, l.roll, l.full_name`;
+    const allowedLearners = me.role === "student"
+      ? []
+      : roster.filter((learner) => isAdmin(me.role) || (me.role === "teacher" && (
+        canAssignTextbook(me, assignments, learner, "") || (assignments.some((assignment) =>
+          (assignment.kind === "subject_teacher" || assignment.kind === "hod") &&
+          (!assignment.gradeId || assignment.gradeId === learner.gradeId) &&
+          (!assignment.streamId || assignment.streamId === learner.streamId) &&
+          Boolean(assignment.subjectId),
+        ))
+      )));
+    const subjectRows = me.role === "student"
+      ? []
+      : await sql<{ id: string; name: string }>`select id, name from subjects order by sort, name`;
+    const allowedSubjects = me.role === "teacher"
+      ? subjectRows.filter((subject) => allowedLearners.some((learner) => canAssignTextbook(me, assignments, learner, subject.id)))
+      : subjectRows;
+    const candidateById = new Map(roster.map((learner) => [learner.id, learner]));
+    const recordRows = await sql<TextbookRecordDb>`
+      select b.id, b.learner_id as "learnerId", l.full_name as "learnerName", l.grade_id as "gradeId", l.stream_id as "streamId",
+        g.name as "gradeName", s.name as "streamName", b.subject_id as "subjectId", b.title, b.author,
+        coalesce(sub.name, '') as "subjectName", b.due_date::text as "dueDate", b.notes,
+        b.assigned_at::text as "assignedAt", coalesce(u.full_name, 'School staff') as "assignedByName"
+      from learner_textbook_assignments b
+      join learners l on l.id = b.learner_id
+      join grades g on g.id = l.grade_id
+      join streams s on s.id = l.stream_id
+      left join subjects sub on sub.id = b.subject_id
+      left join users u on u.id = b.assigned_by
+      where l.status = 'active' and (${me.role !== "student"} or b.learner_id = ${me.learnerId ?? ""})
+      order by b.assigned_at desc, b.title`;
+    const visibleAssignments = recordRows.filter((record) => {
+      const learner = candidateById.get(record.learnerId);
+      return Boolean(learner && canViewTextbookAssignment(me, assignments, learner, record.learnerId, record.subjectId ?? ""));
+    });
+    const subjectRequired = me.role === "teacher" && !assignments.some((assignment) =>
+      (assignment.kind === "class_teacher" || assignment.kind === "dos") &&
+      allowedLearners.some((learner) => canAssignTextbook(me, [assignment], learner, "")),
+    );
+    return {
+      canAssign: me.role === "teacher" || isAdmin(me.role),
+      subjectRequired,
+      learners: allowedLearners.map(({ id, fullName, gradeName, streamName }) => ({ id, fullName, gradeName, streamName })),
+      subjects: allowedSubjects,
+      assignments: visibleAssignments.map((record) => ({
+        id: record.id, learnerId: record.learnerId, learnerName: record.learnerName,
+        gradeName: record.gradeName, streamName: record.streamName, title: record.title,
+        author: record.author, subjectName: record.subjectName, dueDate: record.dueDate,
+        notes: record.notes, assignedAt: record.assignedAt, assignedByName: record.assignedByName,
+      })),
+    };
+  });
+
+export const createTextbookAssignment = createServerFn({ method: "POST" })
+  .validator((input: { learnerIds: string[]; title: string; author?: string; subjectId?: string; dueDate?: string; notes?: string }) => input)
+  .handler(async ({ data }) => {
+    const me = await requireActor();
+    if (me.role !== "teacher" && !isAdmin(me.role)) throw new Error("Only a teacher or school administrator can assign a textbook.");
+    if (!Array.isArray(data.learnerIds) || data.learnerIds.length === 0 || data.learnerIds.length > MAX_TEXTBOOK_RECIPIENTS || data.learnerIds.some((id) => typeof id !== "string" || !id.trim())) {
+      throw new Error(`Choose between 1 and ${MAX_TEXTBOOK_RECIPIENTS} active learners.`);
+    }
+    const learnerIds = data.learnerIds.map((id) => id.trim());
+    if (new Set(learnerIds).size !== learnerIds.length) throw new Error("Each learner can be selected only once per assignment.");
+    const title = String(data.title ?? "").trim().replace(/\s+/g, " ");
+    const author = String(data.author ?? "").trim().replace(/\s+/g, " ");
+    const subjectId = String(data.subjectId ?? "").trim();
+    const dueDate = String(data.dueDate ?? "").trim();
+    const notes = String(data.notes ?? "").trim();
+    if (!title || title.length > 160 || author.length > 120 || notes.length > 500) {
+      throw new Error("Enter a book title; author, title, or notes are too long.");
+    }
+    const parsedDueDate = dueDate ? new Date(`${dueDate}T00:00:00.000Z`) : null;
+    if (dueDate && (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate) || !parsedDueDate || Number.isNaN(parsedDueDate.getTime()) || parsedDueDate.toISOString().slice(0, 10) !== dueDate)) {
+      throw new Error("Enter a valid due date.");
+    }
+    const sql = await getSql();
+    const learnerRows = await sql<{ id: string; gradeId: string; streamId: string }>`
+      select id, grade_id as "gradeId", stream_id as "streamId"
+      from learners where id = any(${learnerIds}::text[]) and status = 'active'`;
+    if (learnerRows.length !== learnerIds.length) throw new Error("Choose only active learners.");
+    const assignments = me.role === "teacher" ? await serviceAssignments(sql, me) : [];
+    if (!subjectId && me.role === "teacher" && learnerRows.some((learner) => !assignments.some((assignment) =>
+      (assignment.kind === "class_teacher" || assignment.kind === "dos") &&
+      canAssignTextbook(me, [assignment], learner, ""),
+    ))) {
+      throw new Error("Choose one of your assigned subjects for every selected learner outside your class or DOS scope.");
+    }
+    if (!canAssignTextbookToAll(me, assignments, learnerRows, subjectId)) {
+      throw new Error("You are not assigned to every selected learner or subject and cannot share this textbook with them.");
+    }
+    if (subjectId) {
+      const subject = await sql<{ id: string }>`select id from subjects where id = ${subjectId}`;
+      if (!subject[0]) throw new Error("Choose a valid subject.");
+    }
+    const ids = await sql.transaction(async (tx) => {
+      const created: string[] = [];
+      for (const learnerId of learnerIds) {
+        const id = newId("tbk");
+        await tx`
+          insert into learner_textbook_assignments
+            (id, learner_id, title, author, subject_id, due_date, notes, assigned_by)
+          values (${id}, ${learnerId}, ${title}, ${author}, ${subjectId || null}, ${dueDate || null}::date, ${notes}, ${me.id})`;
+        created.push(id);
+      }
+      return created;
+    });
+    return { ok: true, ids, count: ids.length };
   });
