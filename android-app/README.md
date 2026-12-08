@@ -45,12 +45,12 @@ A native Android application written in Java and XML. It opens the existing Muku
 3. Open the downloaded APK. If Android asks, allow your browser or file manager to install apps from this source, then choose **Install**.
 4. Open **MUKUYU JUNIOR SCHOOL**. Portal features require internet; the separate Offline screen becomes useful after the first successful sync.
 
-Each successful push to `main`, website-triggered dispatch, or scheduled website-change detection is built as a release-signed APK and published to GitHub Releases after v1/v2 signature, integrity, Android 6 clean-install, and same-certificate upgrade checks. v3 signing is intentionally disabled because some devices reject otherwise intact APKs with a v3 content-digest error. Website changes are detected every 15 minutes without requiring a cross-repository secret; an optional `ANDROID_REPO_DISPATCH_TOKEN` in the website repository makes the trigger immediate. GitHub Actions assigns a new version code and a `2.0.<run>.<attempt>` version name to each build; pull requests and manual feature-branch builds remain temporary debug artifacts, not the signed release.
+The release procedure above describes the legacy workflow in the original Android repository; that repository is retained as a backup. It has not yet been migrated to `mukuyujs` because release signing and publishing require secrets to be configured there. This consolidated repository currently validates Android unit tests and builds a debug APK through GitHub Actions; those checks do not publish a signed release.
 
 ## Build in Android Studio
 
-1. Open this repository in Android Studio (Hedgehog or newer).
+The Android project now lives in the `android-app/` directory of the `ian-tech1/mukuyujs` repository. Open that `android-app/` directory (not the repository root) in Android Studio (Hedgehog or newer).
 2. Allow the Android SDK Manager to install Android SDK Platform 35 and Build Tools 35.0.0.
 3. Sync Gradle and run the `app` configuration on an Android 6+ device.
-4. To build an installable debug APK from a terminal, run `./gradlew assembleDebug` (Windows: `gradlew.bat assembleDebug`).
-5. The local debug APK is `app/build/outputs/apk/debug/app-debug.apk`.
+4. To build an installable debug APK from the repository root, run `cd android-app && ./gradlew assembleDebug` (Windows: `cd android-app` then `gradlew.bat assembleDebug`).
+5. The local debug APK is `android-app/app/build/outputs/apk/debug/app-debug.apk`.
