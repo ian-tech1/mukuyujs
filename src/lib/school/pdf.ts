@@ -299,7 +299,26 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
     const position = row.byExam[exam.id];
     doc.text(`${exam.name} TOTAL: ${row.totals[exam.id] ?? "—"}   POSITION: ${position?.position ?? "—"} / ${position?.outOf ?? row.overall.outOf}`, 78, foot + 5 + index * 4);
   });
-  const summaryY = foot + 5 + exams.length * 4;
+  const pathway = input.extras?.pathwayScores;
+  const pathwayY = foot + 5 + exams.length * 4;
+  if (pathway) {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(6.5);
+    doc.setTextColor(...navy);
+    doc.text("KJSEA PATHWAY STRENGTHS", 8, pathwayY);
+    const items = [["ARTS & SPORTS", pathway.artsSports], ["SOCIAL SCIENCES", pathway.socialSciences], ["STEM", pathway.stem]] as const;
+    items.forEach(([label, value], index) => {
+      const x = 8 + index * 58;
+      doc.setDrawColor(180, 190, 205);
+      doc.rect(x, pathwayY + 2, 54, 7);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(5.8);
+      doc.text(label, x + 2, pathwayY + 5);
+      doc.setFont("helvetica", "bold");
+      doc.text(value == null ? "—" : `${value.toFixed(4)} / 75`, x + 52, pathwayY + 5, { align: "right" });
+    });
+  }
+  const summaryY = pathwayY + (pathway ? 14 : 0);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7.5);
   doc.text(`AVERAGE TOTAL: ${fmt(row.avgTotal)}   MEAN: ${fmt(row.avgMean)}`, 78, summaryY);

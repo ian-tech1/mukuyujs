@@ -11,7 +11,7 @@ import { liveReportLink, logoDataUrl } from "@/lib/school/brand";
 import { extrasFor } from "@/lib/school/extras";
 import { downloadReportPdf, qrFor } from "@/lib/school/pdf";
 import { buildReportExamChoices, chooseReportExams, filterReportMarksToGrade, remapMarksForReport, reportExamLabel } from "@/lib/school/report-period";
-import { saveTermNote } from "@/lib/school/api";
+import { savePathwayScores, saveTermNote } from "@/lib/school/api";
 import { canActorAccess } from "@/lib/school/role-access";
 
 export function ReportsView({ ws, flash, refresh, beginActivity }: Gate) {
@@ -284,11 +284,53 @@ export function ReportsView({ ws, flash, refresh, beginActivity }: Gate) {
       {current && grade ? (
         <>
           <ReportSheet profile={profileForPeriod} grade={grade} stream={ws.streams.find((stream) => stream.id === current.learner.streamId)} subjects={subjects} bands={ws.bands} exams={displayExams} row={current} closingDate={period.calendar?.closingDate ?? ""} openingDate={period.calendar?.openingDate ?? ""} title={period.calendar?.reportTitle} extras={currentExtras} markOptions={markOptions} onMarkOptionsChange={setMarkOptions} />
+          {isAdminOrDeputy(ws.me) ? <PathwayEditor key={`${current.learner.id}-${period.yearId}-${period.termId}`} flash={flash} refresh={refresh} beginActivity={beginActivity} learnerId={current.learner.id} learnerName={current.learner.fullName} yearId={period.yearId} termId={period.termId} scores={currentExtras?.pathwayScores ?? null} /> : null}
           {canEditLearner(ws.me, ws.assignments, current.learner.streamId) ? <AttendanceEditor key={`${current.learner.id}-${period.yearId}-${period.termId}`} ws={ws} flash={flash} refresh={refresh} beginActivity={beginActivity} learnerId={current.learner.id} learnerName={current.learner.fullName} yearId={period.yearId} termId={period.termId} note={currentExtras?.termNote ?? null} /> : null}
         </>
       ) : <p className="text-sm text-muted">{query.trim() ? "No learner matches that name or admission number." : "No learners in this class yet."}</p>}
     </div>
   );
+}
+
+function isAdminOrDeputy(me: Gate["ws"]["me"]) {
+  return me.role === "super_admin" || me.isDeputy || me.role === "admin";
+}
+
+function PathwayEditor({ flash, refresh, beginActivity, learnerId, learnerName, yearId, termId, scores }: {
+  flash: Gate["flash"];
+  refresh: Gate["refresh"];
+  beginActivity: Gate["beginActivity"];
+  learnerId: string;
+  learnerName: string;
+  yearId: string;
+  termId: string;
+  scores: { artsSports: number | null; socialSciences: number | null; stem: number | null } | null;
+}) {
+  const [artsSports, setArtsSports] = useState(scores?.artsSports == null ? "" : String(scores.artsSports));
+  const [socialSciences, setSocialSciences] = useState(scores?.socialSciences == null ? "" : String(scores.socialSciences));
+  const [stem, setStem] = useState(scores?.stem == null ? "" : String(scores.stem));
+  const [busy, setBusy] = useState(false);
+  return <form className="no-print space-y-3 rounded-md border border-info/30 bg-card p-4" onSubmit={async (event) => {
+    event.preventDefault();
+    setBusy(true);
+    const finishActivity = beginActivity?.("KJSEA pathway results are being saved…");
+    try {
+      await savePathwayScores({ data: { learnerId, yearId, termId, artsSports: artsSports.trim() ? Number(artsSports) : null, socialSciences: socialSciences.trim() ? Number(socialSciences) : null, stem: stem.trim() ? Number(stem) : null } });
+      finishActivity?.("KJSEA pathway results saved.");
+      await refresh();
+      flash("KJSEA pathway results saved. They now appear on the report card and PDF.");
+    } catch (error) { finishActivity?.(); flash(errText(error), true); }
+    finally { setBusy(false); }
+  }}>
+    <h2 className="font-serif text-xl text-navy">KJSEA pathway results · {learnerName}</h2>
+    <p className="text-sm text-muted">Enter official pathway outputs for this year and term. Each value must be from 0 to 75. Leave all three blank and save to remove the section from this report card.</p>
+    <div className="grid gap-2 sm:grid-cols-3">
+      <label className="text-sm">Arts &amp; Sports Pathway<input className={inputClass + " mt-1"} inputMode="decimal" min="0" max="75" step="0.0001" value={artsSports} onChange={(event) => setArtsSports(event.target.value)} /></label>
+      <label className="text-sm">Social Sciences Pathway<input className={inputClass + " mt-1"} inputMode="decimal" min="0" max="75" step="0.0001" value={socialSciences} onChange={(event) => setSocialSciences(event.target.value)} /></label>
+      <label className="text-sm">STEM Pathway<input className={inputClass + " mt-1"} inputMode="decimal" min="0" max="75" step="0.0001" value={stem} onChange={(event) => setStem(event.target.value)} /></label>
+    </div>
+    <button className={btnGhost} type="submit" disabled={busy}>{busy ? "Saving…" : "Save pathway results"}</button>
+  </form>;
 }
 
 function AttendanceEditor({

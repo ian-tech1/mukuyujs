@@ -120,6 +120,14 @@ export function ReportSheet({
             </tbody>
           </table>
         </div>
+        {extras?.pathwayScores ? <section className="mt-4 rounded-md border border-info/30 bg-info/5 p-3" aria-labelledby="kjsea-pathway-title">
+          <h4 id="kjsea-pathway-title" className="text-xs font-bold uppercase tracking-wide text-navy">KJSEA pathway strengths</h4>
+          <div className="mt-2 grid gap-2 sm:grid-cols-3">
+            <PathwayScore label="Arts & Sports Pathway" value={extras.pathwayScores.artsSports} />
+            <PathwayScore label="Social Sciences Pathway" value={extras.pathwayScores.socialSciences} />
+            <PathwayScore label="STEM Pathway" value={extras.pathwayScores.stem} />
+          </div>
+        </section> : null}
         <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_16rem]">
           <div className="text-sm">
             {profile.showPositions ? (
@@ -179,6 +187,10 @@ function Row({ k, v }: { k: string; v: string }) {
       <span className="text-right text-xs">{v}</span>
     </p>
   );
+}
+
+function PathwayScore({ label, value }: { label: string; value: number | null }) {
+  return <div className="rounded border border-line bg-card px-3 py-2"><span className="block text-[10px] text-muted">{label}</span><strong className="text-base text-navy">{value == null ? "—" : value.toFixed(4)}</strong><span className="ml-1 text-[10px] text-muted">/ 75</span></div>;
 }
 
 function rankText(slot: { position: number | null; outOf: number } | undefined) {
