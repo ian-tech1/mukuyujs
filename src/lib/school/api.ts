@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { createHmac, randomBytes, randomInt, scryptSync, timingSafeEqual } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { getSql, type Sql } from "@/lib/db";
-import { PORTAL_BACKDROP_THEME_IDS, type AppearancePalette, type Assignment, type AvailabilityLevel, type Band, type ClassConstraint, type Decorated, type Exam, type Grade, type Learner, type LessonRelation, type MailItem, type Mark, type MarkControl, type Me, type Placement, type Profile, type ReportExtras, type Role, type StaffMember, type Stream, type Subject, type SubjectConstraint, type SubjectRemark, type SubjectTeacherSlot, type TeacherContract, type TermAssessment, type TermNote, type TimetableAvailability, type TimetableEntry, type TimetablePeriod, type TimetableRequirement, type TimetableRoom, type TimetableState, type TimetableVersion, type Workspace } from "@/lib/school/model";
+import { PORTAL_BACKDROP_THEME_IDS, type AppearancePalette, type Assignment, type AvailabilityLevel, type Band, type ClassConstraint, type Decorated, type Exam, type Grade, type Learner, type LessonRelation, type MailItem, type Mark, type MarkControl, type Me, type PathwayScores, type Placement, type Profile, type ReportExtras, type Role, type StaffMember, type Stream, type Subject, type SubjectConstraint, type SubjectRemark, type SubjectTeacherSlot, type TeacherContract, type TermAssessment, type TermNote, type TimetableAvailability, type TimetableEntry, type TimetablePeriod, type TimetableRequirement, type TimetableRoom, type TimetableState, type TimetableVersion, type Workspace } from "@/lib/school/model";
 import { DEFAULT_APPEARANCE, isAdmin, buildBoards, decorate, can, canEditLearner, canEditMark, canEnterMark, canViewMark, markControlFor, canManageTimetable } from "@/lib/school/model";
 import { initialsForSubject, meanForPeriod, previousPeriod } from "@/lib/school/extras";
 import { canReadPortalMusic, isSupportedMusicSource, normalizeMusicAttribution, normalizeMusicOptions } from "@/lib/school/music";
@@ -880,9 +880,14 @@ export const getWorkspace = createServerFn({ method: "GET" }).handler(async (): 
   const remarkRows = await sql<SubjectRemark>`
     select learner_id as "learnerId", subject_id as "subjectId", year_id as "yearId", term_id as "termId", remark
     from subject_remarks`;
+  const pathwayRows = await sql<PathwayScores>`
+    select learner_id as "learnerId", year_id as "yearId", term_id as "termId",
+      arts_sports::float8 as "artsSports", social_sciences::float8 as "socialSciences", stem::float8 as stem
+    from learner_pathway_scores`;
   const familyViewAllowed = me.role !== "student" && me.role !== "parent" || canActorAccess(roleAccess, me.role, "familyResults", "view");
   const termNotes = !familyViewAllowed ? [] : me.role === "student" || me.role === "parent" ? noteRows.filter((row) => allowed.has(row.learnerId)) : noteRows;
   const subjectRemarks = !familyViewAllowed ? [] : me.role === "student" || me.role === "parent" ? remarkRows.filter((row) => allowed.has(row.learnerId)) : remarkRows;
+  const pathwayScores = !familyViewAllowed ? [] : me.role === "student" || me.role === "parent" ? pathwayRows.filter((row) => allowed.has(row.learnerId)) : pathwayRows;
 
   const timetablePeriods = await sql<TimetablePeriod>`
     select id, year_id as "yearId", term_id as "termId", label,
@@ -948,7 +953,7 @@ export const getWorkspace = createServerFn({ method: "GET" }).handler(async (): 
     });
   }
 
-  return { me, roleAccess, profile, grades, streams, subjects, exams, bands, years, terms, termAssessments, markControls, calendars, learners, placements, marks, assignments, subjectTeacherSlots, termNotes, subjectRemarks, timetablePeriods: visibleTimetablePeriods, timetableEntries: visibleTimetableEntries, timetableRooms: timetableManager ? timetableRooms : [], timetableAvailability: timetableManager ? timetableAvailability : [], timetableRequirements: timetableManager ? timetableRequirements : [], subjectConstraints: timetableManager ? subjectConstraints : [], teacherContracts: timetableManager ? teacherContracts : [], classConstraints: timetableManager ? classConstraints : [], lessonRelations: timetableManager ? lessonRelations : [], timetableVersions: timetableManager ? timetableVersions : [], timetableStates, timetableAdminsCanEdit, timetableStaffAssignmentsEnabled, staff: safeStaff, childIds, familyReports };
+  return { me, roleAccess, profile, grades, streams, subjects, exams, bands, years, terms, termAssessments, markControls, calendars, learners, placements, marks, assignments, subjectTeacherSlots, termNotes, subjectRemarks, pathwayScores, timetablePeriods: visibleTimetablePeriods, timetableEntries: visibleTimetableEntries, timetableRooms: timetableManager ? timetableRooms : [], timetableAvailability: timetableManager ? timetableAvailability : [], timetableRequirements: timetableManager ? timetableRequirements : [], subjectConstraints: timetableManager ? subjectConstraints : [], teacherContracts: timetableManager ? teacherContracts : [], classConstraints: timetableManager ? classConstraints : [], lessonRelations: timetableManager ? lessonRelations : [], timetableVersions: timetableManager ? timetableVersions : [], timetableStates, timetableAdminsCanEdit, timetableStaffAssignmentsEnabled, staff: safeStaff, childIds, familyReports };
 });
 
 export const changePassword = createServerFn({ method: "POST" })
@@ -2224,7 +2229,12 @@ export const getPublicReport = createServerFn({ method: "GET" })
         from marks where learner_id = ${learner.id} and year_id = ${prev.yearId} and term_id = ${prev.termId}`;
       previousMean = meanForPeriod(placed, prevMarks, prev.yearId, prev.termId, reportSubjects, reportExams, reportBands);
     }
-    const extras: ReportExtras = { initials, previousMean, termNote: notes[0] ?? null, customRemarks };
+    const extras: ReportExtras = { initials, previousMean, termNote: notes[0] ?? null, customRemarks, pathwayScores: null };
+    const pathway = combinedMode ? null : (await sql<PathwayScores>`
+      select learner_id as "learnerId", year_id as "yearId", term_id as "termId",
+        arts_sports::float8 as "artsSports", social_sciences::float8 as "socialSciences", stem::float8 as stem
+      from learner_pathway_scores where learner_id = ${learner.id} and year_id = ${selectedYearId} and term_id = ${selectedTermId}`)[0];
+    extras.pathwayScores = pathway ? { artsSports: pathway.artsSports, socialSciences: pathway.socialSciences, stem: pathway.stem } : null;
     const feedbackSettings = (await sql<{ recipientScope: "teacher" | "class_teacher" | "admin" | "super_admin"; allowTeacherSelection: boolean; autoreplyEnabled: boolean }>`select recipient_scope as "recipientScope", allow_teacher_selection as "allowTeacherSelection", autoreply_enabled as "autoreplyEnabled" from qr_feedback_settings where id=1`)[0] ?? { recipientScope: "class_teacher" as const, allowTeacherSelection: true, autoreplyEnabled: false };
     const feedbackTeachers = feedbackSettings.allowTeacherSelection ? await sql<{id:string;fullName:string;subjectName:string}>`select u.id,u.full_name as "fullName",string_agg(distinct case when a.kind='class_teacher' then 'Class teacher' when a.kind='subject_teacher' then coalesce(sb.name,'Subject') || ' teacher' when a.kind='hod' then 'Head of department' else 'Teacher' end, ', ' order by case when a.kind='class_teacher' then 'Class teacher' when a.kind='subject_teacher' then coalesce(sb.name,'Subject') || ' teacher' when a.kind='hod' then 'Head of department' else 'Teacher' end) as "subjectName" from assignments a join users u on u.id=a.user_id and u.active=true left join subjects sb on sb.id=a.subject_id where (a.grade_id is null or a.grade_id=${reportGradeId}) and (a.stream_id is null or a.stream_id=${reportStreamId}) and a.kind in ('class_teacher','subject_teacher','hod') group by u.id,u.full_name order by u.full_name` : [];
     return { profile, grade: grades[0], stream, subjects: reportSubjects, exams: reportExams, bands: reportBands, row, extras, calendar: reportCalendar[0] ?? null, reportPeriods: { years, terms, exams: allExamsForOptions, termAssessments }, feedbackSettings, feedbackTeachers };
@@ -2491,6 +2501,34 @@ export const saveTermNote = createServerFn({ method: "POST" })
     await sql`insert into learner_term_notes (learner_id, year_id, term_id, days_present, days_expected, conduct, comment)
       values (${data.learnerId}, ${data.yearId}, ${data.termId}, ${present}, ${expected}, ${conduct}, ${comment})
       on conflict (learner_id, year_id, term_id) do update set days_present = ${present}, days_expected = ${expected}, conduct = ${conduct}, comment = ${comment}`;
+    return { ok: true };
+  });
+
+function pathwayValue(value: number | null | undefined, label: string) {
+  if (value == null || value === ("" as unknown)) return null;
+  const numberValue = Number(value);
+  if (!Number.isFinite(numberValue) || numberValue < 0 || numberValue > 75) throw new Error(`${label} must be between 0 and 75, or left blank.`);
+  return Math.round(numberValue * 10_000) / 10_000;
+}
+
+export const savePathwayScores = createServerFn({ method: "POST" })
+  .validator((input: { learnerId: string; yearId: string; termId: string; artsSports: number | null; socialSciences: number | null; stem: number | null }) => input)
+  .handler(async ({ data }) => {
+    const me = await requireActor();
+    if (!isTrueSuper(me) && !me.isDeputy && !can(me, "calendar")) throw new Error("Only an authorised school administrator can record KJSEA pathway results.");
+    const sql = await getSql();
+    const placed = (await learnersAtYear(sql, data.yearId)).find((learner) => learner.id === data.learnerId);
+    if (!placed) throw new Error("That learner was not in a class for this year.");
+    const artsSports = pathwayValue(data.artsSports, "Arts & Sports Pathway");
+    const socialSciences = pathwayValue(data.socialSciences, "Social Sciences Pathway");
+    const stem = pathwayValue(data.stem, "STEM Pathway");
+    if (artsSports == null && socialSciences == null && stem == null) {
+      await sql`delete from learner_pathway_scores where learner_id = ${data.learnerId} and year_id = ${data.yearId} and term_id = ${data.termId}`;
+      return { ok: true };
+    }
+    await sql`insert into learner_pathway_scores (learner_id, year_id, term_id, arts_sports, social_sciences, stem)
+      values (${data.learnerId}, ${data.yearId}, ${data.termId}, ${artsSports}, ${socialSciences}, ${stem})
+      on conflict (learner_id, year_id, term_id) do update set arts_sports = ${artsSports}, social_sciences = ${socialSciences}, stem = ${stem}`;
     return { ok: true };
   });
 

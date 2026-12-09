@@ -47,7 +47,7 @@ export function meanForPeriod(
 }
 
 export function extrasFor(
-  ws: Pick<Workspace, "subjectTeacherSlots" | "termNotes" | "subjectRemarks" | "marks" | "years" | "terms" | "bands">,
+  ws: Pick<Workspace, "subjectTeacherSlots" | "termNotes" | "subjectRemarks" | "pathwayScores" | "marks" | "years" | "terms" | "bands">,
   learner: Learner,
   yearId: string,
   termId: string,
@@ -66,11 +66,13 @@ export function extrasFor(
     }
   }
   const prev = previousPeriod(ws.years, ws.terms, yearId, termId);
+  const pathway = ws.pathwayScores.find((item) => item.learnerId === learner.id && item.yearId === yearId && item.termId === termId);
   return {
     initials,
     previousMean: prev ? meanForPeriod(learner, ws.marks, prev.yearId, prev.termId, subjects, exams, ws.bands) : null,
     termNote: ws.termNotes.find((note) => note.learnerId === learner.id && note.yearId === yearId && note.termId === termId) ?? null,
     customRemarks,
+    pathwayScores: pathway ? { artsSports: pathway.artsSports, socialSciences: pathway.socialSciences, stem: pathway.stem } : null,
   };
 }
 
