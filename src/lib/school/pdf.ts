@@ -449,7 +449,7 @@ function drawDownloadedPathway(
   const x = 88;
   const y = 64;
   const width = 96;
-  const height = estimate ? 24 : 19;
+  const height = estimate ? 25 : 19;
   const items = estimate
     ? [["ARTS & SPORTS", estimate.values.artsSports?.score ?? null], ["SOCIAL SCIENCES", estimate.values.socialSciences?.score ?? null], ["STEM", estimate.values.stem?.score ?? null]] as const
     : [["ARTS & SPORTS", pathway?.artsSports ?? null], ["SOCIAL SCIENCES", pathway?.socialSciences ?? null], ["STEM", pathway?.stem ?? null]] as const;
@@ -493,13 +493,14 @@ function drawDownloadedPathway(
     doc.text("/ 75", columnX + columnWidth / 2, y + 17.3, { align: "center" });
   });
   if (estimate) {
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(2.45);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(3);
     doc.setTextColor(...navy);
-    drawFittedPdfText(doc, pathwayRankingText(estimate.ranking), x + 2, y + 20.1, width - 4, 2.45, 1.8);
-    doc.setFontSize(2.35);
-    doc.setTextColor(95, 105, 118);
-    drawFittedPdfText(doc, `Coverage: ${estimate.coverage} · Calculated: ${pathwayCalculationDate(estimate.calculatedAt)}`, x + 2, y + 22.1, width - 4, 2.35, 1.7);
+    drawFittedPdfText(doc, pathwayRankingText(estimate.ranking), x + 2, y + 20.2, width - 4, 3, 2.2);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(2.8);
+    doc.setTextColor(70, 80, 92);
+    drawFittedPdfText(doc, `Coverage: ${estimate.coverage} · Calculated: ${pathwayCalculationDate(estimate.calculatedAt)}`, x + 2, y + 22.7, width - 4, 2.8, 2.1);
   }
 }
 
