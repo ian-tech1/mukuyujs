@@ -281,6 +281,7 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   const foot = tableY + 6 + subjects.length * 6.3 + 2 + extraHeight;
   doc.setDrawColor(180, 180, 180);
   doc.line(8, foot, 289, foot);
+  drawDownloadedStampArea(doc, navy, foot);
   doc.setTextColor(20, 20, 20);
   doc.setFontSize(6.4);
   let line = foot + 4;
@@ -368,38 +369,71 @@ function drawDownloadedPathway(
   // middle of the card empty for the office JS school stamp.
   const x = 88;
   const y = 64;
-  const width = 94;
+  const width = 96;
+  const height = 19;
   const items = estimate
     ? [["ARTS", estimate.values.artsSports?.score ?? null], ["SOCIAL", estimate.values.socialSciences?.score ?? null], ["STEM", estimate.values.stem?.score ?? null]] as const
     : [["ARTS", pathway?.artsSports ?? null], ["SOCIAL", pathway?.socialSciences ?? null], ["STEM", pathway?.stem ?? null]] as const;
 
-  doc.setDrawColor(205, 215, 225);
-  doc.setFillColor(250, 252, 255);
-  doc.roundedRect(x, y, width, 18, 1.5, 1.5, "FD");
+  doc.setDrawColor(170, 185, 202);
+  doc.setFillColor(248, 251, 255);
+  doc.roundedRect(x, y, width, height, 1.5, 1.5, "FD");
+  doc.setFillColor(...navy);
+  doc.roundedRect(x + 0.8, y + 0.8, width - 1.6, 4.2, 1, 1, "F");
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(4.8);
-  doc.setTextColor(...navy);
-  doc.text(estimate ? "KJSEA PATHWAY ESTIMATES" : "KJSEA PATHWAY RESULTS", x + 2, y + 3.8);
+  doc.setFontSize(4.5);
+  doc.setTextColor(255, 255, 255);
+  doc.text(estimate ? "KJSEA PATHWAY ESTIMATES" : "KJSEA PATHWAY RESULTS", x + width / 2, y + 3.7, { align: "center" });
   if (estimate) {
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(3.3);
+    doc.setFontSize(3.1);
     doc.setTextColor(...brass);
-    doc.text("SCHOOL-BASED · NOT OFFICIAL KNEC", x + 2, y + 6.5);
+    doc.text("SCHOOL-BASED · NOT OFFICIAL KNEC", x + 2, y + 7.2);
   }
 
   const columnWidth = width / 3;
   items.forEach(([label, value], index) => {
     const columnX = x + index * columnWidth;
+    if (index > 0) {
+      doc.setDrawColor(220, 228, 237);
+      doc.line(columnX, y + 8.2, columnX, y + height - 1.4);
+    }
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(3.6);
+    doc.setFontSize(3.7);
     doc.setTextColor(...navy);
-    doc.text(label, columnX + columnWidth / 2, y + 11, { align: "center" });
-    doc.setFontSize(4.2);
-    doc.text(value == null ? "—" : value.toFixed(2), columnX + columnWidth / 2, y + 15.5, { align: "center" });
+    doc.text(label, columnX + columnWidth / 2, y + 11.3, { align: "center" });
+    doc.setFontSize(4.4);
+    doc.text(value == null ? "—" : value.toFixed(2), columnX + columnWidth / 2, y + 15.2, { align: "center" });
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(3);
-    doc.text("/ 75", columnX + columnWidth / 2, y + 17.2, { align: "center" });
+    doc.setFontSize(2.8);
+    doc.setTextColor(95, 105, 118);
+    doc.text("/ 75", columnX + columnWidth / 2, y + 17.3, { align: "center" });
   });
+}
+
+function drawDownloadedStampArea(
+  doc: import("jspdf").jsPDF,
+  navy: [number, number, number],
+  foot: number,
+) {
+  // Reserve the lower-middle area for the office JS school stamp without
+  // adding a stamp or altering the on-screen report-card layout.
+  const x = 151;
+  const y = foot + 2;
+  const width = 55;
+  const height = 32;
+  doc.setDrawColor(...navy);
+  doc.setLineWidth(0.45);
+  doc.setFillColor(255, 255, 255);
+  doc.rect(x, y, width, height, "FD");
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(4.2);
+  doc.setTextColor(...navy);
+  doc.text("OFFICIAL SCHOOL STAMP", x + width / 2, y + 4.5, { align: "center" });
+  doc.setDrawColor(205, 215, 225);
+  doc.setLineWidth(0.25);
+  doc.line(x + 3, y + 6.5, x + width - 3, y + 6.5);
+  doc.setLineWidth(0.2);
 }
 
 function drawChart(
