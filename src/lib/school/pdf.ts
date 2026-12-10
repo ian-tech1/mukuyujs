@@ -260,14 +260,17 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
         doc.text(sig, starts[i] + widths[i] - 1.2, y + 4.2, { align: "right" });
         doc.setFont("helvetica", "normal");
         const room = Math.max(8, widths[i] - 2.4 - sigWidth - 1.4);
-        const text = doc.splitTextToSize(String(value), room)[0] ?? "";
-        doc.text(text, starts[i] + 1.2, y + 4.2);
+        drawFittedPdfText(doc, String(value), starts[i] + 1.2, y + 4.2, room, 6.5, 4.2);
         return;
       }
       doc.setFont("helvetica", "normal");
       const maxWidth = widths[i] - 2.2;
-      const text = doc.splitTextToSize(String(value), maxWidth)[0] ?? "";
-      doc.text(text, starts[i] + 1.2, y + 4.2);
+      if (headers[i] === "REMARKS") {
+        drawFittedPdfText(doc, String(value), starts[i] + 1.2, y + 4.2, maxWidth, 6.5, 4.2);
+      } else {
+        const text = doc.splitTextToSize(String(value), maxWidth)[0] ?? "";
+        doc.text(text, starts[i] + 1.2, y + 4.2);
+      }
     });
   });
   const footnote = reportFootnote(profile, row, subjects, input.extras);
@@ -314,16 +317,16 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   doc.setFont("helvetica", "italic");
   doc.setFontSize(7.5);
   // Keep this text inside its own column so it cannot run beneath the stamp box.
-  doc.text(doc.splitTextToSize(row.headRemark ?? "", 28).slice(0, 2), 120, summaryY + 13);
+  drawFittedPdfText(doc, row.headRemark ?? "", 120, summaryY + 13, 36, 7.5, 4.2, "italic");
   doc.setFont("helvetica", "bold");
   doc.setFontSize(7);
   doc.text("CLASS TEACHER'S NAME", 78, summaryY + 21);
   doc.setFont("helvetica", "normal");
-  doc.text(stream?.classTeacherLabel || "—", 120, summaryY + 21);
+  drawFittedPdfText(doc, stream?.classTeacherLabel || "—", 120, summaryY + 21, 36, 7, 4.2);
   doc.setFont("helvetica", "bold");
   doc.text("REMARKS", 78, summaryY + 26);
   doc.setFont("helvetica", "italic");
-  doc.text(row.classRemark ?? "", 120, summaryY + 26);
+  drawFittedPdfText(doc, row.classRemark ?? "", 120, summaryY + 26, 36, 7, 4.2, "italic");
   if (profile.showTeacherInitials) {
     doc.setFont("helvetica", "bold");
     doc.text("TEACHER INITIALS", 78, summaryY + 31);
@@ -349,8 +352,8 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
     doc.text(pair[0], 229, y);
     doc.setFont("helvetica", pair[0] === "POSITION" || pair[0] === "POINTS" ? "bold" : "normal");
     doc.setTextColor(...(pair[0] === "LEVEL" ? tone(row.level) : ([20, 20, 20] as [number, number, number])));
-    const remark = doc.splitTextToSize(pair[1], 32);
-    doc.text(remark, 248, y);
+    drawFittedPdfText(doc, pair[1], 248, y, 32, pair[0] === "POSITION" || pair[0] === "POINTS" ? 7.5 : 7, 3.8);
+    if (pair[0] === "POSITION" || pair[0] === "POINTS") underlineNumericPdfParts(doc, pair[1], 248, y);
   });
 }
 
@@ -359,6 +362,43 @@ function drawEmphasizedPdfText(doc: import("jspdf").jsPDF, text: string, x: numb
   doc.setFontSize(fontSize);
   doc.setTextColor(20, 20, 20);
   doc.text(text, x, y);
+  underlineNumericPdfParts(doc, text, x, y);
+}
+
+function drawFittedPdfText(
+  doc: import("jspdf").jsPDF,
+  text: string,
+  x: number,
+  y: number,
+  maxWidth: number,
+  maxFontSize: number,
+  minFontSize: number,
+  style: "normal" | "italic" = "normal",
+) {
+  let fontSize = maxFontSize;
+  doc.setFont("helvetica", style);
+  doc.setFontSize(fontSize);
+  while (fontSize > minFontSize && doc.getTextWidth(text) > maxWidth) {
+    fontSize -= 0.25;
+    doc.setFontSize(fontSize);
+  }
+  doc.text(text, x, y);
+}
+
+function underlineNumericPdfParts(doc: import("jspdf").jsPDF, text: string, x: number, y: number) {
+  const numericPart = /\d+(?:\.\d+)?/g;
+  let cursor = x;
+  let match: RegExpExecArray | null;
+  let lastIndex = 0;
+  doc.setDrawColor(165, 175, 185);
+  doc.setLineWidth(0.4);
+  while ((match = numericPart.exec(text))) {
+    cursor += doc.getTextWidth(text.slice(lastIndex, match.index));
+    const width = doc.getTextWidth(match[0]);
+    doc.line(cursor, y + 1.1, cursor + width, y + 1.1);
+    cursor += width;
+    lastIndex = match.index + match[0].length;
+  }
 }
 
 function drawDownloadedPathway(
