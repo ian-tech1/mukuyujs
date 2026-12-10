@@ -305,47 +305,45 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   const pathwayY = foot + 5 + exams.length * 4;
   if (pathway || estimate) {
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(6.5);
+    doc.setFontSize(5.2);
     doc.setTextColor(...navy);
-    doc.text("KJSEA PATHWAY INDICATORS", 8, pathwayY);
+    doc.text(estimate ? "KJSEA PATHWAY ESTIMATES" : "KJSEA PATHWAY RESULTS", 8, pathwayY);
     if (estimate) {
       doc.setFont("helvetica", "bold");
-      doc.setFontSize(5.2);
+      doc.setFontSize(4.2);
       doc.setTextColor(159, 45, 45);
-      doc.text("SCHOOL-BASED ESTIMATES – NOT OFFICIAL KNEC RESULTS", 8, pathwayY + 3);
+      doc.text("SCHOOL-BASED ESTIMATES · NOT OFFICIAL KNEC RESULTS", 8, pathwayY + 2.8);
     }
     const items = estimate
       ? [["ARTS & SPORTS", estimate.values.artsSports?.score ?? null], ["SOCIAL SCIENCES", estimate.values.socialSciences?.score ?? null], ["STEM", estimate.values.stem?.score ?? null]] as const
       : [["ARTS & SPORTS", pathway?.artsSports ?? null], ["SOCIAL SCIENCES", pathway?.socialSciences ?? null], ["STEM", pathway?.stem ?? null]] as const;
+    const valueY = pathwayY + (estimate ? 5 : 3);
     items.forEach(([label, value], index) => {
-      const x = 8 + index * 58;
-      const boxY = pathwayY + (estimate ? 5 : 2);
-      doc.setDrawColor(180, 190, 205);
-      doc.rect(x, boxY, 54, 7);
+      const x = 8 + index * 23;
       doc.setFont("helvetica", "normal");
-      doc.setFontSize(5.8);
-      doc.text(label, x + 2, boxY + 3);
+      doc.setFontSize(3.8);
+      doc.text(label === "SOCIAL SCIENCES" ? "SOCIAL" : label === "ARTS & SPORTS" ? "ARTS" : label, x, valueY);
       doc.setFont("helvetica", "bold");
-      doc.text(value == null ? "—" : `${value.toFixed(4)} / 75`, x + 52, boxY + 3, { align: "right" });
+      doc.text(value == null ? "—" : `${value.toFixed(2)}/75`, x + 19, valueY, { align: "right" });
     });
     if (estimate) {
       doc.setFont("helvetica", "normal");
-      doc.setFontSize(5.2);
+      doc.setFontSize(3.8);
       const rankingLabels = ["Strongest", "Second", "Third"].map((label, index) => `${label}: ${estimate.ranking[index] ? estimate.ranking[index] === "stem" ? "STEM" : estimate.ranking[index] === "socialSciences" ? "Social Sciences" : "Arts & Sports" : "—"}`).join(" · ");
-      doc.text(rankingLabels, 8, pathwayY + 14);
-      doc.text(`Coverage: ${estimate.coverage}`, 8, pathwayY + 17);
+      doc.text(rankingLabels, 8, pathwayY + 8);
+      doc.text(`Coverage: ${estimate.coverage}`, 8, pathwayY + 10.5);
     }
     if (pathway) {
-      const officialY = pathwayY + (estimate ? 20 : 10);
+      const officialY = pathwayY + (estimate ? 13 : 7);
       doc.setFont("helvetica", "bold");
-      doc.setFontSize(5.5);
+      doc.setFontSize(3.8);
       doc.setTextColor(...navy);
-      doc.text("OFFICIAL KNEC PATHWAY RESULTS", 8, officialY);
+      doc.text("OFFICIAL KNEC RESULTS", 8, officialY);
       const officialItems = [["ARTS & SPORTS", pathway.artsSports], ["SOCIAL SCIENCES", pathway.socialSciences], ["STEM", pathway.stem]] as const;
-      officialItems.forEach(([label, value], index) => doc.text(`${label}: ${value == null ? "—" : value.toFixed(4)}`, 8 + index * 58, officialY + 3));
+      officialItems.forEach(([label, value], index) => doc.text(`${label === "SOCIAL SCIENCES" ? "SOCIAL" : label === "ARTS & SPORTS" ? "ARTS" : label}: ${value == null ? "—" : value.toFixed(2)}`, 8 + index * 23, officialY + 3));
     }
   }
-  const summaryY = pathwayY + (estimate ? 24 : pathway ? 14 : 0);
+  const summaryY = pathwayY;
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7.5);
   doc.text(`AVERAGE TOTAL: ${fmt(row.avgTotal)}   MEAN: ${fmt(row.avgMean)}`, 78, summaryY);
