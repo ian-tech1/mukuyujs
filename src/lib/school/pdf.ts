@@ -304,7 +304,7 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   const estimate = input.showPathwayEstimate === false ? undefined : input.extras?.pathwayEstimate;
   const pathwayY = foot + 5 + exams.length * 4;
   if (pathway || estimate) {
-    const pathwayBlockY = Math.min(pathwayY + 12, 182);
+    const pathwayBlockY = Math.min(pathwayY + 12, pathway ? 171 : 182);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(5.2);
     doc.setTextColor(...navy);
