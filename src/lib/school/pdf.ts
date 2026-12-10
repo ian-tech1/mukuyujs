@@ -382,7 +382,14 @@ function drawFittedPdfText(
     fontSize -= 0.25;
     doc.setFontSize(fontSize);
   }
-  doc.text(text, x, y);
+  // Keep the complete remark inside its cell even when shrinking to the
+  // minimum font size is not enough. jsPDF's character spacing is applied
+  // without dropping or clipping the end of the string.
+  const textWidth = doc.getTextWidth(text);
+  const charSpace = text.length > 1 && textWidth > maxWidth
+    ? (maxWidth - textWidth) / (text.length - 1)
+    : 0;
+  doc.text(text, x, y, charSpace ? { charSpace } : undefined);
 }
 
 function underlineNumericPdfParts(doc: import("jspdf").jsPDF, text: string, x: number, y: number) {
