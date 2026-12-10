@@ -189,6 +189,7 @@ export function ReportsView({ ws, flash, refresh, beginActivity }: Gate) {
           <p className="text-sm text-muted">Print the year and term you choose. Each card carries the school logo and a QR code that opens that learner's report.</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {isAdminOrDeputy(ws.me) ? <button className={btnGhost} type="button" onClick={async () => { await refresh(); flash("All pathway estimates recalculated from the latest recorded marks."); }}>Recalculate all pathways</button> : null}
           {canDownload ? <button className={btnGhost} type="button" disabled={!current} onClick={async () => {
             if (!current) return;
             const link = liveReportLink(ws.profile.publicBaseUrl, current.learner.publicCode);
@@ -323,7 +324,7 @@ function PathwayEditor({ flash, refresh, beginActivity, learnerId, learnerName, 
     finally { setBusy(false); }
   }}>
     <h2 className="font-serif text-xl text-navy">KJSEA pathway results · {learnerName}</h2>
-    <p className="text-sm text-muted">Enter official pathway outputs for this year and term. Each value must be from 0 to 75. Leave all three blank and save to remove the section from this report card.</p>
+    <p className="text-sm text-muted">The school-based estimates above update automatically from recorded marks. Use this optional form only when official KNEC pathway outputs are available for this learner and term. Each value must be from 0 to 75. Leave all three blank and save to remove official values.</p>
     <div className="grid gap-2 sm:grid-cols-3">
       <label className="text-sm">Arts &amp; Sports Pathway<input className={inputClass + " mt-1"} inputMode="decimal" min="0" max="75" step="0.0001" value={artsSports} onChange={(event) => setArtsSports(event.target.value)} /></label>
       <label className="text-sm">Social Sciences Pathway<input className={inputClass + " mt-1"} inputMode="decimal" min="0" max="75" step="0.0001" value={socialSciences} onChange={(event) => setSocialSciences(event.target.value)} /></label>
