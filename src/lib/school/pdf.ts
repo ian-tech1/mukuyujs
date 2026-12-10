@@ -372,8 +372,8 @@ function drawDownloadedPathway(
   const width = 96;
   const height = 19;
   const items = estimate
-    ? [["ARTS", estimate.values.artsSports?.score ?? null], ["SOCIAL", estimate.values.socialSciences?.score ?? null], ["STEM", estimate.values.stem?.score ?? null]] as const
-    : [["ARTS", pathway?.artsSports ?? null], ["SOCIAL", pathway?.socialSciences ?? null], ["STEM", pathway?.stem ?? null]] as const;
+    ? [["ARTS & SPORTS", estimate.values.artsSports?.score ?? null], ["SOCIAL SCIENCES", estimate.values.socialSciences?.score ?? null], ["STEM", estimate.values.stem?.score ?? null]] as const
+    : [["ARTS & SPORTS", pathway?.artsSports ?? null], ["SOCIAL SCIENCES", pathway?.socialSciences ?? null], ["STEM", pathway?.stem ?? null]] as const;
 
   doc.setDrawColor(170, 185, 202);
   doc.setFillColor(248, 251, 255);
