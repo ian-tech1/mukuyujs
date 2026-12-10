@@ -408,6 +408,16 @@ function underlineNumericPdfParts(doc: import("jspdf").jsPDF, text: string, x: n
   }
 }
 
+function pathwayResultsScope(coverage: string | undefined) {
+  const range = coverage?.match(/Grades\s+(\d+)\s*[–-]\s*(\d+)/i);
+  if (!range) return "RESULTS USED: SCOPE UNAVAILABLE";
+  const first = Number(range[1]);
+  const last = Number(range[2]);
+  if (first === last) return `RESULTS USED: GRADE ${first} ONLY`;
+  if (last === first + 1) return `RESULTS USED: GRADES ${first} & ${last}`;
+  return `RESULTS USED: GRADES ${first}–${last}`;
+}
+
 function drawDownloadedPathway(
   doc: import("jspdf").jsPDF,
   input: DrawInput,
@@ -439,9 +449,13 @@ function drawDownloadedPathway(
   doc.text(estimate ? "KJSEA PATHWAY ESTIMATES" : "KJSEA PATHWAY RESULTS", x + width / 2, y + 3.7, { align: "center" });
   if (estimate) {
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(3.1);
+    doc.setFontSize(2.8);
     doc.setTextColor(...brass);
-    doc.text("SCHOOL-BASED · NOT OFFICIAL KNEC", x + 2, y + 7.2);
+    doc.text("SCHOOL-BASED · NOT OFFICIAL KNEC", x + 2, y + 7.1);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(2.7);
+    doc.setTextColor(...navy);
+    doc.text(pathwayResultsScope(estimate.coverage), x + 2, y + 8.9);
   }
 
   const columnWidth = width / 3;
