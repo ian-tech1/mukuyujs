@@ -37,6 +37,7 @@ export function ReportsView({ ws, flash, refresh, beginActivity }: Gate) {
   const [showTermNames, setShowTermNames] = useState(true);
   const [selectedExportTerms, setSelectedExportTerms] = useState<string[]>([period.termId]);
   const [selectedExportExamKeys, setSelectedExportExamKeys] = useState<string[]>(() => reportExamChoices.filter((choice) => choice.termId === period.termId).map((choice) => choice.key));
+  const [includePathwayEstimateInDownload, setIncludePathwayEstimateInDownload] = useState(true);
   const grade = ws.grades.find((item) => item.id === gradeId);
   const streams = ws.streams.filter((stream) => stream.gradeId === gradeId);
   const yearLearners = useMemo(() => learnersForYear(ws, period.yearId), [ws, period.yearId]);
@@ -124,6 +125,7 @@ export function ReportsView({ ws, flash, refresh, beginActivity }: Gate) {
           periodLabel,
           showDates: isCurrentTerm,
           includeAllExams: !isCurrentTerm,
+          showPathwayEstimate: includePathwayEstimateInDownload,
           extras: isCurrentTerm
             ? extrasFor(ws, row.learner, period.yearId, period.termId, subjects, exams)
             : (() => {
@@ -222,6 +224,7 @@ export function ReportsView({ ws, flash, refresh, beginActivity }: Gate) {
             </select>
           </label>
           <label className="flex items-center gap-2 pb-2 text-sm"><input type="checkbox" checked={showTermNames} onChange={(event) => setShowTermNames(event.target.checked)} />Show term names on downloaded reports</label>
+          <label className="flex items-center gap-2 pb-2 text-sm"><input type="checkbox" checked={includePathwayEstimateInDownload} onChange={(event) => setIncludePathwayEstimateInDownload(event.target.checked)} />Include automatic pathway estimates in downloaded reports</label>
         </div>
         {downloadScope === "custom" ? (
           <div className="grid gap-4 rounded-md border border-line bg-paper/50 p-3 md:grid-cols-2">

@@ -22,6 +22,7 @@ type DrawInput = {
   showDates?: boolean;
   includeAllExams?: boolean;
   extras?: ReportExtras;
+  showPathwayEstimate?: boolean;
 };
 
 function hexRgb(hex: string | undefined, fallback: [number, number, number]): [number, number, number] {
@@ -300,7 +301,7 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
     doc.text(`${exam.name} TOTAL: ${row.totals[exam.id] ?? "—"}   POSITION: ${position?.position ?? "—"} / ${position?.outOf ?? row.overall.outOf}`, 78, foot + 5 + index * 4);
   });
   const pathway = input.extras?.pathwayScores;
-  const estimate = input.extras?.pathwayEstimate;
+  const estimate = input.showPathwayEstimate === false ? undefined : input.extras?.pathwayEstimate;
   const pathwayY = foot + 5 + exams.length * 4;
   if (pathway || estimate) {
     doc.setFont("helvetica", "bold");
