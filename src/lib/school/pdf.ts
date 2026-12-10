@@ -418,6 +418,22 @@ function pathwayResultsScope(coverage: string | undefined) {
   return `RESULTS USED: GRADES ${first}–${last}`;
 }
 
+function pathwayName(key: "stem" | "socialSciences" | "artsSports") {
+  return key === "artsSports" ? "Arts & Sports" : key === "socialSciences" ? "Social Sciences" : "STEM";
+}
+
+function pathwayRankingText(ranking: Array<"stem" | "socialSciences" | "artsSports">) {
+  const labels = ["Strongest", "Second", "Third"];
+  return labels.map((label, index) => `${label}: ${ranking[index] ? pathwayName(ranking[index]) : "—"}`).join(" · ");
+}
+
+function pathwayCalculationDate(value: string | undefined) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return `${String(date.getUTCDate()).padStart(2, "0")}/${String(date.getUTCMonth() + 1).padStart(2, "0")}/${date.getUTCFullYear()}`;
+}
+
 function drawDownloadedPathway(
   doc: import("jspdf").jsPDF,
   input: DrawInput,
@@ -433,7 +449,7 @@ function drawDownloadedPathway(
   const x = 88;
   const y = 64;
   const width = 96;
-  const height = 19;
+  const height = estimate ? 24 : 19;
   const items = estimate
     ? [["ARTS & SPORTS", estimate.values.artsSports?.score ?? null], ["SOCIAL SCIENCES", estimate.values.socialSciences?.score ?? null], ["STEM", estimate.values.stem?.score ?? null]] as const
     : [["ARTS & SPORTS", pathway?.artsSports ?? null], ["SOCIAL SCIENCES", pathway?.socialSciences ?? null], ["STEM", pathway?.stem ?? null]] as const;
@@ -476,6 +492,15 @@ function drawDownloadedPathway(
     doc.setTextColor(95, 105, 118);
     doc.text("/ 75", columnX + columnWidth / 2, y + 17.3, { align: "center" });
   });
+  if (estimate) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(2.45);
+    doc.setTextColor(...navy);
+    drawFittedPdfText(doc, pathwayRankingText(estimate.ranking), x + 2, y + 20.1, width - 4, 2.45, 1.8);
+    doc.setFontSize(2.35);
+    doc.setTextColor(95, 105, 118);
+    drawFittedPdfText(doc, `Coverage: ${estimate.coverage} · Calculated: ${pathwayCalculationDate(estimate.calculatedAt)}`, x + 2, y + 22.1, width - 4, 2.35, 1.7);
+  }
 }
 
 function drawDownloadedStampArea(
