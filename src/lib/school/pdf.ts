@@ -315,7 +315,7 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   doc.text("DEPUTY HEADTEACHER", 78, summaryY + 15);
   doc.setFont("helvetica", "italic");
   doc.setFontSize(7.5);
-  doc.text(row.headRemark ?? "", 120, summaryY + 13);
+  doc.text(doc.splitTextToSize(row.headRemark ?? "", 42).slice(0, 2), 120, summaryY + 13);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(7);
   doc.text("CLASS TEACHER'S NAME", 78, summaryY + 21);
@@ -335,7 +335,7 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   doc.text("PARENT'S SIGN  ______________________________", 8, 200);
 
   doc.setDrawColor(...navy);
-  doc.rect(214, foot + 2, 74, 32);
+  doc.rect(224, foot + 3, 64, 29);
   const summary = [
     ["POSITION", row.overall.position == null ? "—" : String(row.overall.position)],
     ["POINTS", row.levelPoints == null ? "—" : String(row.levelPoints)],
@@ -343,15 +343,15 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
     ["REMARKS", row.headRemark ?? "—"],
   ];
   summary.forEach((pair, index) => {
-    const y = foot + 8 + index * 7;
+    const y = foot + 8 + index * 6.5;
     doc.setFont("helvetica", "bold");
     doc.setFontSize(7);
     doc.setTextColor(...navy);
-    doc.text(pair[0], 217, y);
+    doc.text(pair[0], 227, y);
     doc.setFont("helvetica", "normal");
     doc.setTextColor(...(pair[0] === "LEVEL" ? tone(row.level) : ([20, 20, 20] as [number, number, number])));
-    const remark = doc.splitTextToSize(pair[1], 40);
-    doc.text(remark, 240, y);
+    const remark = doc.splitTextToSize(pair[1], 36);
+    doc.text(remark, 247, y);
   });
 }
 
@@ -418,17 +418,17 @@ function drawDownloadedStampArea(
 ) {
   // Reserve the lower-middle area for the office JS school stamp without
   // adding a stamp or altering the on-screen report-card layout.
-  const x = 151;
-  const y = foot + 2;
-  const width = 55;
-  const height = 32;
+  const x = 166;
+  const y = foot + 3;
+  const width = 40;
+  const height = 28;
   doc.setDrawColor(...navy);
   doc.setLineWidth(0.45);
   doc.setFillColor(255, 255, 255);
   doc.rect(x, y, width, height, "FD");
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(4.2);
-  doc.setTextColor(...navy);
+  doc.setFontSize(3.4);
+  doc.setTextColor(160, 170, 180);
   doc.text("OFFICIAL SCHOOL STAMP", x + width / 2, y + 4.5, { align: "center" });
   doc.setDrawColor(205, 215, 225);
   doc.setLineWidth(0.25);
