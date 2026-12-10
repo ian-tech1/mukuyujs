@@ -202,6 +202,7 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   doc.text(profile.catNote, 34, 82);
 
   if (profile.showChart) drawChart(doc, subjects, exams, row, 188, 63, 96, 23);
+  drawDownloadedPathway(doc, input, navy, brass);
 
   const tableY = 88;
   const tableWidth = 281;
@@ -300,50 +301,7 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
     const position = row.byExam[exam.id];
     doc.text(`${exam.name} TOTAL: ${row.totals[exam.id] ?? "—"}   POSITION: ${position?.position ?? "—"} / ${position?.outOf ?? row.overall.outOf}`, 78, foot + 5 + index * 4);
   });
-  const pathway = input.extras?.pathwayScores;
-  const estimate = input.showPathwayEstimate === false ? undefined : input.extras?.pathwayEstimate;
   const pathwayY = foot + 5 + exams.length * 4;
-  if (pathway || estimate) {
-    const pathwayBlockY = Math.min(pathwayY + 12, pathway ? 171 : 182);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(5.2);
-    doc.setTextColor(...navy);
-    doc.text(estimate ? "KJSEA PATHWAY ESTIMATES" : "KJSEA PATHWAY RESULTS", 8, pathwayBlockY);
-    if (estimate) {
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(4.2);
-      doc.setTextColor(159, 45, 45);
-      doc.text("SCHOOL-BASED · NOT OFFICIAL KNEC", 8, pathwayBlockY + 2.8);
-    }
-    const items = estimate
-      ? [["ARTS & SPORTS", estimate.values.artsSports?.score ?? null], ["SOCIAL SCIENCES", estimate.values.socialSciences?.score ?? null], ["STEM", estimate.values.stem?.score ?? null]] as const
-      : [["ARTS & SPORTS", pathway?.artsSports ?? null], ["SOCIAL SCIENCES", pathway?.socialSciences ?? null], ["STEM", pathway?.stem ?? null]] as const;
-    const valueY = pathwayBlockY + (estimate ? 5 : 3);
-    items.forEach(([label, value], index) => {
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(3.8);
-      const shortLabel = label === "SOCIAL SCIENCES" ? "SOCIAL" : label === "ARTS & SPORTS" ? "ARTS" : label;
-      doc.text(`${shortLabel}:`, 8, valueY + index * 2.6);
-      doc.setFont("helvetica", "bold");
-      doc.text(value == null ? "—" : `${value.toFixed(2)} / 75`, 67, valueY + index * 2.6, { align: "right" });
-    });
-    if (estimate) {
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(3.8);
-      const rankingLabels = ["Strongest", "Second", "Third"].map((label, index) => `${label}: ${estimate.ranking[index] ? estimate.ranking[index] === "stem" ? "STEM" : estimate.ranking[index] === "socialSciences" ? "Social Sciences" : "Arts & Sports" : "—"}`).join(" · ");
-      doc.text(rankingLabels, 8, pathwayBlockY + 13);
-      doc.text(`Coverage: ${estimate.coverage}`, 8, pathwayBlockY + 15.5);
-    }
-    if (pathway) {
-      const officialY = pathwayBlockY + (estimate ? 18 : 12);
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(3.8);
-      doc.setTextColor(...navy);
-      doc.text("OFFICIAL KNEC RESULTS", 8, officialY);
-      const officialItems = [["ARTS & SPORTS", pathway.artsSports], ["SOCIAL SCIENCES", pathway.socialSciences], ["STEM", pathway.stem]] as const;
-      officialItems.forEach(([label, value], index) => doc.text(`${label === "SOCIAL SCIENCES" ? "SOCIAL" : label === "ARTS & SPORTS" ? "ARTS" : label}: ${value == null ? "—" : value.toFixed(2)}`, 8, officialY + 3 + index * 2.6));
-    }
-  }
   const summaryY = pathwayY;
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7.5);
@@ -393,6 +351,54 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
     doc.setTextColor(...(pair[0] === "LEVEL" ? tone(row.level) : ([20, 20, 20] as [number, number, number])));
     const remark = doc.splitTextToSize(pair[1], 40);
     doc.text(remark, 240, y);
+  });
+}
+
+function drawDownloadedPathway(
+  doc: import("jspdf").jsPDF,
+  input: DrawInput,
+  navy: [number, number, number],
+  brass: [number, number, number],
+) {
+  const pathway = input.extras?.pathwayScores;
+  const estimate = input.showPathwayEstimate === false ? undefined : input.extras?.pathwayEstimate;
+  if (!pathway && !estimate) return;
+
+  // This is the upper blank area beside the learner details. Keep the lower
+  // middle of the card empty for the office JS school stamp.
+  const x = 88;
+  const y = 64;
+  const width = 94;
+  const items = estimate
+    ? [["ARTS", estimate.values.artsSports?.score ?? null], ["SOCIAL", estimate.values.socialSciences?.score ?? null], ["STEM", estimate.values.stem?.score ?? null]] as const
+    : [["ARTS", pathway?.artsSports ?? null], ["SOCIAL", pathway?.socialSciences ?? null], ["STEM", pathway?.stem ?? null]] as const;
+
+  doc.setDrawColor(205, 215, 225);
+  doc.setFillColor(250, 252, 255);
+  doc.roundedRect(x, y, width, 18, 1.5, 1.5, "FD");
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(4.8);
+  doc.setTextColor(...navy);
+  doc.text(estimate ? "KJSEA PATHWAY ESTIMATES" : "KJSEA PATHWAY RESULTS", x + 2, y + 3.8);
+  if (estimate) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(3.3);
+    doc.setTextColor(...brass);
+    doc.text("SCHOOL-BASED · NOT OFFICIAL KNEC", x + 2, y + 6.5);
+  }
+
+  const columnWidth = width / 3;
+  items.forEach(([label, value], index) => {
+    const columnX = x + index * columnWidth;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(3.6);
+    doc.setTextColor(...navy);
+    doc.text(label, columnX + columnWidth / 2, y + 11, { align: "center" });
+    doc.setFontSize(4.2);
+    doc.text(value == null ? "—" : value.toFixed(2), columnX + columnWidth / 2, y + 15.5, { align: "center" });
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(3);
+    doc.text("/ 75", columnX + columnWidth / 2, y + 17.2, { align: "center" });
   });
 }
 
