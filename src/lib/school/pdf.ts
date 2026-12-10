@@ -289,9 +289,9 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
     exams.forEach((exam) => {
       const slot = row.streamByExam[exam.id];
       const gender = row.genderByExam[exam.id];
-      if (slot) doc.text(`${slot.position ?? "—"} out of ${slot.outOf} ${slot.label}`, 8, line);
+      if (slot) drawEmphasizedPdfText(doc, `${slot.position ?? "—"} out of ${slot.outOf} ${slot.label}`, 8, line);
       line += 3.4;
-      if (gender) doc.text(`${gender.position ?? "—"} out of ${gender.outOf} ${gender.label} ${exam.name}`, 8, line);
+      if (gender) drawEmphasizedPdfText(doc, `${gender.position ?? "—"} out of ${gender.outOf} ${gender.label} ${exam.name}`, 8, line);
       line += 3.4;
     });
   }
@@ -300,14 +300,12 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   doc.setFontSize(7);
   exams.forEach((exam, index) => {
     const position = row.byExam[exam.id];
-    doc.text(`${exam.name} TOTAL: ${row.totals[exam.id] ?? "—"}   POSITION: ${position?.position ?? "—"} / ${position?.outOf ?? row.overall.outOf}`, 78, foot + 5 + index * 4);
+    drawEmphasizedPdfText(doc, `${exam.name} TOTAL: ${row.totals[exam.id] ?? "—"}   POSITION: ${position?.position ?? "—"} / ${position?.outOf ?? row.overall.outOf}`, 78, foot + 5 + index * 4);
   });
   const pathwayY = foot + 5 + exams.length * 4;
   const summaryY = pathwayY;
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(7.5);
-  doc.text(`AVERAGE TOTAL: ${fmt(row.avgTotal)}   MEAN: ${fmt(row.avgMean)}`, 78, summaryY);
-  doc.text(`OVERALL POSITION: ${row.overall.position ?? "—"} / ${row.overall.outOf}   TOTAL POINTS: ${row.totalPoints ?? "—"}`, 78, summaryY + 5);
+  drawEmphasizedPdfText(doc, `AVERAGE TOTAL: ${fmt(row.avgTotal)}   MEAN: ${fmt(row.avgMean)}`, 78, summaryY, 7.5);
+  drawEmphasizedPdfText(doc, `OVERALL POSITION: ${row.overall.position ?? "—"} / ${row.overall.outOf}   TOTAL POINTS: ${row.totalPoints ?? "—"}`, 78, summaryY + 5, 7.5);
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(7);
@@ -349,11 +347,28 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
     doc.setFontSize(7);
     doc.setTextColor(...navy);
     doc.text(pair[0], 229, y);
-    doc.setFont("helvetica", "normal");
+    doc.setFont("helvetica", pair[0] === "POSITION" || pair[0] === "POINTS" ? "bold" : "normal");
     doc.setTextColor(...(pair[0] === "LEVEL" ? tone(row.level) : ([20, 20, 20] as [number, number, number])));
     const remark = doc.splitTextToSize(pair[1], 32);
     doc.text(remark, 248, y);
+    if (pair[0] === "POSITION" || pair[0] === "POINTS") drawDoublePdfUnderline(doc, remark[0] ?? "", 248, y);
   });
+}
+
+function drawEmphasizedPdfText(doc: import("jspdf").jsPDF, text: string, x: number, y: number, fontSize = 6.4) {
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(fontSize);
+  doc.setTextColor(20, 20, 20);
+  doc.text(text, x, y);
+  drawDoublePdfUnderline(doc, text, x, y);
+}
+
+function drawDoublePdfUnderline(doc: import("jspdf").jsPDF, text: string, x: number, y: number) {
+  const width = doc.getTextWidth(text);
+  doc.setDrawColor(20, 20, 20);
+  doc.setLineWidth(0.18);
+  doc.line(x, y + 0.9, x + width, y + 0.9);
+  doc.line(x, y + 1.5, x + width, y + 1.5);
 }
 
 function drawDownloadedPathway(
@@ -419,20 +434,20 @@ function drawDownloadedStampArea(
 ) {
   // Reserve the lower-middle area for the office JS school stamp without
   // adding a stamp or altering the on-screen report-card layout.
-  const x = 160;
+  const x = 164;
   const y = foot + 3;
   const width = 60;
-  const height = 28;
-  doc.setDrawColor(185, 195, 205);
-  doc.setLineWidth(0.25);
+  const height = 31;
+  doc.setDrawColor(215, 220, 225);
+  doc.setLineWidth(0.18);
   doc.setFillColor(255, 255, 255);
   doc.rect(x, y, width, height, "FD");
   doc.setFont("helvetica", "bold");
   doc.setFontSize(2.8);
-  doc.setTextColor(210, 215, 220);
+  doc.setTextColor(225, 228, 232);
   doc.text("OFFICIAL SCHOOL STAMP", x + width / 2, y + 4.5, { align: "center" });
-  doc.setDrawColor(225, 230, 235);
-  doc.setLineWidth(0.18);
+  doc.setDrawColor(235, 238, 241);
+  doc.setLineWidth(0.12);
   doc.line(x + 3, y + 6.5, x + width - 3, y + 6.5);
   doc.setLineWidth(0.2);
 }
