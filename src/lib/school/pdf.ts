@@ -344,31 +344,21 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   summary.forEach((pair, index) => {
     const y = foot + 8 + index * 6;
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(7);
+    doc.setFontSize(pair[0] === "POSITION" || pair[0] === "POINTS" ? 7.5 : 7);
     doc.setTextColor(...navy);
     doc.text(pair[0], 229, y);
     doc.setFont("helvetica", pair[0] === "POSITION" || pair[0] === "POINTS" ? "bold" : "normal");
     doc.setTextColor(...(pair[0] === "LEVEL" ? tone(row.level) : ([20, 20, 20] as [number, number, number])));
     const remark = doc.splitTextToSize(pair[1], 32);
     doc.text(remark, 248, y);
-    if (pair[0] === "POSITION" || pair[0] === "POINTS") drawDoublePdfUnderline(doc, remark[0] ?? "", 248, y);
   });
 }
 
-function drawEmphasizedPdfText(doc: import("jspdf").jsPDF, text: string, x: number, y: number, fontSize = 6.4) {
+function drawEmphasizedPdfText(doc: import("jspdf").jsPDF, text: string, x: number, y: number, fontSize = 7.2) {
   doc.setFont("helvetica", "bold");
   doc.setFontSize(fontSize);
   doc.setTextColor(20, 20, 20);
   doc.text(text, x, y);
-  drawDoublePdfUnderline(doc, text, x, y);
-}
-
-function drawDoublePdfUnderline(doc: import("jspdf").jsPDF, text: string, x: number, y: number) {
-  const width = doc.getTextWidth(text);
-  doc.setDrawColor(20, 20, 20);
-  doc.setLineWidth(0.18);
-  doc.line(x, y + 0.9, x + width, y + 0.9);
-  doc.line(x, y + 1.5, x + width, y + 1.5);
 }
 
 function drawDownloadedPathway(
