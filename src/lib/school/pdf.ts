@@ -260,13 +260,13 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
         doc.text(sig, starts[i] + widths[i] - 1.2, y + 4.2, { align: "right" });
         doc.setFont("helvetica", "normal");
         const room = Math.max(8, widths[i] - 2.4 - sigWidth - 1.4);
-        drawFittedPdfText(doc, String(value), starts[i] + 1.2, y + 4.2, room, 6.5, 4.2);
+        drawFittedPdfText(doc, String(value), starts[i] + 1.2, y + 4.2, room, 6.5, 2.6);
         return;
       }
       doc.setFont("helvetica", "normal");
       const maxWidth = widths[i] - 2.2;
       if (headers[i] === "REMARKS") {
-        drawFittedPdfText(doc, String(value), starts[i] + 1.2, y + 4.2, maxWidth, 6.5, 4.2);
+        drawFittedPdfText(doc, String(value), starts[i] + 1.2, y + 4.2, maxWidth, 6.5, 2.6);
       } else {
         const text = doc.splitTextToSize(String(value), maxWidth)[0] ?? "";
         doc.text(text, starts[i] + 1.2, y + 4.2);
@@ -317,16 +317,16 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   doc.setFont("helvetica", "italic");
   doc.setFontSize(7.5);
   // Keep this text inside its own column so it cannot run beneath the stamp box.
-  drawFittedPdfText(doc, row.headRemark ?? "", 120, summaryY + 13, 36, 7.5, 4.2, "italic");
+  drawFittedPdfText(doc, row.headRemark ?? "", 120, summaryY + 13, 40, 7.5, 2.6, "italic");
   doc.setFont("helvetica", "bold");
   doc.setFontSize(7);
   doc.text("CLASS TEACHER'S NAME", 78, summaryY + 21);
   doc.setFont("helvetica", "normal");
-  drawFittedPdfText(doc, stream?.classTeacherLabel || "—", 120, summaryY + 21, 36, 7, 4.2);
+  drawFittedPdfText(doc, stream?.classTeacherLabel || "—", 120, summaryY + 21, 40, 7, 2.6);
   doc.setFont("helvetica", "bold");
   doc.text("REMARKS", 78, summaryY + 26);
   doc.setFont("helvetica", "italic");
-  drawFittedPdfText(doc, row.classRemark ?? "", 120, summaryY + 26, 36, 7, 4.2, "italic");
+  drawFittedPdfText(doc, row.classRemark ?? "", 120, summaryY + 26, 40, 7, 2.6, "italic");
   if (profile.showTeacherInitials) {
     doc.setFont("helvetica", "bold");
     doc.text("TEACHER INITIALS", 78, summaryY + 31);
@@ -352,7 +352,7 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
     doc.text(pair[0], 229, y);
     doc.setFont("helvetica", pair[0] === "POSITION" || pair[0] === "POINTS" ? "bold" : "normal");
     doc.setTextColor(...(pair[0] === "LEVEL" ? tone(row.level) : ([20, 20, 20] as [number, number, number])));
-    drawFittedPdfText(doc, pair[1], 248, y, 32, pair[0] === "POSITION" || pair[0] === "POINTS" ? 7.5 : 7, 3.8);
+    drawFittedPdfText(doc, pair[1], 248, y, 36, pair[0] === "POSITION" || pair[0] === "POINTS" ? 7.5 : 7, 2.6);
     if (pair[0] === "POSITION" || pair[0] === "POINTS") underlineNumericPdfParts(doc, pair[1], 248, y);
   });
 }
