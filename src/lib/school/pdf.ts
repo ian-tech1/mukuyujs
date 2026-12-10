@@ -419,20 +419,20 @@ function drawDownloadedStampArea(
 ) {
   // Reserve the lower-middle area for the office JS school stamp without
   // adding a stamp or altering the on-screen report-card layout.
-  const x = 178;
-  const y = foot + 4;
-  const width = 30;
-  const height = 24;
-  doc.setDrawColor(...navy);
-  doc.setLineWidth(0.45);
+  const x = 160;
+  const y = foot + 3;
+  const width = 60;
+  const height = 28;
+  doc.setDrawColor(185, 195, 205);
+  doc.setLineWidth(0.25);
   doc.setFillColor(255, 255, 255);
   doc.rect(x, y, width, height, "FD");
   doc.setFont("helvetica", "bold");
   doc.setFontSize(2.8);
-  doc.setTextColor(190, 195, 200);
+  doc.setTextColor(210, 215, 220);
   doc.text("OFFICIAL SCHOOL STAMP", x + width / 2, y + 4.5, { align: "center" });
-  doc.setDrawColor(205, 215, 225);
-  doc.setLineWidth(0.25);
+  doc.setDrawColor(225, 230, 235);
+  doc.setLineWidth(0.18);
   doc.line(x + 3, y + 6.5, x + width - 3, y + 6.5);
   doc.setLineWidth(0.2);
 }
