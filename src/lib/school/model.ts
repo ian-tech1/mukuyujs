@@ -1,5 +1,6 @@
 import type { RoleAccessPolicy } from "./role-access.ts";
 import { canActorAccess } from "./role-access.ts";
+import type { PathwayEstimate } from "./pathway-estimates";
 export { reportLink } from "./report-link.ts";
 
 export type Role = "super_admin" | "admin" | "teacher" | "parent" | "student";
@@ -266,6 +267,7 @@ export type ReportExtras = {
   termNote: TermNote | null;
   customRemarks: Record<string, string>;
   pathwayScores: Pick<PathwayScores, "artsSports" | "socialSciences" | "stem"> | null;
+  pathwayEstimate: PathwayEstimate | null;
 };
 export type Me = {
   id: string;

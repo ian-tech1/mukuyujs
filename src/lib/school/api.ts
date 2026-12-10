@@ -24,6 +24,7 @@ import { sendSchoolBackupEmail } from "@/lib/school/backup-email";
 import { MAX_EXPANDED_BACKUP_JSON_BYTES, MAX_GZIPPED_BACKUP_BASE64_CHARS, MAX_GZIPPED_BACKUP_BYTES, MAX_WEB_BACKUP_JSON_BYTES } from "@/lib/school/backup-format";
 import { isValidSchoolAppIconDataUrl } from "@/lib/school/app-icon";
 import { nextQrFeedbackStatus } from "@/lib/school/qr-feedback-status";
+import { calculatePathwayEstimate } from "@/lib/school/pathway-estimates";
 import { applyDesktopSyncResponse, createDesktopPairingCode as createPairCode, getDesktopLocalSyncChanges as buildLocalSyncChanges, listDesktopLocalConflicts, listDesktopSyncDevices as listSyncDevices, resolveDesktopLocalConflict, revokeDesktopSyncDevice as revokeSyncDevice } from "@/lib/school/offline-sync";
 import { canAssignTextbook, canAssignTextbookToAll, canDeleteTextbookAssignment, canViewTextbookAssignment, MAX_TEXTBOOK_RECIPIENTS, type TextbookWorkspace } from "@/lib/school/model";
 
@@ -2229,7 +2230,14 @@ export const getPublicReport = createServerFn({ method: "GET" })
         from marks where learner_id = ${learner.id} and year_id = ${prev.yearId} and term_id = ${prev.termId}`;
       previousMean = meanForPeriod(placed, prevMarks, prev.yearId, prev.termId, reportSubjects, reportExams, reportBands);
     }
-    const extras: ReportExtras = { initials, previousMean, termNote: notes[0] ?? null, customRemarks, pathwayScores: null };
+    const allGrades = await sql<Grade>`select id, name, level, report_title as "reportTitle" from grades order by level`;
+    const allPlacements = await sql<Placement>`select learner_id as "learnerId", year_id as "yearId", grade_id as "gradeId", stream_id as "streamId" from learner_year_placements where learner_id = ${learner.id}`;
+    const allLearnerMarks = await sql<Mark>`
+      select learner_id as "learnerId", subject_id as "subjectId", exam_id as "examId", score,
+        year_id as "yearId", term_id as "termId", grade_id as "gradeId", stream_id as "streamId"
+      from marks where learner_id = ${learner.id}`;
+    const pathwayEstimate = calculatePathwayEstimate({ learnerId: learner.id, marks: allLearnerMarks, subjects: reportSubjects, grades: allGrades, placements: allPlacements });
+    const extras: ReportExtras = { initials, previousMean, termNote: notes[0] ?? null, customRemarks, pathwayScores: null, pathwayEstimate };
     const pathway = combinedMode ? null : (await sql<PathwayScores>`
       select learner_id as "learnerId", year_id as "yearId", term_id as "termId",
         arts_sports::float8 as "artsSports", social_sciences::float8 as "socialSciences", stem::float8 as stem

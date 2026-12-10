@@ -1,5 +1,6 @@
 import type { Band, Exam, Learner, LearnerBoard, Mark, Profile, ReportExtras, Subject, SubjectCell, SubjectTeacherSlot, Term, TermNote, Workspace, Year } from "@/lib/school/model";
 import { buildBoards, fmt } from "@/lib/school/model";
+import { calculatePathwayEstimate } from "@/lib/school/pathway-estimates";
 
 /** Initials of the teachers actually assigned to this subject and class. A stream assignment wins over a grade-wide one. */
 export function initialsForSubject(
@@ -47,7 +48,7 @@ export function meanForPeriod(
 }
 
 export function extrasFor(
-  ws: Pick<Workspace, "subjectTeacherSlots" | "termNotes" | "subjectRemarks" | "pathwayScores" | "marks" | "years" | "terms" | "bands">,
+  ws: Pick<Workspace, "subjectTeacherSlots" | "termNotes" | "subjectRemarks" | "pathwayScores" | "marks" | "years" | "terms" | "bands" | "subjects" | "grades" | "placements">,
   learner: Learner,
   yearId: string,
   termId: string,
@@ -67,12 +68,14 @@ export function extrasFor(
   }
   const prev = previousPeriod(ws.years, ws.terms, yearId, termId);
   const pathway = ws.pathwayScores.find((item) => item.learnerId === learner.id && item.yearId === yearId && item.termId === termId);
+  const pathwayEstimate = calculatePathwayEstimate({ learnerId: learner.id, marks: ws.marks, subjects: ws.subjects, grades: ws.grades, placements: ws.placements });
   return {
     initials,
     previousMean: prev ? meanForPeriod(learner, ws.marks, prev.yearId, prev.termId, subjects, exams, ws.bands) : null,
     termNote: ws.termNotes.find((note) => note.learnerId === learner.id && note.yearId === yearId && note.termId === termId) ?? null,
     customRemarks,
     pathwayScores: pathway ? { artsSports: pathway.artsSports, socialSciences: pathway.socialSciences, stem: pathway.stem } : null,
+    pathwayEstimate,
   };
 }
 
