@@ -16,7 +16,7 @@ import { DEFAULT_ADMISSION_NUMBER_SETTINGS, formatAdmissionNumberExample, type A
 import { getAdmissionNumberSettings, saveAdmissionNumberSettings } from "@/lib/school/api";
 import { MAX_GZIPPED_BACKUP_BYTES, MAX_WEB_BACKUP_JSON_BYTES } from "@/lib/school/backup-format";
 import { isValidSchoolAppIconDataUrl, MAX_SCHOOL_APP_ICON_BYTES } from "@/lib/school/app-icon";
-import { createAndroidPairingLink } from "@/lib/school/device-pairing-link";
+import { isNativeAndroidApp } from "@/lib/pwa-install";
 
 export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChange }: Gate) {
   const canDownloadParentDetails = canActorAccess(ws.roleAccess, ws.me.role, "parentDetails", "download");
@@ -76,9 +76,10 @@ export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChang
 
 function DesktopSyncAdminCard({ flash }: Pick<Gate, "flash">) {
   const [isDesktopBuild, setIsDesktopBuild] = useState(false);
+  const [isAndroidApp, setIsAndroidApp] = useState(false);
+  const [nativeAppCheckComplete, setNativeAppCheckComplete] = useState(false);
   const [devices, setDevices] = useState<Awaited<ReturnType<typeof getDesktopSyncDevices>>>([]);
   const [pairCode, setPairCode] = useState<{ code: string; expiresAt: string } | null>(null);
-  const [pairQr, setPairQr] = useState("");
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [pairClock, setPairClock] = useState(Date.now());
@@ -93,34 +94,28 @@ function DesktopSyncAdminCard({ flash }: Pick<Gate, "flash">) {
     void load();
   }, [load]);
   useEffect(() => {
-    let active = true;
-    setPairQr("");
-    if (!pairCode) return () => { active = false; };
-    void import("qrcode").then(({ default: QRCode }) => QRCode.toDataURL(
-      createAndroidPairingLink(pairCode.code),
-      { width: 280, margin: 2, color: { dark: "#142d4e", light: "#ffffff" } },
-    )).then((dataUrl) => { if (active) setPairQr(dataUrl); }).catch(() => { if (active) setPairQr(""); });
-    return () => { active = false; };
-  }, [pairCode]);
+    setIsAndroidApp(isNativeAndroidApp());
+    setNativeAppCheckComplete(true);
+  }, []);
   useEffect(() => {
     if (!pairCode) return;
     setPairClock(Date.now());
     const timer = window.setInterval(() => setPairClock(Date.now()), 1_000);
     return () => window.clearInterval(timer);
   }, [pairCode]);
-  if (isDesktopBuild) return null;
+  if (!nativeAppCheckComplete || isDesktopBuild || isAndroidApp) return null;
   const expiresInMs = pairCode ? Date.parse(pairCode.expiresAt) - pairClock : 0;
   const pairCodeExpired = Boolean(pairCode && expiresInMs <= 0);
   return <section className="space-y-4 rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50 via-white to-sky-50 p-5 shadow-card">
     <div>
-      <p className="text-xs font-bold uppercase tracking-[.18em] text-indigo-800">Super Admin · offline device access</p>
-      <h2 className="font-serif text-2xl text-navy">Offline Pairing &amp; Sync</h2>
-      <p className="mt-1 text-sm text-muted">Pairing securely authorizes one approved device to use the school server. It is not a direct phone-to-laptop connection and does not create or share a person's website login.</p>
+      <p className="text-xs font-bold uppercase tracking-[.18em] text-indigo-800">Super Admin · registered devices</p>
+      <h2 className="font-serif text-2xl text-navy">Laptop pairing &amp; device access</h2>
+      <p className="mt-1 text-sm text-muted">This code is for the laptop client only. The Android app enrolls automatically after an authorized admin signs in online; it does not need a pairing code, QR scan, or separate offline passphrase. Registered devices, including Android, can be reviewed and revoked here.</p>
       <ol className="mt-3 grid gap-2 text-sm text-muted md:grid-cols-2">
-        <li className="rounded-lg bg-white/80 p-3"><strong className="text-navy">1. Super Admin creates a code.</strong> Sign in to the online school portal, open Settings → Offline Pairing &amp; Sync, and select Create device pairing code. The 24-character code works once, expires after 10 minutes, and is shown only once. Create a separate code for every approved phone or laptop; share it privately.</li>
-        <li className="rounded-lg bg-white/80 p-3"><strong className="text-navy">2. Pair by QR or manual code while online.</strong> On Android, scan the one-use QR with the phone camera/QR reader and open MUKUYU JUNIOR SCHOOL, or type the displayed code. A Wi-Fi or phone hotspot works only when it provides internet access. The school server issues revocable device access; no Neon credentials are placed on the device.</li>
-        <li className="rounded-lg bg-white/80 p-3"><strong className="text-navy">3. Know what sync does.</strong> Android downloads an encrypted, read-only snapshot; it cannot upload phone edits. Windows stores a local database: Refresh from school only downloads, while Sync now manually sends supported local changes and downloads server updates. Review conflicts before choosing a version.</li>
-        <li className="rounded-lg bg-white/80 p-3"><strong className="text-navy">4. Use the limits safely.</strong> Devices sync through the school HTTPS server—not directly over a hotspot. Sync covers academic setup, learners, marks, attendance, and term notes; it is not a full backup, and parent contacts, messaging, and confidential learner-support records are excluded. Revoke a lost device here.</li>
+        <li className="rounded-lg bg-white/80 p-3"><strong className="text-navy">1. Create a laptop code.</strong> In the online school portal, choose Create laptop pairing code. The 24-character code works once, expires after 10 minutes, and is shown only once. Create a separate code for each approved laptop and share it privately.</li>
+        <li className="rounded-lg bg-white/80 p-3"><strong className="text-navy">2. Pair the laptop while online.</strong> Enter the one-use code in the laptop client. Pairing requires internet access to contact the school HTTPS service. No website password or database credential is placed on the laptop.</li>
+        <li className="rounded-lg bg-white/80 p-3"><strong className="text-navy">3. Understand sync behavior.</strong> The Android app downloads encrypted school records and queues supported marks changes for automatic online sync. Windows stores a local database: Refresh from school only downloads, while Sync now sends supported laptop changes and downloads school updates. Review conflicts before choosing a version.</li>
+        <li className="rounded-lg bg-white/80 p-3"><strong className="text-navy">4. Use the limits safely.</strong> Devices sync through the school HTTPS server—not directly over Wi-Fi or a hotspot. Sync covers academic setup, learners, marks, attendance, and term notes; it is not a full backup, and parent contacts, messaging, and confidential learner-support records are excluded. Revoke a lost device here.</li>
       </ol>
     </div>
     <div className="flex flex-wrap gap-2">
@@ -133,17 +128,14 @@ function DesktopSyncAdminCard({ flash }: Pick<Gate, "flash">) {
       }}>{busy ? "Creating code…" : pairCode ? "Create / replace pairing code" : "Create device pairing code"}</button>
       <button className={btnGhost} type="button" disabled={busy} onClick={() => void load()}>Refresh devices</button>
     </div>
-    {pairCode ? <div className="grid gap-4 rounded-xl border-2 border-indigo-300 bg-white p-4 sm:grid-cols-[auto_1fr] sm:items-center">
-      <div className="flex justify-center">{pairQr ? <img className={`h-56 w-56 rounded-lg border border-line bg-white p-2 ${pairCodeExpired ? "opacity-40 grayscale" : ""}`} src={pairQr} alt="One-use Mukuyu phone pairing QR code" /> : <div className="flex h-56 w-56 items-center justify-center rounded-lg border border-dashed border-indigo-300 bg-indigo-50 p-4 text-center text-sm text-muted">Preparing the one-use pairing QR…</div>}</div>
+    {pairCode ? <div className="rounded-xl border-2 border-indigo-300 bg-white p-4">
       <div>
         <p className={`text-xs font-semibold uppercase tracking-wide ${pairCodeExpired ? "text-rose-700" : "text-muted"}`}>{pairCodeExpired ? "Pairing code expired — create a new code" : `One-time pairing code · expires in ${Math.ceil(expiresInMs / 1_000)} seconds (${new Date(pairCode.expiresAt).toLocaleTimeString()})`}</p>
         <p className="mt-1 select-all break-all font-mono text-2xl font-extrabold tracking-[.12em] text-indigo-950">{pairCode.code}</p>
         <div className="mt-2 flex flex-wrap gap-2">
           <button className={btnGhost} type="button" disabled={pairCodeExpired} onClick={async () => { try { await navigator.clipboard.writeText(pairCode.code); flash("One-use pairing code copied. Share it only with the approved device."); } catch { flash("Clipboard access is unavailable. Select and copy the visible code instead.", true); } }}>Copy code</button>
-          {pairQr ? <a className={btnGhost} aria-disabled={pairCodeExpired} href={pairCodeExpired ? undefined : pairQr} download="Mukuyu-Phone-Pairing-QR.png" onClick={(event) => { if (pairCodeExpired) event.preventDefault(); }}>Download QR</a> : null}
         </div>
-        <p className="mt-2 text-sm text-muted">Scan the QR with the approved Android phone. It contains only this short-lived, one-use pairing code—never a password, database credential, or permanent token. The phone still asks you to confirm pairing and needs internet to contact the school HTTPS service.</p>
-        <p className="mt-2 text-xs font-semibold text-amber-800">This QR does not create an offline phone-to-laptop Wi-Fi connection. Keep the manual code visible as a fallback.</p>
+        <p className="mt-2 text-sm text-muted">Enter this short-lived code in the approved laptop client while online. It contains no password or database credential. Android does not use this code; Android enrollment happens automatically after authorized online sign-in.</p>
         <p className="mt-2 text-xs text-muted">The code is shown once and is not stored in plaintext. Create a new one if it expires or is exposed.</p>
       </div>
     </div> : null}

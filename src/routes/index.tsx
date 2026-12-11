@@ -97,6 +97,7 @@ function LoginPage() {
   const navigate = useNavigate();
   const [status, setStatus] = useState<{ needsSetup: boolean; schoolName: string; motto: string; poBox: string; location: string } | null>(null);
   const [offlineCopyAvailable, setOfflineCopyAvailable] = useState(false);
+  const [isAndroidApp, setIsAndroidApp] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -155,7 +156,9 @@ function LoginPage() {
   } as React.CSSProperties;
 
   useEffect(() => {
-    setOfflineCopyAvailable(Boolean(getRememberedOfflineOwner()));
+    const nativeAndroidApp = isNativeAndroidApp();
+    setIsAndroidApp(nativeAndroidApp);
+    setOfflineCopyAvailable(!nativeAndroidApp && Boolean(getRememberedOfflineOwner()));
     portalStatus().then((next) => {
       setStatus(next);
       applyPublicSchoolIdentity(next.schoolName);
@@ -493,7 +496,7 @@ function LoginPage() {
           <button className={`${btnClass} mt-6 w-full`} style={{ backgroundColor: welcomeDisplay.accentColor }} disabled={busy} type="submit">
             {busy ? "Signing in…" : "Sign in"}
           </button>
-          {offlineCopyAvailable ? <button className="mt-3 w-full rounded-md border border-line bg-card px-4 py-3 text-sm font-semibold text-navy" type="button" onClick={() => navigate({ to: "/portal", search: { view: "home", offline: true } })}>Unlock this browser’s saved offline copy</button> : null}
+          {offlineCopyAvailable && !isAndroidApp ? <button className="mt-3 w-full rounded-md border border-line bg-card px-4 py-3 text-sm font-semibold text-navy" type="button" onClick={() => navigate({ to: "/portal", search: { view: "home", offline: true } })}>Unlock this browser’s saved offline copy</button> : null}
           {status?.needsSetup ? (
             <p className="mt-6 text-sm text-muted">
               First time for the school office?{" "}
