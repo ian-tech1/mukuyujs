@@ -21,7 +21,7 @@ public final class OfflineModuleFormatterTest {
     @Test
     public void missingAndMalformedModulesFailClosed() {
         assertEquals("No general School Services cache is available.", OfflineModuleFormatter.schoolServices(null).get(0));
-        assertEquals("Parent Feedback cache is not cached on this phone.",
+        assertEquals("Parent Feedback is not cached on this phone.",
             OfflineModuleFormatter.messages("not-json", "Parent Feedback").get(0));
         assertEquals(0, OfflineModuleFormatter.pendingFeedbackCount(null));
     }
