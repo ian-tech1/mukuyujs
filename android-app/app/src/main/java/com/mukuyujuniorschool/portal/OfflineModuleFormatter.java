@@ -29,13 +29,13 @@ public final class OfflineModuleFormatter {
         for (int i = 0; i < rows.length() && i < MAX_ROWS; i++) {
             JSONObject row = rows.optJSONObject(i);
             if (row == null) continue;
-            String heading = first(row, "title", "subject", "name", "Newsletter");
-            String scope = first(row, "scopeLabel", "audience", "");
-            String created = first(row, "createdAt", "sentAt", "date", "");
+            String heading = firstAny(row, "Newsletter", "title", "subject", "name");
+            String scope = firstAny(row, "", "scopeLabel", "audience");
+            String created = firstAny(row, "", "createdAt", "sentAt", "date");
             String status = first(row, "status", "");
             String suffix = join(" · ", scope, created, status);
             lines.add("• " + heading + (suffix.isEmpty() ? "" : " · " + suffix));
-            String body = first(row, "body", "message", "content", "");
+            String body = firstAny(row, "", "body", "message", "content");
             if (!body.isEmpty()) lines.add(shortText(body));
         }
         if (rows.length() > MAX_ROWS) lines.add("Showing the first " + MAX_ROWS + " cached records.");
@@ -115,6 +115,14 @@ public final class OfflineModuleFormatter {
     private static String first(JSONObject object, String key, String fallback) {
         String value = object.optString(key, "").trim();
         return value.isEmpty() ? fallback : value;
+    }
+
+    private static String firstAny(JSONObject object, String fallback, String... keys) {
+        for (String key : keys) {
+            String value = first(object, key, "");
+            if (!value.isEmpty()) return value;
+        }
+        return fallback;
     }
 
     private static String join(String separator, String... values) {
