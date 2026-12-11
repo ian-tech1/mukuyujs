@@ -196,7 +196,7 @@ public final class OfflineDataActivity extends Activity {
                 findViewById(R.id.offline_report_button).setEnabled(false);
                 findViewById(R.id.offline_backup_button).setEnabled(true);
                 findViewById(R.id.offline_restore_button).setEnabled(true);
-                countsView.setText("Sign in online to prepare the encrypted, role-authorized read-only portal cache, or pair and sync the separate approved edit snapshot.");
+                countsView.setText("Sign in online to prepare the encrypted, role-authorized portal cache. Enrolled mark editing requires the separate approved edit snapshot and server authorization.");
                 setupPreview.setText("No cached academic setup records.");
                 learnerPreview.setText("No cached learner records.");
                 marksPreview.setText("No cached marks.");
@@ -536,7 +536,7 @@ public final class OfflineDataActivity extends Activity {
 
         AlertDialog dialog = new AlertDialog.Builder(this)
             .setTitle("Offline examination mark")
-            .setMessage("This device uses a account-bound automatic enrollment. Changes are attributed to that paired Super Admin when the server accepts them.")
+            .setMessage("This device uses account-bound automatic enrollment. Changes are attributed to the enrolled account when the server accepts them.")
             .setView(form)
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Save locally", null)
