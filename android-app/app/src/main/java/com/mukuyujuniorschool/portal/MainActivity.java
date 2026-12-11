@@ -199,12 +199,23 @@ public class MainActivity extends Activity {
         handlePairingLink(getIntent());
     }
 
-    /** Native cutover remains opt-in until every tab has a parity-tested repository. */
+    /** Native parity is selected explicitly online and automatically for a cached offline workspace. */
     private boolean shouldOpenNativePortal() {
         Intent intent = getIntent();
-        return intent != null
-            && intent.getBooleanExtra("use_native_portal", false)
-            && !intent.getBooleanExtra("force_desktop_portal", false);
+        if (intent != null && intent.getBooleanExtra("force_desktop_portal", false)) return false;
+        if (intent != null && intent.getBooleanExtra("use_native_portal", false)) return true;
+        // A saved, account-bound workspace is the offline application surface.
+        // Do not send an offline user into a WebView that can only show a stale
+        // network cache; preserve the desktop WebView when online.
+        if (OfflineReadiness.isNetworkAvailable(this)) return false;
+        try {
+            OfflineCacheStore store = new OfflineCacheStore(getApplicationContext());
+            boolean hasWorkspace = store.getAuthorizedWorkspace() != null;
+            store.close();
+            return hasWorkspace;
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     @Override
