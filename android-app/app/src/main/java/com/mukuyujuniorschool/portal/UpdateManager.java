@@ -132,15 +132,7 @@ public final class UpdateManager {
 
     private Metadata fetchMetadata() throws Exception {
         JSONArray releases = new JSONArray(readUrl(API_URL));
-        JSONObject release = null;
-        for (int i = 0; i < releases.length(); i++) {
-            JSONObject candidate = releases.optJSONObject(i);
-            if (candidate == null || candidate.optBoolean("draft") || candidate.optBoolean("prerelease")) continue;
-            if (candidate.optString("tag_name").startsWith("android-v")) {
-                release = candidate;
-                break;
-            }
-        }
+        JSONObject release = selectLatestAndroidRelease(releases);
         if (release == null) throw new IOException("No published Android release was found.");
         String tag = release.optString("tag_name");
         JSONArray assets = release.optJSONArray("assets");
@@ -151,8 +143,21 @@ public final class UpdateManager {
             if (name.toLowerCase(Locale.ROOT).endsWith(".apk")) apkUrl = url;
             if (name.equalsIgnoreCase("SHA256SUMS.txt")) checksumUrl = url;
         }
-        if (!UpdaterUtils.validMetadata(API_URL, tag, apkUrl, checksumUrl)) throw new IOException("Latest release has no valid APK and SHA-256 assets.");
+        if (!UpdaterUtils.validMetadata(API_URL, tag, apkUrl, checksumUrl)) throw new IOException("Latest Android release has no valid APK and SHA-256 assets.");
         return new Metadata(tag, release.optString("name", tag), release.optString("published_at"), release.optString("body"), apkUrl, checksumUrl, "", System.currentTimeMillis());
+    }
+
+    /** GitHub's releases endpoint is not guaranteed to return semantic-version order. */
+    static JSONObject selectLatestAndroidRelease(JSONArray releases) {
+        JSONObject release = null;
+        for (int i = 0; i < releases.length(); i++) {
+            JSONObject candidate = releases.optJSONObject(i);
+            if (candidate == null || candidate.optBoolean("draft") || candidate.optBoolean("prerelease")) continue;
+            String candidateTag = candidate.optString("tag_name");
+            if (!candidateTag.startsWith("android-v")) continue;
+            if (release == null || UpdaterUtils.compareVersions(candidateTag, release.optString("tag_name")) > 0) release = candidate;
+        }
+        return release;
     }
 
     private String downloadChecksum(String url) throws Exception {
