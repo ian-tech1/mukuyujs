@@ -565,9 +565,16 @@ public final class OfflineDataActivity extends Activity {
                     return;
                 }
                 store.saveOfflineMark(mark);
+                // Queue a sync immediately when this mark is saved while online. If the phone is
+                // offline, WorkManager keeps the request until the network constraint is met.
+                try {
+                    OfflineSyncWorker.schedule(getApplicationContext());
+                } catch (Exception schedulingError) {
+                    android.util.Log.w("MukuyuOffline", "Mark was saved locally, but automatic sync could not be scheduled.", schedulingError);
+                }
                 dialog.dismiss();
                 renderSnapshot();
-                Toast.makeText(this, "Mark saved in encrypted Room storage. It is pending and is not yet accepted by the school server.", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "Mark saved securely on this phone. It is pending until the school server confirms it; automatic sync has been requested.", Toast.LENGTH_LONG).show();
             } catch (Exception exception) {
                 String message = exception.getMessage() == null ? "The mark could not be saved. No local data was erased." : exception.getMessage();
                 Toast.makeText(this, message, Toast.LENGTH_LONG).show();
