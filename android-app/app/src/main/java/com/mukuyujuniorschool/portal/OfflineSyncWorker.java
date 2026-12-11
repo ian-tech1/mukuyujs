@@ -32,7 +32,7 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Process-safe sync for the existing encrypted Room queue. It is deliberately
- * limited to the approved paired offline-sync contract; generic local-first
+ * limited to the approved enrolled offline-sync contract; generic local-first
  * operations remain durable until their module transport is registered.
  */
 public final class OfflineSyncWorker extends Worker {

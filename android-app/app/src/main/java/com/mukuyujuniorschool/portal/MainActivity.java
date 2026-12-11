@@ -3,6 +3,7 @@ package com.mukuyujuniorschool.portal;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
+import android.app.KeyguardManager;
 import android.app.ProgressDialog;
 import android.content.BroadcastReceiver;
 import android.content.ContentValues;
@@ -71,6 +72,7 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     private static final String PORTAL_URL = "https://mukuyujs.vercel.app/";
+    private static final int REQUEST_OFFLINE_DEVICE_UNLOCK = 4107;
     private static final int REQUEST_PICK_FILES = 4101;
     private static final int REQUEST_SAVE_FILE = 4102;
     private static final int REQUEST_STORAGE_PERMISSION = 4103;
@@ -79,6 +81,8 @@ public class MainActivity extends Activity {
     private static final long SNAPSHOT_AUTO_REFRESH_MS = 30L * 60L * 1000L;
     private static final long AUTO_REFRESH_CHECK_COOLDOWN_MS = 60L * 1000L;
     private static final String DESKTOP_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 MukuyuAndroidNative/1";
+    private static final String INSTALLATION_PREFS = "mukuyu_android_installation";
+    private static final String INSTALLATION_ID_KEY = "installation_id";
 
     private WebView portalWebView;
     private WebView popupWebView;
@@ -139,6 +143,10 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         if (shouldOpenNativePortal()) {
+            if (isOfflineDeviceUnlockRequired()) {
+                requestOfflineDeviceUnlock();
+                return;
+            }
             Intent nativePortal = new Intent(this, NativePortalActivity.class);
             String workspaceJson = getIntent() == null ? null : getIntent().getStringExtra(NativeSessionStore.EXTRA_WORKSPACE_JSON);
             if (workspaceJson != null) nativePortal.putExtra(NativeSessionStore.EXTRA_WORKSPACE_JSON, workspaceJson);
@@ -199,6 +207,36 @@ public class MainActivity extends Activity {
         handlePairingLink(getIntent());
     }
 
+    private boolean isOfflineDeviceUnlockRequired() {
+        if (OfflineReadiness.isNetworkAvailable(this)) return false;
+        KeyguardManager keyguard = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+        return true;
+    }
+
+    private void requestOfflineDeviceUnlock() {
+        KeyguardManager keyguard = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+        if (keyguard == null || !keyguard.isKeyguardSecure()) {
+            showOfflineUnlockUnavailable();
+            return;
+        }
+        Intent unlock = keyguard.createConfirmDeviceCredentialIntent(
+            "Unlock offline school data", "Verify the phone owner before opening cached school records.");
+        if (unlock == null) {
+            showOfflineUnlockUnavailable();
+            return;
+        }
+        startActivityForResult(unlock, REQUEST_OFFLINE_DEVICE_UNLOCK);
+    }
+
+    private void showOfflineUnlockUnavailable() {
+        new AlertDialog.Builder(this)
+            .setTitle("Offline unlock is not configured")
+            .setMessage("Set a secure screen lock on this phone before opening cached school records without internet.")
+            .setPositiveButton("Close", (dialog, which) -> finish())
+            .setOnCancelListener(dialog -> finish())
+            .show();
+    }
+
     /** Native parity is selected explicitly online and automatically for a cached offline workspace. */
     private boolean shouldOpenNativePortal() {
         Intent intent = getIntent();
@@ -227,13 +265,11 @@ public class MainActivity extends Activity {
 
     private void handlePairingLink(Intent intent) {
         if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) return;
-        String code = PairingCodeLink.extractCode(intent.getDataString());
         Intent consumedIntent = new Intent(intent);
         consumedIntent.setAction(Intent.ACTION_MAIN);
         consumedIntent.setData(null);
         setIntent(consumedIntent);
-        if (code != null) promptForPairingCode(code);
-        else Toast.makeText(this, "This pairing QR link is invalid or incomplete. Ask the Super Admin for a new code.", Toast.LENGTH_LONG).show();
+        Toast.makeText(this, "Manual pairing codes are no longer used. Sign in online and this phone will enroll automatically.", Toast.LENGTH_LONG).show();
     }
 
     private int getColorCompat(int colorId) {
@@ -694,6 +730,35 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String getInstallationId() {
+            if (portalWebView == null || !isTrustedUrl(portalWebView.getUrl())) return null;
+            android.content.SharedPreferences preferences = getSharedPreferences(INSTALLATION_PREFS, MODE_PRIVATE);
+            String existing = preferences.getString(INSTALLATION_ID_KEY, null);
+            if (existing != null && existing.matches("[A-Za-z0-9_-]{16,128}")) return existing;
+            String created = UUID.randomUUID().toString().replace("-", "");
+            preferences.edit().putString(INSTALLATION_ID_KEY, created).apply();
+            return created;
+        }
+
+        @JavascriptInterface
+        public boolean saveOfflineSyncToken(String nonce, String actorId, String token) {
+            if (portalWebView == null || !isTrustedUrl(portalWebView.getUrl())
+                || nonce == null || !nonce.equals(workspaceCacheNonce)
+                || actorId == null || actorId.trim().isEmpty()
+                || token == null || !token.matches("[A-Za-z0-9_-]{40,100}")
+                || offlineCacheStore == null) return false;
+            try {
+                offlineCacheStore.saveTokenForActor(token, actorId);
+                OfflineSyncWorker.schedule(MainActivity.this);
+                return true;
+            } catch (Exception exception) {
+                android.util.Log.w("MukuyuOffline", "Automatic device enrollment credential was not saved ("
+                    + exception.getClass().getSimpleName() + ").");
+                return false;
+            }
+        }
+
+        @JavascriptInterface
         public void cacheWorkspaceSnapshot(String nonce, String actorId, String workspaceJson) {
             if (portalWebView == null || !isTrustedUrl(portalWebView.getUrl())
                 || nonce == null || !nonce.equals(workspaceCacheNonce)
@@ -712,21 +777,23 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void cacheAuthorizedModule(String nonce, String actorId, String moduleKey, String moduleJson) {
+        public boolean cacheAuthorizedModule(String nonce, String actorId, String moduleKey, String moduleJson) {
             if (portalWebView == null || !isTrustedUrl(portalWebView.getUrl())
                 || nonce == null || !nonce.equals(workspaceCacheNonce)
                 || actorId == null || moduleKey == null || moduleJson == null
                 || moduleJson.getBytes(StandardCharsets.UTF_8).length > 4 * 1024 * 1024
-                || offlineCacheStore == null || syncExecutor.isShutdown()) return;
+                || offlineCacheStore == null || syncExecutor.isShutdown()) return false;
             long cacheGeneration = workspaceCacheNonceGeneration;
-            syncExecutor.execute(() -> {
-                try {
-                    offlineCacheStore.saveAuthorizedModule(actorId, moduleKey, moduleJson, cacheGeneration);
-                } catch (Exception exception) {
-                    android.util.Log.w("MukuyuOffline", "Authorized module cache was rejected or not saved ("
-                        + exception.getClass().getSimpleName() + ").");
-                }
-            });
+            try {
+                // JavascriptInterface methods run off the UI thread. Persist synchronously so
+                // the website receives true only after encrypted Room accepted the module.
+                offlineCacheStore.saveAuthorizedModule(actorId, moduleKey, moduleJson, cacheGeneration);
+                return true;
+            } catch (Exception exception) {
+                android.util.Log.w("MukuyuOffline", "Authorized module cache was rejected or not saved ("
+                    + exception.getClass().getSimpleName() + ").");
+                return false;
+            }
         }
 
         @JavascriptInterface
@@ -774,6 +841,16 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_OFFLINE_DEVICE_UNLOCK) {
+            if (resultCode == RESULT_OK) {
+                Intent nativePortal = new Intent(this, NativePortalActivity.class);
+                String workspaceJson = getIntent() == null ? null : getIntent().getStringExtra(NativeSessionStore.EXTRA_WORKSPACE_JSON);
+                if (workspaceJson != null) nativePortal.putExtra(NativeSessionStore.EXTRA_WORKSPACE_JSON, workspaceJson);
+                startActivity(nativePortal);
+            }
+            finish();
+            return;
+        }
         if (requestCode == REQUEST_PICK_FILES) {
             if (filePathCallback != null) {
                 Uri[] results = resultCode == RESULT_OK && data != null ? WebChromeClient.FileChooserParams.parseResult(resultCode, data) : null;
@@ -928,39 +1005,17 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Secure phone storage could not be opened. No local records were deleted; contact the school administrator before clearing or reinstalling the app.", Toast.LENGTH_LONG).show();
             return;
         }
-        if (token == null || token.isEmpty()) promptForPairingCode(null);
-        else performOfflineSync(null);
+        if (token == null || token.isEmpty()) {
+            Toast.makeText(this, "Sign in online once to enroll this phone automatically. No pairing code is required.", Toast.LENGTH_LONG).show();
+            retryPortal();
+        } else performOfflineSync(null);
     }
 
-    private void promptForPairingCode(String initialCode) {
-        EditText codeInput = new EditText(this);
-        codeInput.setSingleLine(true);
-        codeInput.setHint("24-character one-use code");
-        codeInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
-        codeInput.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.AllCaps(), new android.text.InputFilter.LengthFilter(24)});
-        codeInput.setPadding(dp(16), dp(8), dp(16), dp(8));
-        if (initialCode != null) codeInput.setText(initialCode);
-        new AlertDialog.Builder(this)
-            .setTitle(initialCode == null ? "Pair this phone" : "Confirm phone pairing")
-            .setMessage("This one-use code authorizes this phone with the school HTTPS service; it is not a direct Wi-Fi or hotspot link. It expires after 10 minutes. Pairing requires internet, and confirming a new code replaces this phone's previous pairing token.")
-            .setView(codeInput)
-            .setNegativeButton("Cancel", (dialog, which) -> dialog.dismiss())
-            .setPositiveButton("Pair and sync", (dialog, which) -> {
-                String code = codeInput.getText().toString().trim().replaceAll("[^A-Fa-f0-9]", "").toUpperCase(Locale.ROOT);
-                if (!code.matches("[A-F0-9]{24}")) {
-                    Toast.makeText(this, "Enter the complete 24-character pairing code.", Toast.LENGTH_LONG).show();
-                    return;
-                }
-                performOfflineSync(code);
-            })
-            .show();
+    private void performOfflineSync(String ignoredLegacyPairingCode) {
+        performOfflineSync(null, false);
     }
 
-    private void performOfflineSync(String pairingCode) {
-        performOfflineSync(pairingCode, false);
-    }
-
-    private void performOfflineSync(String pairingCode, boolean backgroundRefresh) {
+    private void performOfflineSync(String ignoredLegacyPairingCode, boolean backgroundRefresh) {
         if (syncInProgress) return;
         if (offlineCacheStore == null) {
             if (!backgroundRefresh) Toast.makeText(this, offlineDatabaseError == null
@@ -980,17 +1035,8 @@ public class MainActivity extends Activity {
             boolean syncResultCommitted = false;
             try {
                 syncAttemptAt = offlineCacheStore.recordSyncStarted();
-                String token = pairingCode == null ? offlineCacheStore.getToken() : null;
-                if (pairingCode != null) {
-                    JSONObject pairRequest = new JSONObject();
-                    pairRequest.put("code", pairingCode);
-                    pairRequest.put("deviceName", "Mukuyu Android phone");
-                    JSONObject pairResponse = postSyncJson("/api/offline-sync/pair", pairRequest, null);
-                    token = pairResponse.optString("token", "");
-                    if (token.length() < 40) throw new java.io.IOException("The school server did not return a valid phone pairing token.");
-                    offlineCacheStore.saveToken(token);
-                }
-                if (token == null || token.isEmpty()) throw new java.io.IOException("Pair this phone with a Super Admin one-use code before syncing.");
+                String token = offlineCacheStore.getToken();
+                if (token == null || token.isEmpty()) throw new java.io.IOException("Sign in online once to enroll this phone automatically. No pairing code is required.");
                 JSONObject syncRequest = new JSONObject();
                 JSONArray queuedChanges = offlineCacheStore.getSyncChanges();
                 syncRequest.put("changes", queuedChanges);
@@ -1000,7 +1046,7 @@ public class MainActivity extends Activity {
                 } catch (SyncHttpException exception) {
                     if (exception.statusCode == 401) {
                         offlineCacheStore.clearToken();
-                        throw new java.io.IOException("This phone's pairing is no longer valid. Its saved offline snapshot was kept. Tap Sync and pair again with a new Super Admin code.", exception);
+                        throw new java.io.IOException("This phone's offline authorization was revoked. Its saved offline snapshot was kept. Sign in online again to request authorization.", exception);
                     }
                     throw exception;
                 }
@@ -1193,7 +1239,7 @@ public class MainActivity extends Activity {
         String message = readiness
             + "\n\nThe normal desktop school portal remains the only workspace. "
             + (online
-                ? "Pending local changes will synchronize automatically while this phone is paired."
+                ? "Pending local changes will synchronize automatically while this phone is enrolled."
                 : "Saved portal data and queued changes remain on this phone until connectivity returns.");
         new AlertDialog.Builder(this)
             .setTitle("Connection and offline readiness")

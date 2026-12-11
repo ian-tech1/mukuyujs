@@ -29,7 +29,7 @@ import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
-/** Room-backed encrypted snapshot, pairing token and durable offline mark queue. */
+/** Room-backed encrypted snapshot, offline authorization token and durable offline mark queue. */
 public final class OfflineCacheStore {
     private static final Object AUTHORIZED_WORKSPACE_LOCK = new Object();
     private static long authorizedWorkspaceGeneration;
@@ -39,7 +39,9 @@ public final class OfflineCacheStore {
     private static final int MAX_MODULE_BYTES = 4 * 1024 * 1024;
     private static final java.util.Set<String> AUTHORIZED_MODULE_KEYS = new java.util.HashSet<>(Arrays.asList(
         "newsletters_inbox", "newsletters_sent", "communications_inbox", "communications_sent",
-        "school_services_latest", "parent_feedback"));
+        "communications_options", "communications_drafts", "school_services_latest",
+        "school_services_sensitive", "school_services_private", "school_services_drafts",
+        "parent_feedback", "parent_feedback_status_queue", "parent_feedback_reply_drafts"));
     public static final String OP_PENDING = "pending";
     public static final String OP_CONFLICT = "conflict";
     private static volatile OfflineRoomDatabase databaseInstance;
@@ -123,12 +125,22 @@ public final class OfflineCacheStore {
         dao.saveTokenCipher(encrypt(token));
     }
 
+    /** Persist an enrollment token only for the account represented by the local workspace. */
+    public synchronized void saveTokenForActor(String token, String actorId) throws Exception {
+        if (actorId == null || actorId.trim().isEmpty()) throw new GeneralSecurityException("The signed-in account is missing.");
+        AuthorizedWorkspaceEntity saved = dao.getAuthorizedWorkspace();
+        if (saved != null && !hashActorId(actorId).equals(saved.actorHash) && dao.countOperations() > 0) {
+            throw new GeneralSecurityException("The signed-in account changed while offline edits are pending. Synchronize or clear those edits before changing accounts.");
+        }
+        dao.saveTokenCipher(encrypt(token));
+    }
+
     public synchronized String getToken() throws GeneralSecurityException {
         OfflineStateEntity state = dao.getState();
         return state == null || state.tokenCipher == null ? null : decrypt(state.tokenCipher);
     }
 
-    /** Remove only the server pairing token; preserve cached data and queued edits. */
+    /** Remove only the server offline authorization token; preserve cached data and queued edits. */
     public synchronized void clearToken() {
         dao.updateToken(null);
     }
@@ -147,7 +159,7 @@ public final class OfflineCacheStore {
         return state == null ? null : state.savedAt;
     }
 
-    /** Save an authenticated session Workspace separately from the paired snapshot and operation queue. */
+    /** Save an authenticated session Workspace separately from the enrolled snapshot and operation queue. */
     public synchronized String saveAuthorizedWorkspace(String actorId, String rawWorkspace) throws Exception {
         return saveAuthorizedWorkspace(actorId, rawWorkspace, currentAuthorizedWorkspaceGeneration());
     }

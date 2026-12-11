@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { PGlite } from "@electric-sql/pglite";
 import type { Sql } from "../db.ts";
-import { authenticateDesktopDevice, countSyncSnapshotRecords, createDesktopPairingCode, DESKTOP_SYNC_ENTITIES, listDesktopSyncDevices, normalizeSyncRow, pairDesktopDevice, revokeDesktopSyncDevice, syncRowHash, type SyncSnapshot } from "./offline-sync.ts";
+import { authenticateDesktopDevice, countSyncSnapshotRecords, createDesktopPairingCode, DESKTOP_SYNC_ENTITIES, enrollDesktopDevice, listDesktopSyncDevices, normalizeSyncRow, pairDesktopDevice, revokeDesktopSyncDevice, syncRowHash, type SyncSnapshot } from "./offline-sync.ts";
 
 const learner = {
   id: "learner_001", roll: 1, fullName: "Test Learner", gender: "FEMALE", gradeId: "grade_1", streamId: "stream_a",
@@ -55,7 +55,7 @@ async function pairingDatabase() {
   await pg.exec(`
     create table users (id text primary key, full_name text not null, active boolean not null, role text not null);
     create table desktop_sync_pairing_codes (id text primary key, code_hash text unique not null, created_by text not null, created_at timestamptz not null default now(), expires_at timestamptz not null, used_at timestamptz, revoked_at timestamptz);
-    create table desktop_sync_devices (id text primary key, owner_id text not null, name text not null, token_hash text unique not null, created_at timestamptz not null default now(), last_seen_at timestamptz, revoked_at timestamptz);
+    create table desktop_sync_devices (id text primary key, owner_id text not null, name text not null, token_hash text unique not null, client_instance_hash text, created_at timestamptz not null default now(), last_seen_at timestamptz, revoked_at timestamptz);
     insert into users values ('super_001', 'School Super Admin', true, 'super_admin');
   `);
   const sql = ((strings: TemplateStringsArray, ...values: unknown[]) => {
@@ -110,5 +110,21 @@ test("expired pairing codes and inactive or non-Super-Admin owners cannot pair",
     await sql`update users set role = 'admin' where id = 'super_001'`;
     const nonAdmin = await createDesktopPairingCode(sql, "super_001");
     assert.equal(await pairDesktopDevice(sql, nonAdmin.code, "Laptop"), null);
+  } finally { await pg.close(); }
+});
+
+
+test("automatic enrollment rotates one actor-bound credential per app installation", async () => {
+  const { pg, sql } = await pairingDatabase();
+  try {
+    const actor = { id: "super_001", fullName: "School Super Admin", role: "super_admin" };
+    const first = await enrollDesktopDevice(sql, actor, "installation_123456", "Mukuyu Android phone");
+    const second = await enrollDesktopDevice(sql, actor, "installation_123456", "Mukuyu Android phone");
+    assert.equal(first.deviceId, second.deviceId);
+    assert.notEqual(first.token, second.token);
+    assert.equal((await sql`select count(*)::int as count from desktop_sync_devices`)[0].count, 1);
+    assert.equal((await authenticateDesktopDevice(sql, first.token)), null);
+    assert.equal((await authenticateDesktopDevice(sql, second.token))?.ownerId, actor.id);
+    await assert.rejects(() => enrollDesktopDevice(sql, { id: "teacher_001", fullName: "Teacher", role: "teacher" }, "installation_123456", "Phone"), /authorized school administrators/);
   } finally { await pg.close(); }
 });

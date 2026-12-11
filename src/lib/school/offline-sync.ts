@@ -267,13 +267,58 @@ export async function pairDesktopDevice(sql: Sql, rawCode: string, rawName: stri
   });
 }
 
+function printableDeviceName(rawName: string) {
+  const printable = Array.from(rawName || "Mukuyu Android phone", (character) => {
+    const point = character.codePointAt(0) ?? 0;
+    return point < 32 || point === 127 ? " " : character;
+  }).join("");
+  return printable.replace(/\s+/g, " ").trim().slice(0, 80) || "Mukuyu Android phone";
+}
+
+function validInstallationId(value: string) {
+  return /^[A-Za-z0-9_-]{16,128}$/.test(value);
+}
+
+/** Issue or rotate the credential for the currently authenticated app installation. */
+export async function enrollDesktopDevice(
+  sql: Sql,
+  actor: { id: string; fullName: string; role: string },
+  rawInstallationId: string,
+  rawName: string,
+) {
+  if (!validInstallationId(rawInstallationId)) throw new Error("This app installation could not be identified safely.");
+  if (!["super_admin", "admin"].includes(actor.role)) {
+    throw new Error("Automatic offline synchronization is available only for authorized school administrators.");
+  }
+  const installationHash = hashToken(rawInstallationId);
+  const token = randomBytes(32).toString("base64url");
+  const deviceName = printableDeviceName(rawName);
+  const deviceId = makeId("device");
+  return sql.transaction(async (tx) => {
+    await tx`update desktop_sync_devices set revoked_at=now()
+      where client_instance_hash=${installationHash} and owner_id <> ${actor.id} and revoked_at is null`;
+    const existing = await tx<{ id: string }>`
+      select id from desktop_sync_devices
+      where owner_id = ${actor.id} and client_instance_hash = ${installationHash} and revoked_at is null
+      for update`;
+    const id = existing[0]?.id ?? deviceId;
+    if (existing[0]) {
+      await tx`update desktop_sync_devices set token_hash=${hashToken(token)}, name=${deviceName}, last_seen_at=now() where id=${id}`;
+    } else {
+      await tx`insert into desktop_sync_devices (id, owner_id, name, token_hash, client_instance_hash, last_seen_at) values (${id}, ${actor.id}, ${deviceName}, ${hashToken(token)}, ${installationHash}, now())`;
+    }
+    return { token, deviceId: id, deviceName };
+  });
+}
+
 export async function authenticateDesktopDevice(sql: Sql, token: string) {
   if (token.length < 40 || token.length > 100) return null;
   return sql.transaction(async (tx) => {
-    const rows = await tx<{ id: string; ownerId: string; ownerName: string }>`
-      select d.id, d.owner_id as "ownerId", u.full_name as "ownerName"
+    const rows = await tx<{ id: string; ownerId: string; ownerName: string; ownerRole: string }>`
+      select d.id, d.owner_id as "ownerId", u.full_name as "ownerName", u.role as "ownerRole"
       from desktop_sync_devices d join users u on u.id = d.owner_id
-      where d.token_hash = ${hashToken(token)} and d.revoked_at is null and u.active = true and u.role = 'super_admin'
+      where d.token_hash = ${hashToken(token)} and d.revoked_at is null and u.active = true
+        and u.role in ('super_admin', 'admin')
       limit 1 for update of d`;
     const device = rows[0];
     if (!device) return null;
@@ -393,7 +438,7 @@ function insertBaselineRows(sql: Sql, deviceId: string, rows: Array<{ entity: De
   })();
 }
 
-export async function syncDesktopDevice(sql: Sql, device: { id: string; ownerId: string; ownerName: string }, rawChanges: unknown) {
+export async function syncDesktopDevice(sql: Sql, device: { id: string; ownerId: string; ownerName: string; ownerRole: string }, rawChanges: unknown) {
   if (!Array.isArray(rawChanges) || rawChanges.length > 2_000) throw new Error("A sync batch may contain no more than 2,000 changes.");
   const changes = rawChanges.map(normalizeChange);
   const uniqueKeys = new Set<string>();
@@ -408,7 +453,7 @@ export async function syncDesktopDevice(sql: Sql, device: { id: string; ownerId:
     // batch aborts instead of being silently overwritten. Callers can retry.
     await tx.query("set transaction isolation level serializable");
     const activeDevice = await tx<{ id: string }>`select id from desktop_sync_devices where id=${device.id} and owner_id=${device.ownerId} and revoked_at is null for update`;
-    if (!activeDevice[0]) throw new Error("This paired device is unpaired or its access has been revoked.");
+    if (!activeDevice[0]) throw new Error("This enrolled device is no longer authorized or its access has been revoked.");
     await tx.query("select pg_advisory_xact_lock(hashtext($1), hashtext('mukuyu-desktop-sync'))", [device.ownerId]);
     const before = await readDesktopSyncSnapshot(tx);
     const currentRows = snapshotMap(before);
@@ -475,7 +520,7 @@ export async function syncDesktopDevice(sql: Sql, device: { id: string; ownerId:
           const learner = await tx<{ full_name: string }>`select full_name from learners where id=${String(row.learnerId)}`;
           const subject = await tx<{ name: string }>`select name from subjects where id=${String(row.subjectId)}`;
           await tx`insert into mark_audit_log (id, actor_id, actor_name, actor_role, action, source, learner_id, learner_name, subject_id, subject_name, exam_id, year_id, term_id, old_score, new_score, reason)
-            values (${makeId("mka")}, ${device.ownerId}, ${device.ownerName}, 'super_admin', ${old ? "edited" : "entered"}, 'offline-sync', ${String(row.learnerId)}, ${learner[0]?.full_name ?? ""}, ${String(row.subjectId)}, ${subject[0]?.name ?? ""}, ${String(row.examId)}, ${String(row.yearId)}, ${String(row.termId)}, ${old ? Number(old.score) : null}, ${Number(row.score)}, 'Synchronized from an authorized paired device')`;
+            values (${makeId("mka")}, ${device.ownerId}, ${device.ownerName}, ${device.ownerRole}, ${old ? "edited" : "entered"}, 'offline-sync', ${String(row.learnerId)}, ${learner[0]?.full_name ?? ""}, ${String(row.subjectId)}, ${subject[0]?.name ?? ""}, ${String(row.examId)}, ${String(row.yearId)}, ${String(row.termId)}, ${old ? Number(old.score) : null}, ${Number(row.score)}, 'Synchronized from an authorized enrolled Android device')`;
         }
       }
       applied.push({ entity: change.entity, key: change.key, hash: incomingHash });
