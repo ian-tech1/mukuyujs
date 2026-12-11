@@ -129,8 +129,23 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $tag = "desktop-v1.0.0-build-$env:GITHUB_RUN_NUMBER-$env:GITHUB_RUN_ATTEMPT"
-          # Android releases own the repository-wide Latest pointer. Desktop releases remain available by tag.
-          $latestFlag = '--latest=false'
+          $listed = gh release list --repo $env:GITHUB_REPOSITORY --limit 1000 --json tagName
+          if ($LASTEXITCODE -ne 0) { throw 'Could not inspect existing releases before updating the latest pointer.' }
+          $highestRun = -1
+          $highestAttempt = -1
+          foreach ($release in @($listed | ConvertFrom-Json)) {
+            if ($release.tagName -match '^desktop-v1\.0\.0-build-(\d+)-(\d+)$') {
+              $runNumber = [int]$Matches[1]
+              $runAttempt = [int]$Matches[2]
+              if (($runNumber -gt $highestRun) -or (($runNumber -eq $highestRun) -and ($runAttempt -gt $highestAttempt))) {
+                $highestRun = $runNumber
+                $highestAttempt = $runAttempt
+              }
+            }
+          }
+          $currentRun = [int]$env:GITHUB_RUN_NUMBER
+          $currentAttempt = [int]$env:GITHUB_RUN_ATTEMPT
+          $latestFlag = if (($currentRun -gt $highestRun) -or (($currentRun -eq $highestRun) -and ($currentAttempt -ge $highestAttempt))) { '--latest' } else { '--latest=false' }
           $notesPath = Join-Path $env:RUNNER_TEMP 'desktop-release-notes.md'
           @'
           Windows 10/11 x64 setup installer. The desktop app opens the live HTTPS portal by default so school users can sign in with their normal website account; Offline local database mode remains available from the app menu. F11 toggles full screen and View provides zoom controls. A paired laptop can opt into automatic two-way sync while the local sync settings screen is open; conflicts still require manual review. Sync is limited to supported academic setup, learners and marks, attendance, and term notes, not every website record, and is not a complete backup/restore facility. SHA-256 checksums are included.
