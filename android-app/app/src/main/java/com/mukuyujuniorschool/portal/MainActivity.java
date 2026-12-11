@@ -196,7 +196,7 @@ public class MainActivity extends Activity {
             openOfflineFallback();
             if (!offlineFallbackOpened) {
                 portalWebView.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
-                showOfflineError("Offline: showing the same school portal from saved local data where available.");
+                showOfflineError("Offline: opening saved school records where this Android version supports them.");
                 portalWebView.loadUrl(PORTAL_URL);
             }
         } else if (savedInstanceState != null) {
@@ -945,7 +945,7 @@ public class MainActivity extends Activity {
             portalWebView.reload();
         } else {
             portalWebView.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
-            showOfflineError("Offline: showing the same school portal from saved local data where available.");
+            showOfflineError("Offline: opening saved school records where this Android version supports them.");
             portalWebView.loadUrl(PORTAL_URL);
         }
     }
@@ -995,7 +995,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (!isNetworkAvailable()) {
-            Toast.makeText(this, "You are offline. The same school portal remains available with saved local data where supported.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "You are offline. Saved school records are available where this Android version supports them; live website actions require a connection.", Toast.LENGTH_LONG).show();
             retryPortal();
             return;
         }

@@ -183,6 +183,12 @@ public final class OfflineCacheStore {
             String timestamp = currentTimestamp();
             byte[] encrypted = encrypt(workspace.toString());
             dao.saveAuthorizedWorkspace(new AuthorizedWorkspaceEntity(1, actorHash, encrypted, timestamp));
+            // Do not let the caller report an offline-ready state until the encrypted
+            // row can be decrypted and validated again from Room.
+            String persisted = getAuthorizedWorkspace();
+            if (persisted == null || !actorId.equals(new JSONObject(persisted).optString("actorId", ""))) {
+                throw new GeneralSecurityException("The encrypted account workspace was not readable after saving.");
+            }
             return timestamp;
         }
     }
@@ -347,7 +353,7 @@ public final class OfflineCacheStore {
     /** Validate, optimistically apply, and encrypt a mark plus its original server base in one Room transaction. */
     public synchronized void saveOfflineMark(JSONObject mark) throws Exception {
         String token = getToken();
-        if (token == null || token.isEmpty()) throw new GeneralSecurityException("Pair this phone with an authorized Super Admin code before editing offline marks.");
+        if (token == null || token.isEmpty()) throw new GeneralSecurityException("Complete automatic offline enrollment after an authorized online sign-in before editing offline marks.");
         OfflineMarkChange.validateRow(mark);
         String raw = getSnapshot();
         if (raw == null || raw.trim().isEmpty()) throw new JSONException("Sync an approved school snapshot before entering offline marks.");
@@ -380,6 +386,22 @@ public final class OfflineCacheStore {
         OfflinePendingOperationEntity queued = new OfflinePendingOperationEntity(
             operationId, encrypt(operation.toString()), OP_PENDING, timestamp);
         dao.saveOfflineMark(encrypt(snapshot.toString()), timestamp, queued);
+        // Verify both sides of the atomic write before returning success to the UI.
+        JSONObject persistedSnapshot = new JSONObject(getSnapshot());
+        OfflineSnapshotValidator.validate(persistedSnapshot);
+        JSONObject persistedMark = OfflineMarkChange.findByKey(persistedSnapshot.optJSONArray("marks"), key);
+        if (persistedMark == null || !OfflineMarkChange.rowHash(mark).equals(OfflineMarkChange.rowHash(persistedMark))) {
+            throw new GeneralSecurityException("The encrypted mark was not readable after saving.");
+        }
+        boolean queuedReadBack = false;
+        for (OfflinePendingOperationEntity entity : dao.getOperations()) {
+            JSONObject payload = new JSONObject(decrypt(entity.payloadCipher));
+            if (OP_PENDING.equals(entity.status) && key.equals(payload.optString("key"))) {
+                queuedReadBack = true;
+                break;
+            }
+        }
+        if (!queuedReadBack) throw new GeneralSecurityException("The encrypted mark queue entry was not readable after saving.");
     }
 
     /** Return pending changes; conflicts require explicit resolution and are not automatically resent. */
