@@ -17,6 +17,11 @@ final class OfflineCacheTestSupport implements AutoCloseable {
     private final List<OfflineRoomDatabase> databases = new ArrayList<>();
 
     OfflineCacheStore newStore() {
+        File databaseDirectory = databaseFile().getParentFile();
+        if (databaseDirectory != null && !databaseDirectory.exists()
+            && !databaseDirectory.mkdirs() && !databaseDirectory.isDirectory()) {
+            throw new IllegalStateException("The isolated test database directory could not be created.");
+        }
         OfflineRoomDatabase database = Room.databaseBuilder(context, OfflineRoomDatabase.class, databaseName)
             .addMigrations(OfflineRoomDatabase.ALL_MIGRATIONS)
             .addCallback(OfflineRoomDatabase.INITIALIZATION_CALLBACK)
