@@ -185,9 +185,12 @@ public class MainActivity extends Activity {
         connectionStatus.setOnClickListener(v -> showConnectionDetails());
 
         if (!isNetworkAvailable()) {
-            portalWebView.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
-            showOfflineError("Offline: showing the same school portal from saved local data where available.");
-            portalWebView.loadUrl(PORTAL_URL);
+            openOfflineFallback();
+            if (!offlineFallbackOpened) {
+                portalWebView.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
+                showOfflineError("Offline: showing the same school portal from saved local data where available.");
+                portalWebView.loadUrl(PORTAL_URL);
+            }
         } else if (savedInstanceState != null) {
             if (portalWebView.restoreState(savedInstanceState) == null) portalWebView.loadUrl(PORTAL_URL);
         } else {
@@ -646,7 +649,7 @@ public class MainActivity extends Activity {
             + "var styleId='mukuyu-native-android-layout';var style=document.getElementById(styleId);"
             + "if(!style){style=document.createElement('style');style.id=styleId;style.textContent='"
             + "html{min-width:0!important;}"
-            + "body{overflow-x:hidden!important;}"
+            + "body{overflow-x:auto!important;}"
             + "[role=dialog],dialog,.modal,.modal-dialog,.drawer,[class*=modal],[class*=drawer],[class*=popover]{"
             + "box-sizing:border-box!important;max-width:calc(100vw - 24px)!important;max-height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom))!important;overflow:auto!important;}"
             + "#offline-cache-panel{position:fixed!important;right:max(12px,env(safe-area-inset-right))!important;top:max(64px,calc(env(safe-area-inset-top) + 56px))!important;bottom:auto!important;max-width:calc(100vw - 24px)!important;max-height:calc(100dvh - 88px - env(safe-area-inset-bottom))!important;overflow-y:auto!important;overscroll-behavior:contain!important;}"
@@ -871,8 +874,27 @@ public class MainActivity extends Activity {
     }
 
     private void openOfflineFallback() {
-        if (isFinishing() || isDestroyed()) return;
-        showOfflineError("Offline: the same school portal remains open; saved local data is used where available.");
+        if (isFinishing() || isDestroyed() || offlineFallbackOpened) return;
+        offlineFallbackOpened = true;
+        if (offlineCacheStore == null || syncExecutor.isShutdown()) {
+            showOfflineError("Offline: the encrypted local database is unavailable, so the desktop portal remains open.");
+            return;
+        }
+        syncExecutor.execute(() -> {
+            boolean hasWorkspace = false;
+            try { hasWorkspace = offlineCacheStore.getAuthorizedWorkspace() != null; }
+            catch (Exception ignored) { }
+            final boolean openNative = hasWorkspace;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (!openNative) {
+                    showOfflineError("Offline: no validated account workspace is saved yet. Connect once to prepare offline mode.");
+                    return;
+                }
+                startActivity(new Intent(MainActivity.this, NativePortalActivity.class));
+                finish();
+            });
+        });
     }
 
     private void beginOfflineSync() {

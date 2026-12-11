@@ -11,6 +11,8 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import org.json.JSONException;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.util.List;
 
@@ -20,6 +22,8 @@ import java.util.List;
  */
 public final class NativePortalActivity extends Activity {
     private NativeWorkspaceDto workspace;
+    private JSONObject cachedEnvelope;
+    private JSONObject offlineSnapshot;
     private TextView title;
     private TextView message;
     private ProgressBar loading;
@@ -38,17 +42,38 @@ public final class NativePortalActivity extends Activity {
 
         try {
             String handoff = getIntent().getStringExtra(NativeSessionStore.EXTRA_WORKSPACE_JSON);
-            if (handoff != null) {
-                NativeWorkspaceDto candidate = NativeWorkspaceDto.parse(handoff);
-                NativeSessionStore.acceptHandoff(this, getIntent());
-                workspace = candidate;
-            } else {
-                workspace = NativeSessionStore.read(this);
+            if (handoff == null || handoff.trim().isEmpty()) {
+                OfflineCacheStore store = new OfflineCacheStore(getApplicationContext());
+                handoff = store.getAuthorizedWorkspace();
+                store.close();
             }
+            loadCachedWorkspace(handoff);
             renderAuthorizedShell();
-        } catch (JSONException exception) {
-            renderHandoffPending();
+        } catch (Exception exception) {
+            renderHandoffPending(exception.getMessage());
         }
+    }
+
+    /** Parse the full encrypted account-bound handoff, not the old Stage-1 shell. */
+    private void loadCachedWorkspace(String raw) throws Exception {
+        if (raw == null || raw.trim().isEmpty()) throw new JSONException("No validated offline workspace is available.");
+        cachedEnvelope = new JSONObject(raw);
+        JSONObject cachedWorkspace = cachedEnvelope.optJSONObject("workspace");
+        offlineSnapshot = cachedEnvelope.optJSONObject("offlineSnapshot");
+        // Keep the explicit Stage-1 intent contract working for older callers.
+        // It remains read-only until a full authorized Room envelope is present.
+        if (cachedWorkspace == null && cachedEnvelope.optJSONObject("me") != null) {
+            workspace = NativeWorkspaceDto.parse(raw);
+            offlineSnapshot = new JSONObject();
+            NativeSessionStore.acceptHandoff(this, getIntent());
+            return;
+        }
+        if (cachedWorkspace == null || offlineSnapshot == null) throw new JSONException("The cached workspace is incomplete.");
+        JSONObject nativeView = new JSONObject()
+            .put("me", cachedWorkspace.optJSONObject("me"))
+            .put("roleAccess", cachedWorkspace.optJSONObject("roleAccess"));
+        workspace = NativeWorkspaceDto.parse(nativeView.toString());
+        NativeSessionStore.acceptActor(this, workspace.actorId);
     }
 
     private void renderAuthorizedShell() {
@@ -71,21 +96,67 @@ public final class NativePortalActivity extends Activity {
             tabStrip.addView(button, new LinearLayout.LayoutParams(-2, dp(46)));
         }
         selectTab(tabs.get(0));
-        findViewById(R.id.native_sync_status).setOnClickListener(view ->
-            renderMessage("Automatic synchronization", "Native repositories and endpoint-specific mutation queues will report pending, synced, and conflict states here. No unsupported action is replayed automatically."));
+        TextView sync = findViewById(R.id.native_sync_status);
+        sync.setText(buildSyncStatus());
+        sync.setOnClickListener(view -> renderMessage("Synchronization", buildSyncStatus()
+            + ". Reconnect to send approved queued changes and refresh this account-bound workspace."));
     }
 
     private void selectTab(NativePortalTab tab) {
         loading.setVisibility(View.GONE);
         title.setText(tab.title());
-        message.setText("This native tab is registered and role-gated. Its typed repository and parity-tested business workflow will be enabled in the corresponding rebuild stage. Until then, use the normal desktop portal fallback for this view.");
-        ((TextView) findViewById(R.id.native_sync_status)).setText("Native foundation · " + tab.routeKey() + " · desktop fallback remains available");
+        String local = localTabSummary(tab);
+        message.setText(local);
+        if (tab == NativePortalTab.ENTER_MARKS || tab == NativePortalTab.REPORT_CARDS || tab == NativePortalTab.MARK_LISTS) {
+            Button open = new Button(this);
+            open.setAllCaps(false);
+            open.setText(tab == NativePortalTab.ENTER_MARKS ? "Open offline marks and reports" : "Open offline records");
+            open.setOnClickListener(view -> startActivity(new Intent(this, OfflineDataActivity.class)));
+            ((LinearLayout) findViewById(R.id.native_content)).addView(open, new LinearLayout.LayoutParams(-1, dp(52)));
+        }
     }
 
-    private void renderHandoffPending() {
+    private String localTabSummary(NativePortalTab tab) {
+        if (offlineSnapshot == null) return "No validated local workspace is available.";
+        if (tab == NativePortalTab.OVERVIEW) return "Encrypted local workspace ready. " + snapshotCounts()
+            + " Role and account restrictions come from the server-authorized cache.";
+        if (tab == NativePortalTab.LEARNERS) return "Cached learners: " + count("learners")
+            + ". Cached marks: " + count("marks") + ". Select Enter marks or Reports to open the local academic tools.";
+        if (tab == NativePortalTab.ANALYSIS) return "Cached analysis inputs: " + count("marks")
+            + " mark rows and " + count("gradingBands") + " grading bands. Official server reports are refreshed after reconnect.";
+        if (tab == NativePortalTab.STUDENTS_PROGRESS || tab == NativePortalTab.MY_RESULTS) return "Cached progress inputs: "
+            + count("marks") + " marks and " + count("learnerTermNotes") + " term-note rows.";
+        if (tab == NativePortalTab.ENTER_MARKS) return "Offline mark entry is available from the encrypted cached snapshot. Changes remain pending until synchronization is accepted by the server.";
+        if (tab == NativePortalTab.REPORT_CARDS) return "Offline report generation is available when the cached learner, subject, term, grading, and mark records are complete.";
+        if (tab == NativePortalTab.MARK_LISTS) return "Cached mark-list inputs are available. Exports not stored locally remain online-only and are never generated incomplete.";
+        return tab.title() + " is authorized for this account, but its endpoint-specific offline contract is not enabled in this build. Continue online for live records.";
+    }
+
+    private int count(String key) {
+        JSONArray rows = offlineSnapshot == null ? null : offlineSnapshot.optJSONArray(key);
+        return rows == null ? 0 : rows.length();
+    }
+
+    private String snapshotCounts() {
+        return "Learners " + count("learners") + " · marks " + count("marks") + " · subjects " + count("subjects")
+            + " · classes " + count("streams") + " · terms " + count("terms");
+    }
+
+    private String buildSyncStatus() {
+        try {
+            OfflineCacheStore store = new OfflineCacheStore(getApplicationContext());
+            String last = store.getLastSuccessfulSyncAt();
+            int pending = store.countLocalFirstOperations(OfflineCacheStore.OP_PENDING);
+            store.close();
+            return "Offline Ready · " + pending + " pending change(s) · last sync " + (last == null ? "not recorded" : last);
+        } catch (Exception exception) {
+            return "Offline Ready · synchronization status unavailable";
+        }
+    }
+
+    private void renderHandoffPending(String reason) {
         ((TextView) findViewById(R.id.native_actor_label)).setText("Typed session handoff required");
-        for (NativePortalTab ignored : NativePortalTab.values()) { }
-        renderMessage("Native workspace not activated", "This build preserves the production desktop portal until a server-authorized Workspace handoff and the tab’s typed API contract have been validated. No placeholder school or actor data is shown.");
+        renderMessage("Connect once to prepare offline mode", reason == null ? "No validated account workspace is saved on this phone." : reason);
         Button fallback = new Button(this);
         fallback.setAllCaps(false);
         fallback.setText("Continue to desktop portal");
