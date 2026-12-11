@@ -202,7 +202,11 @@ jobs:
           "$SDK_ROOT/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$previous_dir/Mukuyu-Junior-School.apk" > "$RUNNER_TEMP/previous-apksigner.txt" 2>&1
           cat "$RUNNER_TEMP/previous-apksigner.txt"
           grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true' "$RUNNER_TEMP/previous-apksigner.txt"
-          grep -F "Signer #1 certificate SHA-256 digest: $EXPECTED_CERTIFICATE_SHA256" "$RUNNER_TEMP/previous-apksigner.txt"
+          if ! grep -Fq "Signer #1 certificate SHA-256 digest: $EXPECTED_CERTIFICATE_SHA256" "$RUNNER_TEMP/previous-apksigner.txt"; then
+            echo 'The previous Android release uses the retired signing certificate; skipping incompatible upgrade testing for this first new-key release.'
+            echo 'HAS_PREVIOUS_ANDROID_RELEASE=false' >> "$GITHUB_ENV"
+            exit 0
+          fi
           echo "ANDROID_PREVIOUS_RELEASE_APK=$previous_dir/Mukuyu-Junior-School.apk" >> "$GITHUB_ENV"
       - name: Boot clean Android 6 emulator
         shell: bash
