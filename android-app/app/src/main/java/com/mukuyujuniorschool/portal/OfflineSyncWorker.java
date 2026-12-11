@@ -39,6 +39,7 @@ public final class OfflineSyncWorker extends Worker {
     private static final String PORTAL_URL = "https://mukuyujs.vercel.app/";
     private static final String UNIQUE_WORK_NAME = "mukuyu-offline-sync";
     private static final int MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+    private static final long SNAPSHOT_REFRESH_INTERVAL_MS = 30L * 60L * 1000L;
 
     public OfflineSyncWorker(@NonNull Context context, @NonNull WorkerParameters parameters) {
         super(context, parameters);
@@ -68,7 +69,8 @@ public final class OfflineSyncWorker extends Worker {
             String token = store.getToken();
             if (token == null || token.isEmpty()) return Result.success();
             JSONArray changes = store.getSyncChanges();
-            if (changes.length() == 0) return Result.success();
+            if (!OfflineSyncPolicy.shouldSync(true, changes.length(), store.getSavedAt(),
+                    System.currentTimeMillis(), SNAPSHOT_REFRESH_INTERVAL_MS)) return Result.success();
 
             attemptAt = store.recordSyncStarted();
             JSONObject request = new JSONObject().put("changes", changes);
