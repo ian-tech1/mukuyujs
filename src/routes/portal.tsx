@@ -187,21 +187,33 @@ function PortalPage() {
   const cacheAuthorizedWorkspaceToAndroid = useCallback((workspace: Workspace) => {
     pendingAndroidWorkspaceRef.current = workspace;
     const nativeWindow = window as Window & {
-      MukuyuDownloads?: { cacheWorkspaceSnapshot?: (nonce: string, actorId: string, payload: string) => void };
+      MukuyuDownloads?: { cacheWorkspaceSnapshot?: (nonce: string, actorId: string, payload: string) => boolean; showMessage?: (message: string) => void };
       __MUKUYU_WORKSPACE_CACHE_NONCE?: string;
       requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
     };
+    let attempts = 0;
     const save = () => {
       const bridge = nativeWindow.MukuyuDownloads;
       const nonce = nativeWindow.__MUKUYU_WORKSPACE_CACHE_NONCE;
-      if (!bridge?.cacheWorkspaceSnapshot || !nonce || pendingAndroidWorkspaceRef.current !== workspace) return;
+      if (pendingAndroidWorkspaceRef.current !== workspace) return;
+      if (!bridge?.cacheWorkspaceSnapshot || !nonce) {
+        if (attempts++ < 8) window.setTimeout(save, 250);
+        else bridge?.showMessage?.("The encrypted offline copy could not connect to Android storage.");
+        return;
+      }
       try {
         const handoff = createAuthorizedWorkspaceHandoff(workspace);
         const payload = JSON.stringify(handoff);
-        if (payload.length > 20 * 1024 * 1024) return;
-        bridge.cacheWorkspaceSnapshot(nonce, handoff.actorId, payload);
-      } catch {
-        // Local-cache validation/storage must never turn a successful online load into a portal failure.
+        if (payload.length > 20 * 1024 * 1024) throw new Error("The offline copy is larger than the Android safety limit.");
+        if (!bridge.cacheWorkspaceSnapshot(nonce, handoff.actorId, payload)) {
+          if (attempts++ < 8) window.setTimeout(save, 250);
+          else bridge.showMessage?.("Android rejected the encrypted offline copy.");
+          return;
+        }
+        window.dispatchEvent(new CustomEvent("mukuyu-offline-cache-ready"));
+        bridge.showMessage?.("Offline copy ready");
+      } catch (error) {
+        bridge.showMessage?.(error instanceof Error ? error.message : "The encrypted offline copy could not be saved.");
       }
     };
     if (nativeWindow.requestIdleCallback) nativeWindow.requestIdleCallback(save, { timeout: 1500 });
