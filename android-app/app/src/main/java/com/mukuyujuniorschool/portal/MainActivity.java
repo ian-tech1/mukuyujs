@@ -3,6 +3,7 @@ package com.mukuyujuniorschool.portal;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
+import android.app.KeyguardManager;
 import android.app.ProgressDialog;
 import android.content.BroadcastReceiver;
 import android.content.ContentValues;
@@ -71,6 +72,7 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     private static final String PORTAL_URL = "https://mukuyujs.vercel.app/";
+    private static final int REQUEST_OFFLINE_DEVICE_UNLOCK = 4107;
     private static final int REQUEST_PICK_FILES = 4101;
     private static final int REQUEST_SAVE_FILE = 4102;
     private static final int REQUEST_STORAGE_PERMISSION = 4103;
@@ -139,6 +141,10 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         if (shouldOpenNativePortal()) {
+            if (isOfflineDeviceUnlockRequired()) {
+                requestOfflineDeviceUnlock();
+                return;
+            }
             Intent nativePortal = new Intent(this, NativePortalActivity.class);
             String workspaceJson = getIntent() == null ? null : getIntent().getStringExtra(NativeSessionStore.EXTRA_WORKSPACE_JSON);
             if (workspaceJson != null) nativePortal.putExtra(NativeSessionStore.EXTRA_WORKSPACE_JSON, workspaceJson);
@@ -197,6 +203,51 @@ public class MainActivity extends Activity {
             portalWebView.loadUrl(PORTAL_URL);
         }
         handlePairingLink(getIntent());
+    }
+
+    private boolean isOfflineDeviceUnlockRequired() {
+        if (OfflineReadiness.isNetworkAvailable(this)) return false;
+        KeyguardManager keyguard = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+        return true;
+    }
+
+    private void requestOfflineDeviceUnlock() {
+        KeyguardManager keyguard = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+        if (keyguard == null || !keyguard.isKeyguardSecure()) {
+            showOfflineUnlockUnavailable();
+            return;
+        }
+        Intent unlock = keyguard.createConfirmDeviceCredentialIntent(
+            "Unlock offline school data", "Verify the phone owner before opening cached school records.");
+        if (unlock == null) {
+            showOfflineUnlockUnavailable();
+            return;
+        }
+        startActivityForResult(unlock, REQUEST_OFFLINE_DEVICE_UNLOCK);
+    }
+
+    private void showOfflineUnlockUnavailable() {
+        new AlertDialog.Builder(this)
+            .setTitle("Offline unlock is not configured")
+            .setMessage("Set a secure screen lock on this phone before opening cached school records without internet.")
+            .setPositiveButton("Close", (dialog, which) -> finish())
+            .setOnCancelListener(dialog -> finish())
+            .show();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_OFFLINE_DEVICE_UNLOCK) return;
+        if (resultCode == RESULT_OK) {
+            Intent nativePortal = new Intent(this, NativePortalActivity.class);
+            String workspaceJson = getIntent() == null ? null : getIntent().getStringExtra(NativeSessionStore.EXTRA_WORKSPACE_JSON);
+            if (workspaceJson != null) nativePortal.putExtra(NativeSessionStore.EXTRA_WORKSPACE_JSON, workspaceJson);
+            startActivity(nativePortal);
+            finish();
+        } else {
+            finish();
+        }
     }
 
     /** Native parity is selected explicitly online and automatically for a cached offline workspace. */
