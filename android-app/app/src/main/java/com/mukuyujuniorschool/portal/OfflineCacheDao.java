@@ -18,26 +18,59 @@ public interface OfflineCacheDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     void saveAuthorizedWorkspace(AuthorizedWorkspaceEntity workspace);
 
+    @Transaction
+    default boolean saveWorkspaceWithoutSwitchingPendingEdits(AuthorizedWorkspaceEntity workspace) {
+        AuthorizedWorkspaceEntity current = getAuthorizedWorkspace();
+        boolean sameActor = current != null && current.actorHash != null
+            && current.actorHash.equals(workspace.actorHash);
+        if (countOperations() > 0 && !sameActor) return false;
+        saveAuthorizedWorkspace(workspace);
+        return true;
+    }
+
+    @Transaction
+    default boolean saveWorkspaceForActor(String expectedActorHash, AuthorizedWorkspaceEntity workspace) {
+        AuthorizedWorkspaceEntity current = getAuthorizedWorkspace();
+        if (expectedActorHash == null || current == null || workspace == null
+            || !expectedActorHash.equals(current.actorHash)
+            || !expectedActorHash.equals(workspace.actorHash)) return false;
+        saveAuthorizedWorkspace(workspace);
+        return true;
+    }
+
     @Query("DELETE FROM authorized_workspace_cache")
     void clearAuthorizedWorkspace();
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     void insertState(OfflineStateEntity state);
 
-    @Query("UPDATE offline_state SET token_cipher = :cipher WHERE id = 1")
-    int updateToken(byte[] cipher);
+    @Query("UPDATE offline_state SET token_cipher = :cipher, token_actor_hash = :actorHash WHERE id = 1")
+    int updateToken(byte[] cipher, String actorHash);
 
-    @Query("UPDATE offline_state SET snapshot_cipher = :cipher, saved_at = :savedAt WHERE id = 1")
-    int updateSnapshot(byte[] cipher, String savedAt);
+    @Query("UPDATE offline_state SET snapshot_cipher = :cipher, snapshot_actor_hash = :actorHash, saved_at = :savedAt WHERE id = 1")
+    int updateSnapshot(byte[] cipher, String savedAt, String actorHash);
 
     @Transaction
-    default void saveTokenCipher(byte[] cipher) {
-        if (updateToken(cipher) == 0) insertState(new OfflineStateEntity(1, cipher, null, null));
+    default void saveTokenCipher(byte[] cipher, String actorHash) {
+        if (updateToken(cipher, actorHash) == 0) {
+            insertState(new OfflineStateEntity(1, cipher, actorHash, null, null, null));
+        }
     }
 
     @Transaction
-    default void saveSnapshotCipher(byte[] cipher, String savedAt) {
-        if (updateSnapshot(cipher, savedAt) == 0) insertState(new OfflineStateEntity(1, null, cipher, savedAt));
+    default void saveSnapshotCipher(byte[] cipher, String savedAt, String actorHash) {
+        if (updateSnapshot(cipher, savedAt, actorHash) == 0) {
+            insertState(new OfflineStateEntity(1, null, null, cipher, actorHash, savedAt));
+        }
+    }
+
+    @Transaction
+    default boolean saveSnapshotForActor(byte[] cipher, String savedAt, String expectedActorHash) {
+        AuthorizedWorkspaceEntity current = getAuthorizedWorkspace();
+        if (expectedActorHash == null || current == null
+            || !expectedActorHash.equals(current.actorHash)) return false;
+        saveSnapshotCipher(cipher, savedAt, expectedActorHash);
+        return true;
     }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -78,15 +111,32 @@ public interface OfflineCacheDao {
     int countLocalFirstOperations(String status);
 
     @Transaction
-    default void saveOfflineMark(byte[] snapshotCipher, String savedAt, OfflinePendingOperationEntity operation) {
-        saveSnapshotCipher(snapshotCipher, savedAt);
+    default void saveOfflineMark(byte[] snapshotCipher, String savedAt, String actorHash,
+                                 OfflinePendingOperationEntity operation, AuthorizedWorkspaceEntity workspace) {
+        saveSnapshotCipher(snapshotCipher, savedAt, actorHash);
         saveOperation(operation);
+        if (workspace != null) saveAuthorizedWorkspace(workspace);
     }
 
     @Transaction
-    default void saveSyncResult(byte[] snapshotCipher, String savedAt, List<Long> deleteIds,
-                                List<OfflinePendingOperationEntity> updatedOperations) {
-        saveSnapshotCipher(snapshotCipher, savedAt);
+    default boolean saveOfflineMarkForActor(byte[] snapshotCipher, String savedAt, String actorHash,
+                                            OfflinePendingOperationEntity operation,
+                                            AuthorizedWorkspaceEntity workspace) {
+        AuthorizedWorkspaceEntity current = getAuthorizedWorkspace();
+        if (actorHash == null || current == null || workspace == null
+            || !actorHash.equals(current.actorHash) || !actorHash.equals(workspace.actorHash)) return false;
+        saveSnapshotCipher(snapshotCipher, savedAt, actorHash);
+        saveOperation(operation);
+        saveAuthorizedWorkspace(workspace);
+        return true;
+    }
+
+    @Transaction
+    default void saveSyncResult(byte[] snapshotCipher, String savedAt, String actorHash,
+                                List<Long> deleteIds, List<OfflinePendingOperationEntity> updatedOperations,
+                                AuthorizedWorkspaceEntity workspace) {
+        saveSnapshotCipher(snapshotCipher, savedAt, actorHash);
+        if (workspace != null) saveAuthorizedWorkspace(workspace);
         for (Long id : deleteIds) deleteOperation(id);
         for (OfflinePendingOperationEntity operation : updatedOperations) saveOperation(operation);
         boolean fullySuccessful = countOperations() == 0;
@@ -95,11 +145,45 @@ public interface OfflineCacheDao {
     }
 
     @Transaction
-    default void resolveConflict(byte[] snapshotCipher, String savedAt, long operationId,
-                                 OfflinePendingOperationEntity updatedOperation, boolean deleteOperation) {
-        saveSnapshotCipher(snapshotCipher, savedAt);
+    default boolean saveSyncResultForActor(byte[] snapshotCipher, String savedAt, String actorHash,
+                                           List<Long> deleteIds,
+                                           List<OfflinePendingOperationEntity> updatedOperations,
+                                           AuthorizedWorkspaceEntity workspace) {
+        AuthorizedWorkspaceEntity current = getAuthorizedWorkspace();
+        if (actorHash == null || current == null || workspace == null
+            || !actorHash.equals(current.actorHash) || !actorHash.equals(workspace.actorHash)) return false;
+        saveSnapshotCipher(snapshotCipher, savedAt, actorHash);
+        saveAuthorizedWorkspace(workspace);
+        for (Long id : deleteIds) deleteOperation(id);
+        for (OfflinePendingOperationEntity operation : updatedOperations) saveOperation(operation);
+        boolean fullySuccessful = countOperations() == 0;
+        String status = fullySuccessful ? "completed" : "completed_with_pending";
+        saveSyncCompleted(savedAt, status, fullySuccessful);
+        return true;
+    }
+
+    @Transaction
+    default void resolveConflict(byte[] snapshotCipher, String savedAt, String actorHash, long operationId,
+                                 OfflinePendingOperationEntity updatedOperation, boolean deleteOperation,
+                                 AuthorizedWorkspaceEntity workspace) {
+        saveSnapshotCipher(snapshotCipher, savedAt, actorHash);
+        if (workspace != null) saveAuthorizedWorkspace(workspace);
         if (deleteOperation) deleteOperation(operationId);
         else saveOperation(updatedOperation);
+    }
+
+    @Transaction
+    default boolean resolveConflictForActor(byte[] snapshotCipher, String savedAt, String actorHash,
+                                            long operationId, OfflinePendingOperationEntity updatedOperation,
+                                            boolean deleteOperation, AuthorizedWorkspaceEntity workspace) {
+        AuthorizedWorkspaceEntity current = getAuthorizedWorkspace();
+        if (actorHash == null || current == null || workspace == null
+            || !actorHash.equals(current.actorHash) || !actorHash.equals(workspace.actorHash)) return false;
+        saveSnapshotCipher(snapshotCipher, savedAt, actorHash);
+        saveAuthorizedWorkspace(workspace);
+        if (deleteOperation) deleteOperation(operationId);
+        else saveOperation(updatedOperation);
+        return true;
     }
 
     @Query("DELETE FROM offline_state")

@@ -122,7 +122,7 @@ public final class OfflineCacheStore {
     }
 
     public synchronized void saveToken(String token) throws GeneralSecurityException {
-        dao.saveTokenCipher(encrypt(token));
+        dao.saveTokenCipher(encrypt(token), currentAuthorizedActorHash());
     }
 
     /** Persist an enrollment token only for the account represented by the local workspace. */
@@ -132,31 +132,130 @@ public final class OfflineCacheStore {
         if (saved != null && !hashActorId(actorId).equals(saved.actorHash) && dao.countOperations() > 0) {
             throw new GeneralSecurityException("The signed-in account changed while offline edits are pending. Synchronize or clear those edits before changing accounts.");
         }
-        dao.saveTokenCipher(encrypt(token));
+        dao.saveTokenCipher(encrypt(token), hashActorId(actorId));
     }
 
     public synchronized String getToken() throws GeneralSecurityException {
         OfflineStateEntity state = dao.getState();
-        return state == null || state.tokenCipher == null ? null : decrypt(state.tokenCipher);
+        if (state == null || state.tokenCipher == null) return null;
+        String currentActorHash = currentAuthorizedActorHash();
+        if (currentActorHash == null) return null;
+        return actorHashEquals(state.tokenActorHash, currentActorHash) ? decrypt(state.tokenCipher) : null;
+    }
+
+    public synchronized String getTokenForActor(String actorId) throws Exception {
+        if (actorId == null || actorId.trim().isEmpty()) return null;
+        String expectedHash = hashActorId(actorId);
+        if (!expectedHash.equals(currentAuthorizedActorHash())) return null;
+        OfflineStateEntity state = dao.getState();
+        if (state == null || state.tokenCipher == null) return null;
+        if (!expectedHash.equals(state.tokenActorHash)) return null;
+        return decrypt(state.tokenCipher);
     }
 
     /** Remove only the server offline authorization token; preserve cached data and queued edits. */
     public synchronized void clearToken() {
-        dao.updateToken(null);
+        dao.updateToken(null, null);
     }
 
-    public synchronized void saveSnapshot(String json, String savedAt) throws GeneralSecurityException {
-        dao.saveSnapshotCipher(encrypt(json), savedAt);
+    public synchronized void saveSnapshot(String json, String savedAt, String expectedActorHash)
+            throws GeneralSecurityException {
+        String currentActorHash = currentAuthorizedActorHash();
+        if (expectedActorHash == null || currentActorHash == null || !expectedActorHash.equals(currentActorHash)) {
+            throw new GeneralSecurityException("A verified matching signed-in account is required before saving a standalone offline snapshot.");
+        }
+        if (!dao.saveSnapshotForActor(encrypt(json), savedAt, expectedActorHash)) {
+            throw new GeneralSecurityException("The signed-in account changed before the offline snapshot could be saved.");
+        }
+    }
+
+    synchronized String getCurrentAuthorizedActorHash() throws GeneralSecurityException {
+        return currentAuthorizedActorHash();
+    }
+
+    public synchronized void saveRestoredSnapshot(String json, String savedAt, String backupActorHash)
+            throws GeneralSecurityException {
+        if (backupActorHash == null) {
+            throw new GeneralSecurityException("The backup has no verified school-account binding. The current offline snapshot was not changed.");
+        }
+        saveSnapshot(json, savedAt, backupActorHash);
     }
 
     public synchronized String getSnapshot() throws GeneralSecurityException {
         OfflineStateEntity state = dao.getState();
-        return state == null || state.snapshotCipher == null ? null : decrypt(state.snapshotCipher);
+        if (state == null || state.snapshotCipher == null) return null;
+        String currentActorHash = currentAuthorizedActorHash();
+        if (currentActorHash == null) return null;
+        return currentActorHash.equals(state.snapshotActorHash) ? decrypt(state.snapshotCipher) : null;
+    }
+
+    /** Read only a paired snapshot whose persisted actor binding matches this authorized account. */
+    public synchronized String getSnapshotForActor(String actorId) throws Exception {
+        if (actorId == null || actorId.trim().isEmpty()) return null;
+        String expectedHash = hashActorId(actorId);
+        if (!expectedHash.equals(currentAuthorizedActorHash())) return null;
+        OfflineStateEntity state = dao.getState();
+        if (state == null || state.snapshotCipher == null) return null;
+        if (!expectedHash.equals(state.snapshotActorHash)) return null;
+        return decrypt(state.snapshotCipher);
     }
 
     public synchronized String getSavedAt() {
         OfflineStateEntity state = dao.getState();
+        try {
+            String actorHash = currentAuthorizedActorHash();
+            if (state != null && !actorHashEquals(state.snapshotActorHash, actorHash)) return null;
+        } catch (GeneralSecurityException ignored) {
+            return null;
+        }
         return state == null ? null : state.savedAt;
+    }
+
+    public synchronized String getSavedAtForActor(String actorId) throws Exception {
+        if (actorId == null || actorId.trim().isEmpty()) return null;
+        String expectedHash = hashActorId(actorId);
+        if (!expectedHash.equals(currentAuthorizedActorHash())) return null;
+        OfflineStateEntity state = dao.getState();
+        if (state == null) return null;
+        if (!expectedHash.equals(state.snapshotActorHash)) return null;
+        return state.savedAt;
+    }
+
+    private boolean actorHashEquals(String left, String right) {
+        return left != null && left.equals(right);
+    }
+
+    private String currentAuthorizedActorHash() throws GeneralSecurityException {
+        AuthorizedWorkspaceEntity saved = dao.getAuthorizedWorkspace();
+        if (saved == null || saved.payloadCipher == null) return null;
+        try {
+            JSONObject payload = new JSONObject(decrypt(saved.payloadCipher));
+            String actorId = payload.optString("actorId", "");
+            if (actorId.isEmpty() || !hashActorId(actorId).equals(saved.actorHash)) {
+                throw new GeneralSecurityException("The saved account binding could not be verified.");
+            }
+            AuthorizedWorkspaceValidator.validate(actorId, payload.toString());
+            return saved.actorHash;
+        } catch (GeneralSecurityException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw new GeneralSecurityException("The saved account binding could not be verified.", exception);
+        }
+    }
+
+    private AuthorizedWorkspaceEntity workspaceWithSnapshot(String actorId, JSONObject snapshot) throws Exception {
+        String expectedHash = hashActorId(actorId);
+        AuthorizedWorkspaceEntity saved = dao.getAuthorizedWorkspace();
+        if (saved == null || !expectedHash.equals(saved.actorHash)) {
+            throw new GeneralSecurityException("The active offline workspace account changed during synchronization.");
+        }
+        JSONObject payload = new JSONObject(decrypt(saved.payloadCipher));
+        if (!actorId.equals(payload.optString("actorId", ""))) {
+            throw new GeneralSecurityException("The active offline workspace account changed during synchronization.");
+        }
+        payload.put("offlineSnapshot", new JSONObject(snapshot.toString()));
+        JSONObject validated = AuthorizedWorkspaceValidator.validate(actorId, payload.toString());
+        return new AuthorizedWorkspaceEntity(1, saved.actorHash, encrypt(validated.toString()), saved.savedAt);
     }
 
     /** Save an authenticated session Workspace separately from the enrolled snapshot and operation queue. */
@@ -182,7 +281,10 @@ public final class OfflineCacheStore {
             }
             String timestamp = currentTimestamp();
             byte[] encrypted = encrypt(workspace.toString());
-            dao.saveAuthorizedWorkspace(new AuthorizedWorkspaceEntity(1, actorHash, encrypted, timestamp));
+            if (!dao.saveWorkspaceWithoutSwitchingPendingEdits(
+                    new AuthorizedWorkspaceEntity(1, actorHash, encrypted, timestamp))) {
+                throw new GeneralSecurityException("The signed-in account changed while paired edits were pending. The existing workspace and queued edits were preserved.");
+            }
             // Do not let the caller report an offline-ready state until the encrypted
             // row can be decrypted and validated again from Room.
             String persisted = getAuthorizedWorkspace();
@@ -211,7 +313,10 @@ public final class OfflineCacheStore {
             modules.put(moduleKey, entry);
             envelope.put("moduleCaches", modules);
             JSONObject validated = AuthorizedWorkspaceValidator.validate(actorId, envelope.toString());
-            dao.saveAuthorizedWorkspace(new AuthorizedWorkspaceEntity(1, actorHash, encrypt(validated.toString()), saved.savedAt));
+            if (!dao.saveWorkspaceForActor(actorHash,
+                    new AuthorizedWorkspaceEntity(1, actorHash, encrypt(validated.toString()), saved.savedAt))) {
+                throw new GeneralSecurityException("The active offline account changed while this module was being cached.");
+            }
         }
     }
 
@@ -354,8 +459,12 @@ public final class OfflineCacheStore {
     public synchronized void saveOfflineMark(JSONObject mark) throws Exception {
         String token = getToken();
         if (token == null || token.isEmpty()) throw new GeneralSecurityException("Complete automatic offline enrollment after an authorized online sign-in before editing offline marks.");
+        String workspaceRaw = getAuthorizedWorkspace();
+        if (workspaceRaw == null) throw new GeneralSecurityException("A verified account workspace is required before editing offline marks.");
+        String actorId = new JSONObject(workspaceRaw).optString("actorId", "");
+        if (actorId.isEmpty()) throw new GeneralSecurityException("The authorized account identifier is missing.");
         OfflineMarkChange.validateRow(mark);
-        String raw = getSnapshot();
+        String raw = getSnapshotForActor(actorId);
         if (raw == null || raw.trim().isEmpty()) throw new JSONException("Sync an approved school snapshot before entering offline marks.");
         JSONObject snapshot = new JSONObject(raw);
         OfflineSnapshotValidator.validate(snapshot);
@@ -385,9 +494,13 @@ public final class OfflineCacheStore {
         String timestamp = currentTimestamp();
         OfflinePendingOperationEntity queued = new OfflinePendingOperationEntity(
             operationId, encrypt(operation.toString()), OP_PENDING, timestamp);
-        dao.saveOfflineMark(encrypt(snapshot.toString()), timestamp, queued);
+        AuthorizedWorkspaceEntity updatedWorkspace = workspaceWithSnapshot(actorId, snapshot);
+        String actorHash = hashActorId(actorId);
+        if (!dao.saveOfflineMarkForActor(encrypt(snapshot.toString()), timestamp, actorHash, queued, updatedWorkspace)) {
+            throw new GeneralSecurityException("The active offline account changed before the mark could be saved.");
+        }
         // Verify both sides of the atomic write before returning success to the UI.
-        JSONObject persistedSnapshot = new JSONObject(getSnapshot());
+        JSONObject persistedSnapshot = new JSONObject(getSnapshotForActor(actorId));
         OfflineSnapshotValidator.validate(persistedSnapshot);
         JSONObject persistedMark = OfflineMarkChange.findByKey(persistedSnapshot.optJSONArray("marks"), key);
         if (persistedMark == null || !OfflineMarkChange.rowHash(mark).equals(OfflineMarkChange.rowHash(persistedMark))) {
@@ -422,8 +535,14 @@ public final class OfflineCacheStore {
     }
 
     /** Apply server results atomically; only explicitly applied records leave the queue. Local edits overlay the downloaded copy. */
-    public synchronized void applySyncResult(JSONObject remoteSnapshot, JSONArray applied,
-                                             JSONArray conflicts, String savedAt) throws Exception {
+    public synchronized void applySyncResult(String actorId, String requestToken, JSONObject remoteSnapshot,
+                                             JSONArray applied, JSONArray conflicts, String savedAt) throws Exception {
+        if (actorId == null || actorId.trim().isEmpty() || requestToken == null || requestToken.isEmpty()) {
+            throw new GeneralSecurityException("The sync account authorization is missing.");
+        }
+        if (!requestToken.equals(getTokenForActor(actorId))) {
+            throw new GeneralSecurityException("The account or offline authorization changed during synchronization; the response was not saved.");
+        }
         OfflineSnapshotValidator.validate(remoteSnapshot);
         if (applied == null || conflicts == null) throw new JSONException("The server sync result is incomplete.");
         Map<String, String> appliedHashes = new HashMap<>();
@@ -473,12 +592,20 @@ public final class OfflineCacheStore {
             OfflineMarkChange.upsertSnapshot(merged, payload.getJSONObject("data"));
         }
         OfflineSnapshotValidator.validate(merged);
-        dao.saveSyncResult(encrypt(merged.toString()), savedAt, removeIds, updateEntities);
+        AuthorizedWorkspaceEntity updatedWorkspace = workspaceWithSnapshot(actorId, merged);
+        String actorHash = hashActorId(actorId);
+        if (!dao.saveSyncResultForActor(encrypt(merged.toString()), savedAt, actorHash,
+            removeIds, updateEntities, updatedWorkspace)) {
+            throw new GeneralSecurityException("The active offline account changed before the sync response could be saved.");
+        }
     }
 
     /** Resolve a conflict only after an explicit choice: keep the phone value against the latest base, or adopt website data. */
     public synchronized void resolveMarkConflict(long operationId, boolean keepPhoneValue) throws Exception {
-        String raw = getSnapshot();
+        String workspaceRaw = getAuthorizedWorkspace();
+        if (workspaceRaw == null) throw new GeneralSecurityException("A verified account workspace is required before resolving mark conflicts.");
+        String actorId = new JSONObject(workspaceRaw).optString("actorId", "");
+        String raw = getSnapshotForActor(actorId);
         if (raw == null) throw new JSONException("The local snapshot is unavailable; the conflict was not changed.");
         JSONObject snapshot = new JSONObject(raw);
         OfflineSnapshotValidator.validate(snapshot);
@@ -502,13 +629,21 @@ public final class OfflineCacheStore {
             found.updatedAt = currentTimestamp();
             found.payloadCipher = encrypt(payload.toString());
             String timestamp = currentTimestamp();
-            dao.resolveConflict(encrypt(snapshot.toString()), timestamp, operationId, found, false);
+            AuthorizedWorkspaceEntity updatedWorkspace = workspaceWithSnapshot(actorId, snapshot);
+            if (!dao.resolveConflictForActor(encrypt(snapshot.toString()), timestamp, hashActorId(actorId),
+                operationId, found, false, updatedWorkspace)) {
+                throw new GeneralSecurityException("The active offline account changed before the conflict could be saved.");
+            }
         } else {
             Object remoteValue = payload.opt("remote");
             OfflineMarkChange.removeSnapshotMark(snapshot, key);
             if (remoteValue instanceof JSONObject) OfflineMarkChange.upsertSnapshot(snapshot, (JSONObject) remoteValue);
             String timestamp = currentTimestamp();
-            dao.resolveConflict(encrypt(snapshot.toString()), timestamp, operationId, null, true);
+            AuthorizedWorkspaceEntity updatedWorkspace = workspaceWithSnapshot(actorId, snapshot);
+            if (!dao.resolveConflictForActor(encrypt(snapshot.toString()), timestamp, hashActorId(actorId),
+                operationId, null, true, updatedWorkspace)) {
+                throw new GeneralSecurityException("The active offline account changed before the conflict could be saved.");
+            }
         }
     }
 

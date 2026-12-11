@@ -32,8 +32,14 @@ public final class OfflineReadiness {
     public static boolean hasUsableSnapshot(OfflineCacheStore store) {
         if (store == null) return false;
         try {
-            String snapshot = store.getSnapshot();
-            return snapshot != null && snapshot.trim().length() > 20;
+            String workspace = store.getAuthorizedWorkspace();
+            if (workspace == null) return false;
+            org.json.JSONObject envelope = new org.json.JSONObject(workspace);
+            String actorId = envelope.optString("actorId", "");
+            String snapshot = store.getSnapshotForActor(actorId);
+            if (snapshot != null && snapshot.trim().length() > 20) return true;
+            org.json.JSONObject embedded = envelope.optJSONObject("offlineSnapshot");
+            return embedded != null && embedded.length() > 0;
         } catch (Exception ignored) {
             return false;
         }
@@ -42,7 +48,9 @@ public final class OfflineReadiness {
     public static boolean isEnrolled(OfflineCacheStore store) {
         if (store == null) return false;
         try {
-            String token = store.getToken();
+            String workspace = store.getAuthorizedWorkspace();
+            String actorId = workspace == null ? "" : new org.json.JSONObject(workspace).optString("actorId", "");
+            String token = store.getTokenForActor(actorId);
             return token != null && !token.trim().isEmpty();
         } catch (Exception ignored) {
             return false;
@@ -59,7 +67,13 @@ public final class OfflineReadiness {
         String lastOk = null;
         int pending = 0;
         try {
-            savedAt = store.getSavedAt();
+            String workspace = store.getAuthorizedWorkspace();
+            if (workspace != null) {
+                org.json.JSONObject envelope = new org.json.JSONObject(workspace);
+                String actorId = envelope.optString("actorId", "");
+                savedAt = store.getSavedAtForActor(actorId);
+                if (savedAt == null) savedAt = store.getAuthorizedWorkspaceSavedAt();
+            }
             lastOk = store.getLastSuccessfulSyncAt();
             pending = store.pendingOperationCount();
         } catch (Exception ignored) { }

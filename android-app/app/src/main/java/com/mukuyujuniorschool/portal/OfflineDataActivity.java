@@ -157,8 +157,9 @@ public final class OfflineDataActivity extends Activity {
         try {
             findViewById(R.id.offline_backup_button).setEnabled(true);
             findViewById(R.id.offline_restore_button).setEnabled(true);
-            String raw = store.getSnapshot();
-            String savedAt = store.getSavedAt();
+            String actorId = authorizedWorkspaceRaw == null ? "" : new JSONObject(authorizedWorkspaceRaw).optString("actorId", "");
+            String raw = actorId.isEmpty() ? null : store.getSnapshotForActor(actorId);
+            String savedAt = actorId.isEmpty() ? null : store.getSavedAtForActor(actorId);
             authorizedWorkspaceMode = false;
             String authorizedWorkspace = authorizedWorkspaceRaw;
             if (authorizedWorkspace != null && isAuthorizedWorkspaceFresh(authorizedWorkspaceSavedAt)) {
@@ -1228,10 +1229,21 @@ public final class OfflineDataActivity extends Activity {
             String error = null;
             byte[] bytes = null;
             try {
-                String raw = store.getSnapshot();
-                String savedAt = store.getSavedAt();
+                String actorId = authorizedWorkspaceRaw == null ? "" : new JSONObject(authorizedWorkspaceRaw).optString("actorId", "");
+                String raw = actorId.isEmpty() ? null : store.getSnapshotForActor(actorId);
+                String savedAt = actorId.isEmpty() ? null : store.getSavedAtForActor(actorId);
+                String actorHash = actorId.isEmpty() ? null : store.getCurrentAuthorizedActorHash();
+                if ((raw == null || raw.trim().isEmpty()) && authorizedWorkspaceRaw != null) {
+                    JSONObject workspaceEnvelope = new JSONObject(authorizedWorkspaceRaw);
+                    JSONObject embedded = workspaceEnvelope.optJSONObject("offlineSnapshot");
+                    if (embedded != null) {
+                        raw = embedded.toString();
+                        savedAt = authorizedWorkspaceSavedAt;
+                    }
+                }
                 if (raw == null || raw.trim().isEmpty()) throw new IOException("No offline snapshot is stored on this phone.");
-                bytes = PortableSnapshotBackup.create(raw, savedAt, passphrase);
+                if (actorHash == null) throw new IOException("A verified signed-in school account is required to create an account-bound backup.");
+                bytes = PortableSnapshotBackup.create(raw, savedAt, actorHash, passphrase);
                 OutputStream output = getContentResolver().openOutputStream(destination, "w");
                 if (output == null) throw new IOException("The selected destination could not be opened.");
                 try (OutputStream stream = output) {
@@ -1309,9 +1321,23 @@ public final class OfflineDataActivity extends Activity {
                     Toast.makeText(this, result, Toast.LENGTH_LONG).show();
                     return;
                 }
+                if (candidate.actorHash == null) {
+                    Toast.makeText(this, "This older backup has no verifiable school-account binding. It was not restored and the current data is unchanged. Keep the original file; sign in under its original school account and create a new account-bound backup.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                try {
+                    String currentActorHash = store.getCurrentAuthorizedActorHash();
+                    if (currentActorHash == null || !candidate.actorHash.equals(currentActorHash)) {
+                        Toast.makeText(this, "This backup belongs to a different or unverified school account. The current offline snapshot was not changed.", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                } catch (Exception exception) {
+                    Toast.makeText(this, "The signed-in account could not be verified. The current offline snapshot was not changed.", Toast.LENGTH_LONG).show();
+                    return;
+                }
                 new AlertDialog.Builder(this)
                     .setTitle("Replace this phone's offline snapshot?")
-                    .setMessage("The encrypted backup was authenticated and its records passed validation. Replace only the saved offline snapshot from "
+                    .setMessage("The encrypted backup and school-account binding were authenticated and its records passed validation. Replace only the saved offline snapshot from "
                         + formatTimestamp(candidate.savedAt) + "? The current offline authorization token and any school website records will not be changed.")
                     .setNegativeButton("Keep current snapshot", null)
                     .setPositiveButton("Restore snapshot", (unused, which) -> saveRestoredSnapshot(candidate))
@@ -1329,7 +1355,7 @@ public final class OfflineDataActivity extends Activity {
         backupExecutor.execute(() -> {
             String error = null;
             try {
-                store.saveSnapshot(restored.snapshotJson, restored.savedAt);
+                store.saveRestoredSnapshot(restored.snapshotJson, restored.savedAt, restored.actorHash);
             } catch (Exception exception) {
                 error = exception.getMessage() == null ? "The restored snapshot could not be saved." : exception.getMessage();
             }

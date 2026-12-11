@@ -66,10 +66,14 @@ public final class OfflineSyncWorker extends Worker {
         boolean committed = false;
         try {
             store = new OfflineCacheStore(getApplicationContext());
-            String token = store.getToken();
+            String authorizedWorkspace = store.getAuthorizedWorkspace();
+            if (authorizedWorkspace == null) return Result.success();
+            String actorId = new JSONObject(authorizedWorkspace).optString("actorId", "");
+            if (actorId.isEmpty()) return Result.success();
+            String token = store.getTokenForActor(actorId);
             if (token == null || token.isEmpty()) return Result.success();
             JSONArray changes = store.getSyncChanges();
-            if (!OfflineSyncPolicy.shouldSync(true, changes.length(), store.getSavedAt(),
+            if (!OfflineSyncPolicy.shouldSync(true, changes.length(), store.getSavedAtForActor(actorId),
                     System.currentTimeMillis(), SNAPSHOT_REFRESH_INTERVAL_MS)) return Result.success();
 
             attemptAt = store.recordSyncStarted();
@@ -92,7 +96,7 @@ public final class OfflineSyncWorker extends Worker {
             OfflineSnapshotValidator.validate(snapshot);
             SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US);
             format.setTimeZone(TimeZone.getTimeZone("UTC"));
-            store.applySyncResult(snapshot, applied, conflicts, format.format(new Date()));
+            store.applySyncResult(actorId, token, snapshot, applied, conflicts, format.format(new Date()));
             committed = true;
             return Result.success();
         } catch (Exception exception) {
