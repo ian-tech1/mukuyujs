@@ -1,9 +1,13 @@
 # MUKUYU JUNIOR SCHOOL
 
-[![Download latest Android app](https://img.shields.io/badge/Download%20latest%20Android%20app-APK-2ea44f?logo=android&logoColor=white)](https://github.com/ian-tech1/mukuyujs/releases/latest/download/Mukuyu-Junior-School.apk)
+[![Android APK builds](https://img.shields.io/badge/Android-Download%20APK-2ea44f?logo=android&logoColor=white)](https://github.com/ian-tech1/mukuyujs/actions/workflows/android-build.yml?query=branch%3Aandroid-offline-repair)
 
 School portal: <https://mukuyujs.vercel.app/>. The website, desktop app, and Android app source are managed in this repository; the Android project is under [`android-app/`](android-app/). **Android APK releases use `android-*` tags; desktop releases use `desktop-*` tags.** The former standalone Android repository is retained as a backup; new Android source changes and APK releases are owned by this repository. Current desktop builds focus on Windows 10/11 x64; existing Linux releases remain available in their original releases while Linux rebuilds are deferred.
 [Android releases](https://github.com/ian-tech1/mukuyujs/releases) · [latest Android release assets](https://github.com/ian-tech1/mukuyujs/releases). APK signing and release publishing use this repository's `android-app/` project and Android workflow. The same release signing secrets must be configured in this repository before the first signed APK build. Android always opens the website in desktop mode. Paired phones keep an encrypted offline snapshot and refresh it when opened or reconnected if it is more than 30 minutes old; tap Sync to refresh immediately.
+
+## Download the Android test app
+
+Open the [Android APK builds](https://github.com/ian-tech1/mukuyujs/actions/workflows/android-build.yml?query=branch%3Aandroid-offline-repair) page, select the latest **successful** run for `android-offline-repair`, then download **mukuyu-junior-school-android-debug-apk** under **Artifacts**. Extract the ZIP and install the APK. This is a debug/test build; it may not update an existing release-signed installation.
 
 ## Offline access and device pairing
 
