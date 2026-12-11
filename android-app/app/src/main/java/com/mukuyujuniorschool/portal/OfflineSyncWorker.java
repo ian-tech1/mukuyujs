@@ -8,9 +8,11 @@ import android.os.Build;
 import androidx.annotation.NonNull;
 import androidx.work.BackoffPolicy;
 import androidx.work.Constraints;
+import androidx.work.ExistingPeriodicWorkPolicy;
 import androidx.work.ExistingWorkPolicy;
 import androidx.work.NetworkType;
 import androidx.work.OneTimeWorkRequest;
+import androidx.work.PeriodicWorkRequest;
 import androidx.work.WorkManager;
 import androidx.work.Worker;
 import androidx.work.WorkerParameters;
@@ -38,8 +40,10 @@ import java.util.concurrent.TimeUnit;
 public final class OfflineSyncWorker extends Worker {
     private static final String PORTAL_URL = "https://mukuyujs.vercel.app/";
     private static final String UNIQUE_WORK_NAME = "mukuyu-offline-sync";
+    private static final String UNIQUE_PERIODIC_WORK_NAME = "mukuyu-offline-periodic-sync";
     private static final int MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
     private static final long SNAPSHOT_REFRESH_INTERVAL_MS = 30L * 60L * 1000L;
+    private static final long PERIODIC_REFRESH_INTERVAL_MINUTES = 30L;
 
     public OfflineSyncWorker(@NonNull Context context, @NonNull WorkerParameters parameters) {
         super(context, parameters);
@@ -55,6 +59,24 @@ public final class OfflineSyncWorker extends Worker {
             .build();
         WorkManager.getInstance(context.getApplicationContext())
             .enqueueUniqueWork(UNIQUE_WORK_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request);
+    }
+
+    /**
+     * Refresh an enrolled phone's cache periodically while the app is not open.
+     * Android/WorkManager can defer this under Doze or OEM battery policies;
+     * queued edits continue to use the separate retryable one-time work above.
+     */
+    public static void schedulePeriodic(Context context) {
+        Constraints constraints = new Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build();
+        PeriodicWorkRequest request = new PeriodicWorkRequest.Builder(
+                OfflineSyncWorker.class, PERIODIC_REFRESH_INTERVAL_MINUTES, TimeUnit.MINUTES)
+            .setConstraints(constraints)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .build();
+        WorkManager.getInstance(context.getApplicationContext())
+            .enqueueUniquePeriodicWork(UNIQUE_PERIODIC_WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request);
     }
 
     @NonNull
