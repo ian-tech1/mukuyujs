@@ -235,21 +235,6 @@ public class MainActivity extends Activity {
             .show();
     }
 
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQUEST_OFFLINE_DEVICE_UNLOCK) return;
-        if (resultCode == RESULT_OK) {
-            Intent nativePortal = new Intent(this, NativePortalActivity.class);
-            String workspaceJson = getIntent() == null ? null : getIntent().getStringExtra(NativeSessionStore.EXTRA_WORKSPACE_JSON);
-            if (workspaceJson != null) nativePortal.putExtra(NativeSessionStore.EXTRA_WORKSPACE_JSON, workspaceJson);
-            startActivity(nativePortal);
-            finish();
-        } else {
-            finish();
-        }
-    }
-
     /** Native parity is selected explicitly online and automatically for a cached offline workspace. */
     private boolean shouldOpenNativePortal() {
         Intent intent = getIntent();
@@ -827,6 +812,16 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_OFFLINE_DEVICE_UNLOCK) {
+            if (resultCode == RESULT_OK) {
+                Intent nativePortal = new Intent(this, NativePortalActivity.class);
+                String workspaceJson = getIntent() == null ? null : getIntent().getStringExtra(NativeSessionStore.EXTRA_WORKSPACE_JSON);
+                if (workspaceJson != null) nativePortal.putExtra(NativeSessionStore.EXTRA_WORKSPACE_JSON, workspaceJson);
+                startActivity(nativePortal);
+            }
+            finish();
+            return;
+        }
         if (requestCode == REQUEST_PICK_FILES) {
             if (filePathCallback != null) {
                 Uri[] results = resultCode == RESULT_OK && data != null ? WebChromeClient.FileChooserParams.parseResult(resultCode, data) : null;
