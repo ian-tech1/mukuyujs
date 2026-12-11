@@ -144,6 +144,7 @@ public class MainActivity extends Activity {
     private volatile String workspaceCacheNonce;
     private volatile long workspaceCacheNonceGeneration;
     private volatile long workspaceCacheNonceDocumentGeneration = -1L;
+    private volatile String offlineEnrollmentFailureMessage;
     private volatile String downloadBridgeCapability;
     private UpdateManager updateManager;
     private final android.os.Handler updateHandler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -1215,7 +1216,12 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void showMessage(String capability, String message) {
             if (!isValidDownloadBridgeCall(capability) || message == null) return;
-            String safeMessage = message.length() > 240 ? message.substring(0, 240) : message;
+            String displayedMessage = OfflineEnrollmentDiagnostics.messageForToast(
+                message, offlineEnrollmentFailureMessage);
+            if (OfflineEnrollmentDiagnostics.GENERIC_SAVE_FAILURE.equals(message)) {
+                offlineEnrollmentFailureMessage = null;
+            }
+            String safeMessage = displayedMessage.length() > 240 ? displayedMessage.substring(0, 240) : displayedMessage;
             runOnUiThread(() -> Toast.makeText(MainActivity.this, safeMessage, Toast.LENGTH_LONG).show());
         }
 
@@ -1239,6 +1245,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean saveOfflineSyncToken(String nonce, String actorId, String token) {
+            offlineEnrollmentFailureMessage = null;
             if (!isTrustedPortalBridgePage()) return rejectEnrollment("untrusted page");
             if (nonce == null || !nonce.equals(workspaceCacheNonce)) return rejectEnrollment("stale page nonce");
             if (actorId == null || actorId.trim().isEmpty()) return rejectEnrollment("missing account identifier");
@@ -1247,6 +1254,7 @@ public class MainActivity extends Activity {
             try {
                 offlineCacheStore.saveTokenForActor(token, actorId);
             } catch (Exception exception) {
+                offlineEnrollmentFailureMessage = OfflineEnrollmentDiagnostics.forException(exception);
                 android.util.Log.w("MukuyuOffline", "Automatic device enrollment credential was not saved ("
                     + exception.getClass().getSimpleName() + ").");
                 return false;
@@ -1261,6 +1269,7 @@ public class MainActivity extends Activity {
         }
 
         private boolean rejectEnrollment(String reason) {
+            offlineEnrollmentFailureMessage = OfflineEnrollmentDiagnostics.forRejection(reason);
             android.util.Log.w("MukuyuOffline", "Automatic device enrollment was rejected (" + reason + ").");
             return false;
         }
