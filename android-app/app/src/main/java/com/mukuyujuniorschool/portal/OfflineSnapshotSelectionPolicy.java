@@ -5,7 +5,7 @@ import java.util.Date;
 import java.util.Locale;
 import java.util.TimeZone;
 
-/** Chooses a refreshed paired snapshot only when its account binding is verified and it is newer. */
+/** Chooses a refreshed authorized snapshot only when its account binding is verified and it is newer. */
 final class OfflineSnapshotSelectionPolicy {
     private OfflineSnapshotSelectionPolicy() { }
 
