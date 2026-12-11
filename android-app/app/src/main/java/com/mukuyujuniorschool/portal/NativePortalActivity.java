@@ -20,6 +20,7 @@ import java.util.List;
 
 /** Stage-2 native read-only parity host backed only by the validated encrypted cache. */
 public final class NativePortalActivity extends Activity {
+    private static final long AUTHORIZED_MODULE_MAX_AGE_MS = 7L * 24L * 60L * 60L * 1000L;
     private NativeWorkspaceDto workspace;
     private JSONObject cachedWorkspace;
     private JSONObject offlineSnapshot;
@@ -103,6 +104,10 @@ public final class NativePortalActivity extends Activity {
     private void renderTab(NativePortalTab tab) {
         rows.removeAllViews(); message.setText("");
         if(tab==NativePortalTab.ENTER_MARKS){ addLines("Offline mark entry remains available from the encrypted cached snapshot. Changes are queued until synchronization is accepted by the server."); addOpenRecordsButton(); return; }
+        if (tab == NativePortalTab.NOTIFICATIONS) { renderMessages("communications_inbox", "Notifications"); return; }
+        if (tab == NativePortalTab.NEWSLETTERS) { renderNewsletters(); return; }
+        if (tab == NativePortalTab.SCHOOL_SERVICES) { renderSchoolServices(); return; }
+        if (tab == NativePortalTab.PARENTS_FEEDBACK) { renderParentFeedback(); return; }
         boolean parity=tab==NativePortalTab.OVERVIEW||tab==NativePortalTab.LEARNERS||tab==NativePortalTab.ANALYSIS||tab==NativePortalTab.REPORT_CARDS||tab==NativePortalTab.MARK_LISTS||tab==NativePortalTab.STUDENTS_PROGRESS||tab==NativePortalTab.MY_RESULTS;
         if(!parity){ message.setText(tab.title()+" is authorized, but its endpoint-specific offline contract is not enabled. Continue online for live records."); return; }
         if(tab==NativePortalTab.OVERVIEW) addLines(analytics.overviewLines(selectedYear,selectedTerm));
@@ -113,6 +118,38 @@ public final class NativePortalActivity extends Activity {
         else if(tab==NativePortalTab.STUDENTS_PROGRESS) renderProgress();
         else renderResults();
         if(tab==NativePortalTab.ENTER_MARKS||tab==NativePortalTab.REPORT_CARDS||tab==NativePortalTab.MARK_LISTS) addOpenRecordsButton();
+    }
+    private void renderMessages(String key, String label) {
+        try {
+            OfflineCacheStore store = new OfflineCacheStore(getApplicationContext());
+            addLines(OfflineModuleFormatter.messages(store.getAuthorizedModule(workspace.actorId, key, AUTHORIZED_MODULE_MAX_AGE_MS), label));
+            addLines("Live delivery and read/unread mutations require a connection. This cached view is read-only.");
+        } catch (Exception exception) { addLines(label + " cache could not be validated. Stored data was preserved; reconnect for live records."); }
+    }
+    private void renderNewsletters() {
+        try {
+            OfflineCacheStore store = new OfflineCacheStore(getApplicationContext());
+            addLines(OfflineModuleFormatter.messages(store.getAuthorizedModule(workspace.actorId, "newsletters_inbox", AUTHORIZED_MODULE_MAX_AGE_MS), "Newsletter inbox"));
+            addLines(OfflineModuleFormatter.messages(store.getAuthorizedModule(workspace.actorId, "newsletters_sent", AUTHORIZED_MODULE_MAX_AGE_MS), "Sent newsletters"));
+            addLines("Sending and email delivery require a connection. Cached newsletters are read-only.");
+        } catch (Exception exception) { addLines("Newsletter cache could not be validated. Stored data was preserved; reconnect for live records."); }
+    }
+    private void renderSchoolServices() {
+        try {
+            OfflineCacheStore store = new OfflineCacheStore(getApplicationContext());
+            addLines(OfflineModuleFormatter.schoolServices(store.getAuthorizedModule(workspace.actorId, "school_services_latest", AUTHORIZED_MODULE_MAX_AGE_MS)));
+            addLines("Offline School Services shows only the general capability-authorized partition. Private or sensitive records remain withheld unless the website reassembles them for this account.");
+        } catch (Exception exception) { addLines("School Services cache could not be validated. Stored data was preserved; reconnect for live records."); }
+    }
+    private void renderParentFeedback() {
+        try {
+            OfflineCacheStore store = new OfflineCacheStore(getApplicationContext());
+            addLines(OfflineModuleFormatter.feedback(store.getAuthorizedModule(workspace.actorId, "parent_feedback", AUTHORIZED_MODULE_MAX_AGE_MS)));
+            String queue = store.getAuthorizedModule(workspace.actorId, "parent_feedback_status_queue", AUTHORIZED_MODULE_MAX_AGE_MS);
+            int pending = OfflineModuleFormatter.pendingFeedbackCount(queue);
+            addLines(pending == 0 ? "No cached feedback status changes are pending." : pending + " feedback status change(s) are saved locally and pending replay; no reply was sent offline.");
+            addLines("Replies and status changes require a connection to reach the school server. This cached view is read-only.");
+        } catch (Exception exception) { addLines("Parent Feedback cache could not be validated. Stored data was preserved; reconnect for live records."); }
     }
     private void renderAnalysis(){ NativeWorkspaceAnalytics.Analysis a=analytics.analysis(selectedYear,selectedTerm,selectedGrade,selectedStream); addLines("Learners: "+a.learners,"Marks coverage: "+format(a.coverage)+"% ("+a.marks+"/"+a.possibleMarks+")","Class mean: "+(a.classMean==null?"—":format(a.classMean)),"Passing learners: "+a.passCount,"Risk learners: "+a.riskCount,"Grade bands: "+a.bands.toString()); }
     private void renderReports(){ List<NativeWorkspaceAnalytics.LearnerSummary> learners=analytics.learnerSummaries(selectedYear,selectedTerm,selectedGrade,selectedStream); if(learners.isEmpty()){addLines("No learners are available for this selection.");return;} for(NativeWorkspaceAnalytics.LearnerSummary row:learners){ String readiness=analytics.reportReadiness(row.id,selectedYear,selectedTerm); addLines(row.roll+". "+row.name+" · "+readiness); } }
