@@ -248,7 +248,7 @@ public class MainActivity extends Activity {
             return;
         }
         Intent unlock = keyguard.createConfirmDeviceCredentialIntent(
-            "Unlock offline school data", "Verify the phone owner before opening cached school records.");
+            "Verify your phone screen lock", "Confirm this phone's screen lock to open its cached school records offline.");
         if (unlock == null) {
             showOfflineUnlockUnavailable();
             return;
@@ -1260,6 +1260,7 @@ public class MainActivity extends Activity {
                 return false;
             }
             try {
+                schedulePeriodicSyncIfEnrolled();
                 OfflineSyncWorker.schedule(MainActivity.this);
             } catch (RuntimeException exception) {
                 android.util.Log.w("MukuyuOffline", "Enrollment token was saved, but initial sync scheduling failed ("
@@ -1285,6 +1286,15 @@ public class MainActivity extends Activity {
             try {
                 // The website must receive confirmation only after encrypted Room has committed.
                 offlineCacheStore.saveAuthorizedWorkspace(actorId, workspaceJson, cacheGeneration);
+                // Token and workspace handoffs can complete in either order. Scheduling again
+                // after the workspace commit closes the race where an earlier worker saw no cache.
+                schedulePeriodicSyncIfEnrolled();
+                try {
+                    OfflineSyncWorker.schedule(MainActivity.this);
+                } catch (RuntimeException exception) {
+                    android.util.Log.w("MukuyuOffline", "Workspace was saved, but immediate sync scheduling failed ("
+                        + exception.getClass().getSimpleName() + ").");
+                }
                 return true;
             } catch (Exception exception) {
                 android.util.Log.w("MukuyuOffline", "Authorized workspace cache was rejected or not saved ("
@@ -1840,6 +1850,7 @@ public class MainActivity extends Activity {
         super.onStart();
         registerNetworkCallback();
         refreshConnectionStatus();
+        schedulePeriodicSyncIfEnrolled();
         if (isNetworkAvailable()) OfflineSyncWorker.schedule(this);
         maybeAutoRefreshSnapshot();
         updateHandler.removeCallbacks(periodicUpdateCheck);
@@ -1853,6 +1864,22 @@ public class MainActivity extends Activity {
         unregisterNetworkCallback();
         updateHandler.removeCallbacks(periodicUpdateCheck);
         super.onStop();
+    }
+
+    private void schedulePeriodicSyncIfEnrolled() {
+        if (offlineCacheStore == null) return;
+        try {
+            String workspaceJson = offlineCacheStore.getAuthorizedWorkspace();
+            if (workspaceJson == null) return;
+            String actorId = new JSONObject(workspaceJson).optString("actorId", "");
+            if (actorId.isEmpty()) return;
+            String token = offlineCacheStore.getTokenForActor(actorId);
+            if (token == null || token.isEmpty()) return;
+            OfflineSyncWorker.schedulePeriodic(this);
+        } catch (Exception exception) {
+            android.util.Log.w("MukuyuOffline", "Periodic refresh could not be scheduled for the cached account ("
+                + exception.getClass().getSimpleName() + ").");
+        }
     }
 
     @Override
