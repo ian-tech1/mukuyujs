@@ -1008,7 +1008,7 @@ public class MainActivity extends Activity {
         String script = "(function(){"
             + "if(window.__mukuyuBlobHook)return;window.__mukuyuBlobHook=true;var capability=" + JSONObject.quote(capability) + ";"
             + "var nativeBridge=window.MukuyuDownloads;"
-            + "if(nativeBridge){var facade={};var methods=['cacheWorkspaceSnapshot','saveOfflineSyncToken','cacheAuthorizedModule','getAuthorizedModule','beginBlobSave','appendBlobChunk','finishBlobSave','cancelBlobSave','reserveInlineBlobFetch','takePendingBlobUrl','showDownloadMessage'];"
+            + "if(nativeBridge){var facade={};var methods=['cacheWorkspaceSnapshot','saveOfflineSyncToken','hasOfflineSyncToken','getOfflineEnrollmentFailureMessage','cacheAuthorizedModule','getAuthorizedModule','beginBlobSave','appendBlobChunk','finishBlobSave','cancelBlobSave','reserveInlineBlobFetch','takePendingBlobUrl','showDownloadMessage'];"
             + "for(var i=0;i<methods.length;i++){(function(k){if(typeof nativeBridge[k]==='function')facade[k]=function(){return nativeBridge[k].apply(nativeBridge,arguments)}})(methods[i])}"
             + "facade.showMessage=function(message){return nativeBridge.showMessage(capability,message)};"
             + "facade.getInstallationId=function(){return nativeBridge.getInstallationId(capability)};"
@@ -1267,6 +1267,28 @@ public class MainActivity extends Activity {
                     + exception.getClass().getSimpleName() + ").");
             }
             return true;
+        }
+
+        @JavascriptInterface
+        public boolean hasOfflineSyncToken(String nonce, String actorId) {
+            if (!isTrustedPortalBridgePage() || nonce == null || !nonce.equals(workspaceCacheNonce)
+                || actorId == null || actorId.trim().isEmpty() || offlineCacheStore == null) return false;
+            try {
+                String token = offlineCacheStore.getTokenForActor(actorId);
+                return token != null && !token.trim().isEmpty();
+            } catch (Exception exception) {
+                android.util.Log.w("MukuyuOffline", "Saved enrollment credential could not be checked ("
+                    + exception.getClass().getSimpleName() + ").");
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public String getOfflineEnrollmentFailureMessage(String nonce) {
+            if (!isTrustedPortalBridgePage() || nonce == null || !nonce.equals(workspaceCacheNonce)) return null;
+            String message = offlineEnrollmentFailureMessage;
+            offlineEnrollmentFailureMessage = null;
+            return message;
         }
 
         private boolean rejectEnrollment(String reason) {

@@ -32,6 +32,7 @@ import { visibleViews, type Workspace } from "@/lib/school/model";
 import { parseMusicSetting, type MusicOptions } from "@/lib/school/music";
 import { normalizeWelcomeDisplay } from "@/lib/school/welcome-display";
 import { applyDisplayPreferences, applyPortalBackdropColors, DEFAULT_DISPLAY_PREFERENCES, DISPLAY_PALETTES, NATURE_BACKDROP_SCENES, NATURE_BACKDROP_SCENE_LABELS, readDisplayPreferences, saveDisplayPreferences, type LocalDisplayPreferences } from "@/lib/school/display";
+import { isNativeAndroidApp } from "@/lib/pwa-install";
 
 const LABELS: Record<string, string> = {
   home: "Overview",
@@ -153,6 +154,7 @@ function PortalPage() {
   const [offlineUnlockPassphrase, setOfflineUnlockPassphrase] = useState("");
   const [offlineUnlockError, setOfflineUnlockError] = useState("");
   const [offlineUnlockBusy, setOfflineUnlockBusy] = useState(false);
+  const [isAndroidApp, setIsAndroidApp] = useState<boolean | null>(null);
   const [networkOnline, setNetworkOnline] = useState(true);
   const [offlineCredentialOwnerId, setOfflineCredentialOwnerId] = useState<string | null>(null);
   const [localWorkspaceSource, setLocalWorkspaceSource] = useState<"server" | "local" | null>(null);
@@ -198,71 +200,93 @@ function PortalPage() {
       if (pendingAndroidWorkspaceRef.current !== workspace) return;
       if (!bridge?.cacheWorkspaceSnapshot || !nonce) {
         if (attempts++ < 8) window.setTimeout(save, 250);
-        else bridge?.showMessage?.("The encrypted offline copy could not connect to Android storage.");
+        else bridge?.showMessage?.("The app could not connect to secure offline storage. Reopen it and sign in while online.");
         return;
       }
       try {
         const handoff = createAuthorizedWorkspaceHandoff(workspace);
         const payload = JSON.stringify(handoff);
-        if (payload.length > 20 * 1024 * 1024) throw new Error("The offline copy is larger than the Android safety limit.");
+        if (payload.length > 20 * 1024 * 1024) throw new Error("The secure offline records exceed the phone's safe storage limit.");
         if (!bridge.cacheWorkspaceSnapshot(nonce, handoff.actorId, payload)) {
           if (attempts++ < 8) window.setTimeout(save, 250);
-          else bridge.showMessage?.("Android rejected the encrypted offline copy.");
+          else bridge.showMessage?.("The app could not update encrypted offline records. Existing saved records were not erased.");
           return;
         }
         window.dispatchEvent(new CustomEvent("mukuyu-offline-cache-ready"));
-        bridge.showMessage?.("Offline copy ready");
       } catch (error) {
-        bridge.showMessage?.(error instanceof Error ? error.message : "The encrypted offline copy could not be saved.");
+        bridge.showMessage?.(error instanceof Error ? error.message : "Secure offline records could not be saved on this phone.");
       }
     };
     if (nativeWindow.requestIdleCallback) nativeWindow.requestIdleCallback(save, { timeout: 1500 });
     else window.setTimeout(save, 150);
   }, []);
 
-  const enrollAndroidDevice = useCallback(async (workspace: Workspace) => {
+  const enrollAndroidDevice = useCallback((workspace: Workspace) => {
+    if (!isNativeAndroidApp()) return;
     const nativeWindow = window as Window & {
       MukuyuDownloads?: {
         getInstallationId?: () => string | null;
         saveOfflineSyncToken?: (nonce: string, actorId: string, token: string) => boolean;
+        hasOfflineSyncToken?: (nonce: string, actorId: string) => boolean;
+        getOfflineEnrollmentFailureMessage?: (nonce: string) => string | null;
         showMessage?: (message: string) => void;
       };
       __MUKUYU_WORKSPACE_CACHE_NONCE?: string;
     };
-    const bridge = nativeWindow.MukuyuDownloads;
-    const nonce = nativeWindow.__MUKUYU_WORKSPACE_CACHE_NONCE;
-    if (!bridge?.getInstallationId || !bridge.saveOfflineSyncToken || !nonce || androidEnrollmentInFlightRef.current) return;
-    const installationId = bridge.getInstallationId();
-    if (!installationId) return;
-    androidEnrollmentInFlightRef.current = true;
-    try {
-      const response = await fetch("/api/offline-sync/enroll", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "content-type": "application/json", accept: "application/json" },
-        body: JSON.stringify({ installationId, deviceName: "Mukuyu Android phone" }),
-      });
-      const body = await response.json().catch(() => ({})) as { token?: string; error?: string };
-      if (!response.ok || typeof body.token !== "string" || body.token.length < 40) {
-        throw new Error(body.error || "Automatic offline enrollment was not completed.");
+    void (async () => {
+      let bridge = nativeWindow.MukuyuDownloads;
+      let nonce = nativeWindow.__MUKUYU_WORKSPACE_CACHE_NONCE;
+      for (let attempt = 0; attempt < 9 && (!bridge?.getInstallationId || !bridge.saveOfflineSyncToken || !nonce); attempt += 1) {
+        if (pendingAndroidWorkspaceRef.current !== workspace) return;
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 250));
+        bridge = nativeWindow.MukuyuDownloads;
+        nonce = nativeWindow.__MUKUYU_WORKSPACE_CACHE_NONCE;
       }
-      if (!bridge.saveOfflineSyncToken(nonce, workspace.me.id, body.token)) {
-        throw new Error("The phone could not save its encrypted offline authorization.");
+      if (pendingAndroidWorkspaceRef.current !== workspace || !bridge?.getInstallationId || !bridge.saveOfflineSyncToken || !nonce) {
+        const message = "Secure Android enrollment is not ready. Reopen the app and sign in while online.";
+        window.dispatchEvent(new CustomEvent("mukuyu-offline-enrollment-failed", { detail: { message } }));
+        bridge?.showMessage?.(message);
+        return;
       }
-      window.dispatchEvent(new CustomEvent("mukuyu-offline-enrollment-ready"));
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Automatic offline enrollment failed.";
-      window.dispatchEvent(new CustomEvent("mukuyu-offline-enrollment-failed", { detail: { message } }));
-      bridge.showMessage?.(message);
-    } finally {
-      androidEnrollmentInFlightRef.current = false;
-    }
+      if (androidEnrollmentInFlightRef.current) return;
+      try {
+        if (bridge.hasOfflineSyncToken?.(nonce, workspace.me.id)) return;
+      } catch {
+        // Continue to the encrypted save path; it reports a categorized storage failure if needed.
+      }
+      const installationId = bridge.getInstallationId();
+      if (!installationId) return;
+      androidEnrollmentInFlightRef.current = true;
+      try {
+        const response = await fetch("/api/offline-sync/enroll", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "content-type": "application/json", accept: "application/json" },
+          body: JSON.stringify({ installationId, deviceName: "Mukuyu Android phone" }),
+        });
+        const body = await response.json().catch(() => ({})) as { token?: string; error?: string };
+        if (!response.ok || typeof body.token !== "string" || body.token.length < 40) {
+          throw new Error(body.error || "Automatic offline enrollment was not completed.");
+        }
+        if (!bridge.saveOfflineSyncToken(nonce, workspace.me.id, body.token)) {
+          const diagnostic = bridge.getOfflineEnrollmentFailureMessage?.(nonce);
+          throw new Error(diagnostic || "The phone could not save its encrypted offline authorization.");
+        }
+        window.dispatchEvent(new CustomEvent("mukuyu-offline-enrollment-ready"));
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Automatic offline enrollment failed.";
+        window.dispatchEvent(new CustomEvent("mukuyu-offline-enrollment-failed", { detail: { message } }));
+        bridge.showMessage?.(message);
+      } finally {
+        androidEnrollmentInFlightRef.current = false;
+      }
+    })();
   }, []);
 
   const refresh = useCallback(async () => {
     const next = await getWorkspace();
     pendingAndroidWorkspaceRef.current = next;
-    rememberOfflineOwner(next.me.id);
+    if (!isNativeAndroidApp()) rememberOfflineOwner(next.me.id);
     setWs(next);
     setLocalWorkspaceSource("server");
     setOfflineOnly(false);
@@ -283,6 +307,7 @@ function PortalPage() {
   }, [cacheAuthorizedWorkspaceToAndroid, enrollAndroidDevice]);
 
   const loadLocalWorkspace = useCallback(async () => {
+    if (isNativeAndroidApp()) return false;
     const ownerId = getRememberedOfflineOwner();
     if (!ownerId) return false;
     const cached = await localFirstRepository.loadWorkspace(ownerId);
@@ -340,6 +365,7 @@ function PortalPage() {
   }, [showActivity]);
 
   useEffect(() => {
+    setIsAndroidApp(isNativeAndroidApp());
     const rememberedOwner = getRememberedOfflineOwner();
     void refresh().catch(async () => {
       if (await loadLocalWorkspace()) return;
@@ -524,6 +550,20 @@ function PortalPage() {
   }
 
   if (offlineUnlockOwnerId) {
+    if (isAndroidApp) {
+      return <main id="main-content" tabIndex={-1} className="grid min-h-screen place-items-center bg-paper px-4 py-10">
+        <section className="w-full max-w-lg rounded-2xl border border-line bg-card p-6 shadow-card">
+          <p className="text-xs font-bold uppercase tracking-[.18em] text-info">MUKUYU JUNIOR SCHOOL · ANDROID OFFLINE ACCESS</p>
+          <h1 className="mt-2 font-serif text-3xl text-navy">Offline access is automatic</h1>
+          <p className="mt-3 text-sm text-muted">After an authorized admin signs in while online, this app securely saves the available school records and refreshes them when internet access is available. No browser copy or separate offline passphrase is needed.</p>
+          <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">To prepare this phone, connect to the internet and sign in with an active school admin account. Then reopen the app while offline; saved records are protected by the phone’s screen lock.</p>
+          <button className="mt-4 inline-flex h-11 items-center justify-center rounded-md border border-line bg-card px-4 text-sm font-semibold text-ink" type="button" onClick={() => { setOfflineUnlockOwnerId(null); navigate({ to: "/", search: { c: undefined } }); }}>Back to sign in</button>
+        </section>
+      </main>;
+    }
+    if (isAndroidApp === null) {
+      return <main id="main-content" tabIndex={-1} className="grid min-h-screen place-items-center bg-paper px-4 py-10" role="status" aria-live="polite"><p className="rounded-xl border border-line bg-card p-5 text-sm text-muted">Checking secure offline access…</p></main>;
+    }
     return <main id="main-content" tabIndex={-1} className="grid min-h-screen place-items-center bg-paper px-4 py-10">
       <section className="w-full max-w-lg rounded-2xl border border-line bg-card p-6 shadow-card">
         <p className="text-xs font-bold uppercase tracking-[.18em] text-info">MUKUYU JUNIOR SCHOOL · OFFLINE ACCESS</p>
@@ -645,7 +685,7 @@ function PortalPage() {
           <div className="flex min-w-0 items-center gap-2">
             <p className="truncate text-base text-muted">{ws.profile.termName} {ws.profile.academicYear}</p>
             <NetworkStatusIndicator />
-            <OfflineCachePanel workspace={ws} disabled={offlineOnly || !networkOnline} credentialReady={offlineCredentialOwnerId === ws.me.id} onCredential={(ownerId, passphrase) => { offlineCredentialRef.current = { ownerId, passphrase }; setOfflineCredentialOwnerId(ownerId); }} onLock={() => { offlineCredentialRef.current = null; setOfflineCredentialOwnerId(null); }} />
+            {isAndroidApp === false ? <OfflineCachePanel workspace={ws} disabled={offlineOnly || !networkOnline} credentialReady={offlineCredentialOwnerId === ws.me.id} onCredential={(ownerId, passphrase) => { offlineCredentialRef.current = { ownerId, passphrase }; setOfflineCredentialOwnerId(ownerId); }} onLock={() => { offlineCredentialRef.current = null; setOfflineCredentialOwnerId(null); }} /> : null}
             {views.includes("notifications") ? <button type="button" className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-line bg-card px-3 text-xs font-semibold text-navy shadow-sm" onClick={() => navigateToView("notifications")} aria-label={`${communicationCounts.notifications} unread notifications`}>
               <Bell size={16} aria-hidden="true" /><span className="hidden sm:inline">Notifications</span><span className="rounded-full bg-brass-soft px-2 py-0.5 text-[11px] font-bold text-navy">{communicationCounts.notifications > 99 ? "99+" : communicationCounts.notifications}</span>
             </button> : null}
