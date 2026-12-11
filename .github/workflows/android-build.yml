@@ -338,4 +338,4 @@ jobs:
           grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true' "$RUNNER_TEMP/published-apksigner.txt"
           grep -F 'Verified using v3 scheme (APK Signature Scheme v3): false' "$RUNNER_TEMP/published-apksigner.txt"
           "$SDK_ROOT/build-tools/35.0.0/zipalign" -c -v 4 "$published_dir/Mukuyu-Junior-School.apk"
-          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
