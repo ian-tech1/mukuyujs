@@ -1,9 +1,7 @@
 package com.mukuyujuniorschool.portal;
 
-import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
-import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.runner.AndroidJUnit4;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -68,8 +66,8 @@ public final class OfflineMarkPersistenceTest {
 
     @Test
     public void encryptedMarkEditPersistsQueuesAndRetainsConflictsUntilChosen() throws Exception {
-        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        OfflineCacheStore store = new OfflineCacheStore(context);
+        try (OfflineCacheTestSupport fixture = new OfflineCacheTestSupport()) {
+        OfflineCacheStore store = fixture.newStore();
         try {
             store.forgetAll();
             JSONObject originalSnapshot = snapshot(50);
@@ -90,7 +88,7 @@ public final class OfflineMarkPersistenceTest {
             assertEquals(OfflineMarkChange.rowHash(originalSnapshot.getJSONArray("marks").getJSONObject(0)), queued.getJSONObject(0).getString("baseHash"));
             assertEquals(80, new JSONObject(store.getSnapshot()).getJSONArray("marks").getJSONObject(0).getInt("score"));
 
-            File databaseFile = context.getDatabasePath("mukuyu_offline_cache.db");
+            File databaseFile = fixture.databaseFile();
             assertTrue(databaseFile.isFile());
             SQLiteDatabase rawDatabase = SQLiteDatabase.openDatabase(databaseFile.getPath(), null, SQLiteDatabase.OPEN_READONLY);
             try (Cursor cursor = rawDatabase.rawQuery("SELECT payload_cipher FROM offline_pending_operations LIMIT 1", null)) {
@@ -135,6 +133,7 @@ public final class OfflineMarkPersistenceTest {
             assertEquals(86, new JSONObject(store.getSnapshot()).getJSONArray("marks").getJSONObject(0).getInt("score"));
         } finally {
             store.forgetAll();
+        }
         }
     }
 }

@@ -107,7 +107,7 @@ public final class OfflineSyncWorker extends Worker {
                 if (exception.statusCode == 401) {
                     store.clearToken();
                     store.recordSyncFailure(attemptAt);
-                    return Result.success();
+                    return Result.failure();
                 }
                 throw exception;
             }

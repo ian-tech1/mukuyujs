@@ -12,6 +12,17 @@ public interface OfflineCacheDao {
     @Query("SELECT * FROM offline_state WHERE id = 1 LIMIT 1")
     OfflineStateEntity getState();
 
+    /** True while any ciphertext or queued operation still depends on the current Keystore key. */
+    @Query("SELECT EXISTS(SELECT 1 FROM offline_state WHERE token_cipher IS NOT NULL OR snapshot_cipher IS NOT NULL) "
+        + "OR EXISTS(SELECT 1 FROM authorized_workspace_cache WHERE payload_cipher IS NOT NULL) "
+        + "OR EXISTS(SELECT 1 FROM offline_pending_operations) "
+        + "OR EXISTS(SELECT 1 FROM local_first_operations)")
+    boolean hasEncryptedData();
+
+    @Query("SELECT EXISTS(SELECT 1 FROM offline_pending_operations) "
+        + "OR EXISTS(SELECT 1 FROM local_first_operations WHERE status != 'acknowledged')")
+    boolean hasQueuedOperations();
+
     @Query("SELECT * FROM authorized_workspace_cache WHERE id = 1 LIMIT 1")
     AuthorizedWorkspaceEntity getAuthorizedWorkspace();
 
@@ -23,7 +34,7 @@ public interface OfflineCacheDao {
         AuthorizedWorkspaceEntity current = getAuthorizedWorkspace();
         boolean sameActor = current != null && current.actorHash != null
             && current.actorHash.equals(workspace.actorHash);
-        if (countOperations() > 0 && !sameActor) return false;
+        if (hasQueuedOperations() && !sameActor) return false;
         saveAuthorizedWorkspace(workspace);
         return true;
     }
@@ -87,6 +98,9 @@ public interface OfflineCacheDao {
 
     @Query("DELETE FROM offline_pending_operations")
     void clearOperations();
+
+    @Query("DELETE FROM local_first_operations")
+    void clearLocalFirstOperations();
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     long insertLocalFirstOperation(LocalFirstOperationEntity operation);
@@ -188,6 +202,15 @@ public interface OfflineCacheDao {
 
     @Query("DELETE FROM offline_state")
     void clearState();
+
+    /** Keep explicit user-confirmed deletion all-or-nothing across local records and queues. */
+    @Transaction
+    default void clearSensitiveOfflineData() {
+        clearOperations();
+        clearLocalFirstOperations();
+        clearState();
+        clearAuthorizedWorkspace();
+    }
 
     @Query("SELECT initialized_at FROM offline_database_info WHERE id = 1 LIMIT 1")
     String getInitializedAt();

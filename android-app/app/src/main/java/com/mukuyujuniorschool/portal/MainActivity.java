@@ -232,7 +232,6 @@ public class MainActivity extends Activity {
         } else {
             portalWebView.loadUrl(PORTAL_URL);
         }
-        handlePairingLink(getIntent());
     }
 
     private boolean isOfflineDeviceUnlockRequired() {
@@ -282,22 +281,6 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {
             return false;
         }
-    }
-
-    @Override
-    protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        setIntent(intent);
-        handlePairingLink(intent);
-    }
-
-    private void handlePairingLink(Intent intent) {
-        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) return;
-        Intent consumedIntent = new Intent(intent);
-        consumedIntent.setAction(Intent.ACTION_MAIN);
-        consumedIntent.setData(null);
-        setIntent(consumedIntent);
-        Toast.makeText(this, "Manual pairing codes are no longer used. Sign in online and this phone will enroll automatically.", Toast.LENGTH_LONG).show();
     }
 
     private int getColorCompat(int colorId) {
@@ -1256,6 +1239,7 @@ public class MainActivity extends Activity {
             } catch (Exception exception) {
                 offlineEnrollmentFailureMessage = OfflineEnrollmentDiagnostics.forException(exception);
                 android.util.Log.w("MukuyuOffline", "Automatic device enrollment credential was not saved ("
+                    + OfflineEnrollmentDiagnostics.safeFailureCode(exception) + "; "
                     + exception.getClass().getSimpleName() + ").");
                 return false;
             }
@@ -1278,6 +1262,7 @@ public class MainActivity extends Activity {
                 return token != null && !token.trim().isEmpty();
             } catch (Exception exception) {
                 android.util.Log.w("MukuyuOffline", "Saved enrollment credential could not be checked ("
+                    + OfflineEnrollmentDiagnostics.safeFailureCode(exception) + "; "
                     + exception.getClass().getSimpleName() + ").");
                 return false;
             }
@@ -1320,6 +1305,7 @@ public class MainActivity extends Activity {
                 return true;
             } catch (Exception exception) {
                 android.util.Log.w("MukuyuOffline", "Authorized workspace cache was rejected or not saved ("
+                    + OfflineEnrollmentDiagnostics.safeFailureCode(exception) + "; "
                     + exception.getClass().getSimpleName() + ").");
                 return false;
             }
@@ -1340,6 +1326,7 @@ public class MainActivity extends Activity {
                 return true;
             } catch (Exception exception) {
                 android.util.Log.w("MukuyuOffline", "Authorized module cache was rejected or not saved ("
+                    + OfflineEnrollmentDiagnostics.safeFailureCode(exception) + "; "
                     + exception.getClass().getSimpleName() + ").");
                 return false;
             }
@@ -1557,16 +1544,12 @@ public class MainActivity extends Activity {
             return;
         }
         if (token == null || token.isEmpty()) {
-            Toast.makeText(this, "Sign in online once to enroll this phone automatically. No pairing code is required.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Sign in online once to enroll this phone automatically.", Toast.LENGTH_LONG).show();
             retryPortal();
-        } else performOfflineSync(null);
+        } else performOfflineSync(false);
     }
 
-    private void performOfflineSync(String ignoredLegacyPairingCode) {
-        performOfflineSync(null, false);
-    }
-
-    private void performOfflineSync(String ignoredLegacyPairingCode, boolean backgroundRefresh) {
+    private void performOfflineSync(boolean backgroundRefresh) {
         if (syncInProgress) return;
         if (offlineCacheStore == null) {
             if (!backgroundRefresh) Toast.makeText(this, offlineDatabaseError == null
@@ -1591,7 +1574,7 @@ public class MainActivity extends Activity {
                 String actorId = new JSONObject(workspaceJson).optString("actorId", "");
                 if (actorId.isEmpty()) throw new java.io.IOException("The authorized account identifier is missing.");
                 String token = offlineCacheStore.getTokenForActor(actorId);
-                if (token == null || token.isEmpty()) throw new java.io.IOException("Sign in online once to enroll this phone automatically. No pairing code is required.");
+                if (token == null || token.isEmpty()) throw new java.io.IOException("Sign in online once to enroll this phone automatically.");
                 JSONObject syncRequest = new JSONObject();
                 JSONArray queuedChanges = offlineCacheStore.getSyncChanges();
                 syncRequest.put("changes", queuedChanges);
@@ -1825,7 +1808,7 @@ public class MainActivity extends Activity {
                 stale = downloadedAt == null || now - downloadedAt.getTime() >= SNAPSHOT_AUTO_REFRESH_MS;
             }
             boolean hasQueuedEdits = offlineCacheStore.getSyncChanges().length() > 0;
-            if (hasQueuedEdits || stale) performOfflineSync(null, true);
+            if (hasQueuedEdits || stale) performOfflineSync(true);
         } catch (Exception ignored) { }
     }
 

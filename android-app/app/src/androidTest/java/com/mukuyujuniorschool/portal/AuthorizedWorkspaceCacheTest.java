@@ -1,13 +1,12 @@
 package com.mukuyujuniorschool.portal;
 
-import android.content.Context;
-import androidx.test.platform.app.InstrumentationRegistry;
-import androidx.test.runner.AndroidJUnit4;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import androidx.test.runner.AndroidJUnit4;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
@@ -49,18 +48,16 @@ public final class AuthorizedWorkspaceCacheTest {
     }
 
     @Test
-    public void rejectedHandoffKeepsPreviousEncryptedWorkspaceAndPairedDataUntouched() throws Exception {
-        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        OfflineCacheStore store = new OfflineCacheStore(context);
-        store.forgetAll();
-        JSONObject first = payload("staff-129");
-        String firstJson = first.toString();
-        String pairedSnapshot = "{\"paired\":true}";
-        String pairingToken = "pairing-token-test";
-        try {
+    public void rejectedHandoffKeepsPreviousEncryptedWorkspaceAndOfflineSnapshotUntouched() throws Exception {
+        try (OfflineCacheTestSupport fixture = new OfflineCacheTestSupport()) {
+            OfflineCacheStore store = fixture.newStore();
+            JSONObject first = payload("staff-129");
+            String firstJson = first.toString();
+            String snapshot = "{\"offline\":true}";
+            String token = "enrollment-token-test";
             store.saveAuthorizedWorkspace("staff-129", firstJson);
-            store.saveSnapshot(pairedSnapshot, "2026-12-01T00:00:00Z", store.getCurrentAuthorizedActorHash());
-            store.saveToken(pairingToken);
+            store.saveSnapshot(snapshot, "2026-12-01T00:00:00Z", store.getCurrentAuthorizedActorHash());
+            store.saveToken(token);
             String saved = store.getAuthorizedWorkspace();
             assertNotNull(saved);
 
@@ -73,43 +70,69 @@ public final class AuthorizedWorkspaceCacheTest {
                 // Validation fails before Room replacement.
             }
 
-            OfflineCacheStore reopened = new OfflineCacheStore(context);
+            OfflineCacheStore reopened = fixture.newStore();
             assertEquals(saved, reopened.getAuthorizedWorkspace());
-            assertEquals(pairedSnapshot, reopened.getSnapshot());
-            assertEquals(pairingToken, reopened.getToken());
+            assertEquals(snapshot, reopened.getSnapshot());
+            assertEquals(token, reopened.getToken());
             assertTrue(reopened.getAuthorizedWorkspaceSavedAt() != null);
-        } finally {
-            store.forgetAll();
         }
     }
 
     @Test
-    public void handoffCapturedBeforeClearCannotResurrectAuthorizedWorkspace() throws Exception {
-        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        OfflineCacheStore store = new OfflineCacheStore(context);
-        store.forgetAll();
-        long handoffGeneration = OfflineCacheStore.currentAuthorizedWorkspaceGeneration();
-        try {
+    public void authenticatedTokenCanBeSavedBeforeWorkspaceHandoff() throws Exception {
+        try (OfflineCacheTestSupport fixture = new OfflineCacheTestSupport()) {
+            OfflineCacheStore store = fixture.newStore();
+            String actorId = "staff-129";
+            String token = "authenticated-enrollment-token-test";
+
+            store.saveTokenForActor(token, actorId);
+            assertNull(store.getTokenForActor(actorId));
+
+            store.saveAuthorizedWorkspace(actorId, payload(actorId).toString());
+            assertEquals(token, store.getTokenForActor(actorId));
+        }
+    }
+
+    @Test
+    public void queuedLocalFirstWorkCannotBeReboundWhenWorkspaceIsMissing() throws Exception {
+        try (OfflineCacheTestSupport fixture = new OfflineCacheTestSupport()) {
+            OfflineCacheStore store = fixture.newStore();
+            store.enqueueLocalFirstOperation("school-1", "staff-129", "learner", "learner-1",
+                "update", new JSONObject().put("name", "Test learner"), null, null);
+
+            try {
+                store.saveTokenForActor("another-account-token", "staff-130");
+                fail("A token for another account must not be saved while unbound edits remain queued.");
+            } catch (java.security.GeneralSecurityException expected) {
+                // The existing encrypted operation remains bound to its original actor.
+            }
+
+            assertEquals(1, store.countLocalFirstOperations(OfflineCacheStore.OP_PENDING));
+            assertNull(store.getTokenForActor("staff-130"));
+        }
+    }
+
+    @Test
+    public void handoffCapturedBeforeExplicitClearCannotResurrectWorkspace() throws Exception {
+        try (OfflineCacheTestSupport fixture = new OfflineCacheTestSupport()) {
+            OfflineCacheStore store = fixture.newStore();
+            long handoffGeneration = OfflineCacheStore.currentAuthorizedWorkspaceGeneration();
             store.forgetAll();
             try {
                 store.saveAuthorizedWorkspace("staff-129", payload("staff-129").toString(), handoffGeneration);
                 fail("A pre-clear handoff must not restore deleted data.");
             } catch (java.security.GeneralSecurityException expected) {
-                // The epoch check rejects queued callbacks from a page loaded before the clear.
+                // The generation check rejects callbacks from a page loaded before the explicit clear.
             }
-            assertEquals(null, store.getAuthorizedWorkspace());
-        } finally {
-            store.forgetAll();
+            assertNull(store.getAuthorizedWorkspace());
         }
     }
 
     @Test
     public void unboundLegacyTokenIsNeverAdoptedAndAccountlessSnapshotRestoreIsRejected() throws Exception {
-        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        OfflineCacheStore store = new OfflineCacheStore(context);
-        store.forgetAll();
-        try {
-            String legacyToken = "legacy-pairing-token";
+        try (OfflineCacheTestSupport fixture = new OfflineCacheTestSupport()) {
+            OfflineCacheStore store = fixture.newStore();
+            String legacyToken = "legacy-offline-token";
             try {
                 store.saveSnapshot("{\"legacy\":true}", "2026-12-01T00:00:00Z", null);
                 fail("A snapshot must not be restored without a verified account workspace.");
@@ -117,7 +140,6 @@ public final class AuthorizedWorkspaceCacheTest {
                 // Unassigned backups cannot be installed as this phone's active account snapshot.
             }
             store.saveToken(legacyToken);
-
             store.saveAuthorizedWorkspace("staff-130", payload("staff-130").toString());
 
             assertNull(store.getSnapshot());
@@ -125,17 +147,13 @@ public final class AuthorizedWorkspaceCacheTest {
             assertNull(store.getSavedAtForActor("staff-130"));
             assertNull(store.getToken());
             assertNull(store.getTokenForActor("staff-130"));
-        } finally {
-            store.forgetAll();
         }
     }
 
     @Test
     public void restoredSnapshotMustMatchTheCurrentlyVerifiedSchoolAccount() throws Exception {
-        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        OfflineCacheStore store = new OfflineCacheStore(context);
-        store.forgetAll();
-        try {
+        try (OfflineCacheTestSupport fixture = new OfflineCacheTestSupport()) {
+            OfflineCacheStore store = fixture.newStore();
             store.saveAuthorizedWorkspace("staff-129", payload("staff-129").toString());
             String actorHash = store.getCurrentAuthorizedActorHash();
             assertNotNull(actorHash);
@@ -147,35 +165,31 @@ public final class AuthorizedWorkspaceCacheTest {
                 store.saveRestoredSnapshot("{\"foreign\":true}", "2026-12-02T00:00:00Z", otherActorHash);
                 fail("A backup for another account must not replace this account's snapshot.");
             } catch (java.security.GeneralSecurityException expected) {
-                // The comparison and write gate preserve the current paired snapshot.
+                // The account check preserves the current snapshot.
             }
             assertEquals("{\"current\":true}", store.getSnapshotForActor("staff-129"));
 
             store.saveRestoredSnapshot("{\"restored\":true}", "2026-12-03T00:00:00Z", actorHash);
             assertEquals("{\"restored\":true}", store.getSnapshotForActor("staff-129"));
-        } finally {
-            store.forgetAll();
         }
     }
 
     @Test
     public void independentlyLoadedModuleSnapshotsPersistEncryptedAndRemainActorBound() throws Exception {
-        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        OfflineCacheStore store = new OfflineCacheStore(context);
-        store.forgetAll();
-        try {
+        try (OfflineCacheTestSupport fixture = new OfflineCacheTestSupport()) {
+            OfflineCacheStore store = fixture.newStore();
             store.saveAuthorizedWorkspace("staff-129", payload("staff-129").toString());
             String workspaceSavedAt = store.getAuthorizedWorkspaceSavedAt();
             String feedback = "[{\"id\":\"fb-1\",\"learnerName\":\"Test Learner\",\"message\":\"Test only\"}]";
             store.saveAuthorizedModule("staff-129", "parent_feedback", feedback,
                 OfflineCacheStore.currentAuthorizedWorkspaceGeneration());
 
-            OfflineCacheStore reopened = new OfflineCacheStore(context);
+            OfflineCacheStore reopened = fixture.newStore();
             JSONObject cached = new JSONObject(reopened.getAuthorizedModule("staff-129", "parent_feedback", 7L * 24L * 60L * 60L * 1000L));
             assertEquals("Test Learner", cached.getJSONArray("data").getJSONObject(0).getString("learnerName"));
             assertEquals(workspaceSavedAt, reopened.getAuthorizedWorkspaceSavedAt());
-            assertEquals(null, reopened.getAuthorizedModule("staff-130", "parent_feedback", 7L * 24L * 60L * 60L * 1000L));
-            assertEquals(null, reopened.getAuthorizedModule("staff-129", "unknown_module", 7L * 24L * 60L * 60L * 1000L));
+            assertNull(reopened.getAuthorizedModule("staff-130", "parent_feedback", 7L * 24L * 60L * 60L * 1000L));
+            assertNull(reopened.getAuthorizedModule("staff-129", "unknown_module", 7L * 24L * 60L * 60L * 1000L));
 
             reopened.saveAuthorizedModule("staff-129", "communications_inbox", "[]",
                 OfflineCacheStore.currentAuthorizedWorkspaceGeneration());
@@ -191,8 +205,6 @@ public final class AuthorizedWorkspaceCacheTest {
             } catch (JSONException expected) {
                 // The allowlist rejects unknown module names before writing.
             }
-        } finally {
-            store.forgetAll();
         }
     }
 

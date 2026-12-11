@@ -343,3 +343,61 @@ jobs:
           grep -F 'Verified using v3 scheme (APK Signature Scheme v3): false' "$RUNNER_TEMP/published-apksigner.txt"
           "$SDK_ROOT/build-tools/35.0.0/zipalign" -c -v 4 "$published_dir/Mukuyu-Junior-School.apk"
           gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+
+  android16-instrumentation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: android-app
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android 16 emulator packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort | tail -n 1)"
+          test -n "$SDKMANAGER" && test -x "$SDKMANAGER"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          set -o pipefail
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "platform-tools" "emulator" "system-images;android-36;google_apis;x86_64"
+      - name: Boot Android 16 emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
+          ADB="$SDK_ROOT/platform-tools/adb"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/android-avd-api36"
+          mkdir -p "$ANDROID_AVD_HOME"
+          export PATH="$SDK_ROOT/platform-tools:$PATH"
+          "$SDK_ROOT/cmdline-tools/latest/bin/avdmanager" create avd --force --name mukuyu-android16-api36 --package 'system-images;android-36;google_apis;x86_64' --device pixel_2
+          test -s "$ANDROID_AVD_HOME/mukuyu-android16-api36.ini"
+          sudo chown "$USER" /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          "$SDK_ROOT/emulator/emulator" -avd mukuyu-android16-api36 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/android16-emulator.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/android16-emulator.pid"
+          timeout 180s "$ADB" wait-for-device
+          boot_completed=false
+          for attempt in $(seq 1 60); do
+            if [ "$(timeout 20s "$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = '1' ]; then boot_completed=true; break; fi
+            sleep 5
+          done
+          if [[ "$boot_completed" != true ]]; then
+            echo 'Android 16 emulator connected but did not finish booting within five minutes.'
+            cat "$RUNNER_TEMP/android16-emulator.log"
+            exit 1
+          fi
+          test "$(timeout 20s "$ADB" shell getprop ro.build.version.sdk | tr -d '\r')" = '36'
+          "$ADB" shell settings put global window_animation_scale 0
+          "$ADB" shell settings put global transition_animation_scale 0
+          "$ADB" shell settings put global animator_duration_scale 0
+      - name: Run Android unit and instrumentation tests on Android 16
+        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest connectedDebugAndroidTest

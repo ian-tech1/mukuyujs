@@ -58,7 +58,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:text="Step 1 of 5"
+                android:text="Step 1 of 3"
                 android:textColor="@color/school_navy_light"
                 android:textSize="13sp"
                 android:textStyle="bold" />
@@ -68,7 +68,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="Pair an approved phone"
+                android:text="Sign in and enroll automatically"
                 android:textColor="@color/school_navy"
                 android:textSize="22sp"
                 android:textStyle="bold" />
@@ -79,7 +79,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
                 android:lineSpacingExtra="3dp"
-                android:text="Pairing instructions."
+                android:text="Sign in to request secure device enrollment."
                 android:textColor="@color/text_dark"
                 android:textSize="16sp" />
         </LinearLayout>
