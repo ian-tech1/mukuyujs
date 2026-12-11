@@ -76,6 +76,7 @@ public final class OfflineMarkPersistenceTest {
             OfflineSnapshotValidator.validate(originalSnapshot);
             store.saveAuthorizedWorkspace(ACTOR_ID, authorizedWorkspace(originalSnapshot).toString());
             store.saveTokenForActor(SYNC_TOKEN, ACTOR_ID);
+            assertEquals(SYNC_TOKEN, store.getTokenForActor(ACTOR_ID));
             store.saveSnapshot(originalSnapshot.toString(), "2026-11-04T10:00:00Z", store.getCurrentAuthorizedActorHash());
 
             JSONObject localMark = mark(store);

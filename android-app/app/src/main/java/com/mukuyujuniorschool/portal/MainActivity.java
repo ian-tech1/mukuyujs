@@ -143,6 +143,7 @@ public class MainActivity extends Activity {
     private long lastAutoSnapshotCheckAt;
     private volatile String workspaceCacheNonce;
     private volatile long workspaceCacheNonceGeneration;
+    private volatile long workspaceCacheNonceDocumentGeneration = -1L;
     private volatile String downloadBridgeCapability;
     private UpdateManager updateManager;
     private final android.os.Handler updateHandler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -502,6 +503,7 @@ public class MainActivity extends Activity {
                 portalBridgePageUrl = url;
                 downloadBridgeCapability = null;
                 workspaceCacheNonce = null;
+                workspaceCacheNonceDocumentGeneration = -1L;
                 portalDocumentGeneration++;
                 synchronized (blobTransferLock) {
                     clearActiveBlobTransferLocked(true);
@@ -1039,7 +1041,11 @@ public class MainActivity extends Activity {
 
     private void injectWorkspaceCacheBridge(WebView view) {
         if (view != portalWebView || !isTrustedUrl(view.getUrl())) return;
+        long documentGeneration = portalDocumentGeneration;
+        if (workspaceCacheNonce != null
+            && workspaceCacheNonceDocumentGeneration == documentGeneration) return;
         workspaceCacheNonce = UUID.randomUUID().toString();
+        workspaceCacheNonceDocumentGeneration = documentGeneration;
         workspaceCacheNonceGeneration = OfflineCacheStore.currentAuthorizedWorkspaceGeneration();
         String nonce = JSONObject.quote(workspaceCacheNonce);
         view.evaluateJavascript("window.__MUKUYU_WORKSPACE_CACHE_NONCE=" + nonce
@@ -1233,20 +1239,30 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean saveOfflineSyncToken(String nonce, String actorId, String token) {
-            if (!isTrustedPortalBridgePage()
-                || nonce == null || !nonce.equals(workspaceCacheNonce)
-                || actorId == null || actorId.trim().isEmpty()
-                || token == null || !token.matches("[A-Za-z0-9_-]{40,100}")
-                || offlineCacheStore == null) return false;
+            if (!isTrustedPortalBridgePage()) return rejectEnrollment("untrusted page");
+            if (nonce == null || !nonce.equals(workspaceCacheNonce)) return rejectEnrollment("stale page nonce");
+            if (actorId == null || actorId.trim().isEmpty()) return rejectEnrollment("missing account identifier");
+            if (token == null || !token.matches("[A-Za-z0-9_-]{40,100}")) return rejectEnrollment("invalid token format");
+            if (offlineCacheStore == null) return rejectEnrollment("encrypted store unavailable");
             try {
                 offlineCacheStore.saveTokenForActor(token, actorId);
-                OfflineSyncWorker.schedule(MainActivity.this);
-                return true;
             } catch (Exception exception) {
                 android.util.Log.w("MukuyuOffline", "Automatic device enrollment credential was not saved ("
                     + exception.getClass().getSimpleName() + ").");
                 return false;
             }
+            try {
+                OfflineSyncWorker.schedule(MainActivity.this);
+            } catch (RuntimeException exception) {
+                android.util.Log.w("MukuyuOffline", "Enrollment token was saved, but initial sync scheduling failed ("
+                    + exception.getClass().getSimpleName() + ").");
+            }
+            return true;
+        }
+
+        private boolean rejectEnrollment(String reason) {
+            android.util.Log.w("MukuyuOffline", "Automatic device enrollment was rejected (" + reason + ").");
+            return false;
         }
 
         @JavascriptInterface
