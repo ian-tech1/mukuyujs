@@ -35,6 +35,7 @@ public final class NativePortalActivity extends Activity {
     private Spinner streamPicker;
     private NativePortalTab selectedTab;
     private String selectedYear="", selectedTerm="", selectedGrade="", selectedStream="";
+    private UpdateManager updateManager;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -48,6 +49,11 @@ public final class NativePortalActivity extends Activity {
             if (handoff==null || handoff.trim().isEmpty()) { OfflineCacheStore store=new OfflineCacheStore(getApplicationContext()); handoff=store.getAuthorizedWorkspace(); store.close(); }
             loadCachedWorkspace(handoff); analytics=new NativeWorkspaceAnalytics(offlineSnapshot,cachedWorkspace); renderAuthorizedShell();
         } catch(Exception exception) { renderHandoffPending(exception.getMessage()); }
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        if (analytics != null && isNetworkAvailable()) checkForPublishedUpdate();
     }
 
     private void loadCachedWorkspace(String raw) throws Exception {
@@ -66,6 +72,17 @@ public final class NativePortalActivity extends Activity {
         for(final NativePortalTab tab:tabs){ Button button=new Button(this); button.setAllCaps(false); button.setText(tab.title()); button.setTextColor(Color.WHITE); button.setTextSize(12); button.setMinHeight(dp(42)); button.setOnClickListener(v->selectTab(tab)); tabStrip.addView(button,new LinearLayout.LayoutParams(-2,dp(46))); }
         buildSelectors(); selectTab(tabs.get(0));
         TextView sync=findViewById(R.id.native_sync_status); sync.setText(buildSyncStatus()); sync.setOnClickListener(v->renderMessage("Synchronization",buildSyncStatus()+". Reconnect to send approved queued changes and refresh this account-bound workspace."));
+    }
+
+    private void checkForPublishedUpdate() {
+        if (updateManager == null) updateManager = new UpdateManager(this);
+        updateManager.checkForUpdates(true, result -> {
+            if (!result.isSuccess() || result.metadata == null) return;
+            if (UpdaterUtils.compareVersions(result.metadata.tag, updateManager.getInstalledVersionName()) <= 0) return;
+            TextView sync=findViewById(R.id.native_sync_status);
+            sync.setText("App update available: " + result.metadata.tag + " · tap to review");
+            sync.setOnClickListener(v -> startActivity(new Intent(this, UpdatesActivity.class)));
+        });
     }
 
     private void buildSelectors() {
@@ -109,6 +126,7 @@ public final class NativePortalActivity extends Activity {
     private String firstId(String key){ JSONArray a=offlineSnapshot.optJSONArray(key); return a==null||a.length()==0?"":a.optJSONObject(0)==null?"":a.optJSONObject(0).optString("id"); }
     private String format(double value){ return String.format(java.util.Locale.US,"%.2f",value); }
     private String buildSyncStatus(){ try{ OfflineCacheStore store=new OfflineCacheStore(getApplicationContext()); String last=store.getLastSuccessfulSyncAt(); int pending=store.countLocalFirstOperations(OfflineCacheStore.OP_PENDING); store.close(); return "Offline Ready · "+pending+" pending change(s) · last sync "+(last==null?"not recorded":last); }catch(Exception e){return "Offline Ready · synchronization status unavailable";} }
+    private boolean isNetworkAvailable(){ android.net.ConnectivityManager cm=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE); if(cm==null)return false; android.net.Network network=cm.getActiveNetwork(); android.net.NetworkCapabilities capabilities=network==null?null:cm.getNetworkCapabilities(network); return capabilities!=null && capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET); }
     private void renderHandoffPending(String reason){ ((TextView)findViewById(R.id.native_actor_label)).setText("Typed session handoff required"); renderMessage("Connect once to prepare offline mode",reason==null?"No validated account workspace is saved on this phone.":reason); Button fallback=new Button(this); fallback.setAllCaps(false); fallback.setText("Continue to desktop portal"); fallback.setOnClickListener(v->openDesktopPortal()); ((LinearLayout)findViewById(R.id.native_content_rows)).addView(fallback,new LinearLayout.LayoutParams(-2,dp(52))); }
     private void renderMessage(String heading,String body){ loading.setVisibility(View.GONE); title.setText(heading); message.setText(body); }
     private void openDesktopPortal(){ Intent intent=new Intent(this,MainActivity.class); intent.putExtra("force_desktop_portal",true); startActivity(intent); finish(); }
