@@ -182,6 +182,7 @@ function PortalPage() {
   const noticeTimerRef = useRef<number | null>(null);
   const offlineCredentialRef = useRef<{ ownerId: string; passphrase: string } | null>(null);
   const pendingAndroidWorkspaceRef = useRef<Workspace | null>(null);
+  const androidEnrollmentInFlightRef = useRef(false);
 
   const cacheAuthorizedWorkspaceToAndroid = useCallback((workspace: Workspace) => {
     pendingAndroidWorkspaceRef.current = workspace;
@@ -207,6 +208,45 @@ function PortalPage() {
     else window.setTimeout(save, 150);
   }, []);
 
+  const enrollAndroidDevice = useCallback(async (workspace: Workspace) => {
+    const nativeWindow = window as Window & {
+      MukuyuDownloads?: {
+        getInstallationId?: () => string | null;
+        saveOfflineSyncToken?: (nonce: string, actorId: string, token: string) => boolean;
+        showMessage?: (message: string) => void;
+      };
+      __MUKUYU_WORKSPACE_CACHE_NONCE?: string;
+    };
+    const bridge = nativeWindow.MukuyuDownloads;
+    const nonce = nativeWindow.__MUKUYU_WORKSPACE_CACHE_NONCE;
+    if (!bridge?.getInstallationId || !bridge.saveOfflineSyncToken || !nonce || androidEnrollmentInFlightRef.current) return;
+    const installationId = bridge.getInstallationId();
+    if (!installationId) return;
+    androidEnrollmentInFlightRef.current = true;
+    try {
+      const response = await fetch("/api/offline-sync/enroll", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({ installationId, deviceName: "Mukuyu Android phone" }),
+      });
+      const body = await response.json().catch(() => ({})) as { token?: string; error?: string };
+      if (!response.ok || typeof body.token !== "string" || body.token.length < 40) {
+        throw new Error(body.error || "Automatic offline enrollment was not completed.");
+      }
+      if (!bridge.saveOfflineSyncToken(nonce, workspace.me.id, body.token)) {
+        throw new Error("The phone could not save its encrypted offline authorization.");
+      }
+      window.dispatchEvent(new CustomEvent("mukuyu-offline-enrollment-ready"));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Automatic offline enrollment failed.";
+      window.dispatchEvent(new CustomEvent("mukuyu-offline-enrollment-failed", { detail: { message } }));
+      bridge.showMessage?.(message);
+    } finally {
+      androidEnrollmentInFlightRef.current = false;
+    }
+  }, []);
+
   const refresh = useCallback(async () => {
     const next = await getWorkspace();
     pendingAndroidWorkspaceRef.current = next;
@@ -216,6 +256,7 @@ function PortalPage() {
     setOfflineOnly(false);
     setOfflineUnlockOwnerId(null);
     cacheAuthorizedWorkspaceToAndroid(next);
+    void enrollAndroidDevice(next);
     // Prepare the local projection automatically after every authorized load.
     // The legacy passphrase snapshot below remains only for backwards compatibility.
     await localFirstRepository.saveWorkspace(next).catch(() => undefined);
@@ -227,7 +268,7 @@ function PortalPage() {
         // A cache quota or browser-storage failure must not invalidate a successful online load.
       }
     }
-  }, [cacheAuthorizedWorkspaceToAndroid]);
+  }, [cacheAuthorizedWorkspaceToAndroid, enrollAndroidDevice]);
 
   const loadLocalWorkspace = useCallback(async () => {
     const ownerId = getRememberedOfflineOwner();

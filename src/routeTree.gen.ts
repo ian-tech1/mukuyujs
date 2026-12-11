@@ -16,6 +16,7 @@ import { Route as ApiAppVersionRouteImport } from './routes/api/app-version'
 import { Route as ApiCronBackupRouteImport } from './routes/api/cron-backup'
 import { Route as ApiDesktopHealthRouteImport } from './routes/api/desktop-health'
 import { Route as ApiOfflineSyncIndexRouteImport } from './routes/api/offline-sync/index'
+import { Route as ApiOfflineSyncEnrollRouteImport } from './routes/api/offline-sync/enroll'
 import { Route as ApiOfflineSyncPairRouteImport } from './routes/api/offline-sync/pair'
 
 const IndexRoute = IndexRouteImport.update({
@@ -53,6 +54,11 @@ const ApiOfflineSyncIndexRoute = ApiOfflineSyncIndexRouteImport.update({
   path: '/api/offline-sync/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiOfflineSyncEnrollRoute = ApiOfflineSyncEnrollRouteImport.update({
+  id: '/api/offline-sync/enroll',
+  path: '/api/offline-sync/enroll',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiOfflineSyncPairRoute = ApiOfflineSyncPairRouteImport.update({
   id: '/api/offline-sync/pair',
   path: '/api/offline-sync/pair',
@@ -66,6 +72,7 @@ export interface FileRoutesByFullPath {
   '/api/app-version': typeof ApiAppVersionRoute
   '/api/cron-backup': typeof ApiCronBackupRoute
   '/api/desktop-health': typeof ApiDesktopHealthRoute
+  '/api/offline-sync/enroll': typeof ApiOfflineSyncEnrollRoute
   '/api/offline-sync/pair': typeof ApiOfflineSyncPairRoute
   '/api/offline-sync/': typeof ApiOfflineSyncIndexRoute
 }
@@ -76,6 +83,7 @@ export interface FileRoutesByTo {
   '/api/app-version': typeof ApiAppVersionRoute
   '/api/cron-backup': typeof ApiCronBackupRoute
   '/api/desktop-health': typeof ApiDesktopHealthRoute
+  '/api/offline-sync/enroll': typeof ApiOfflineSyncEnrollRoute
   '/api/offline-sync/pair': typeof ApiOfflineSyncPairRoute
   '/api/offline-sync': typeof ApiOfflineSyncIndexRoute
 }
@@ -87,6 +95,7 @@ export interface FileRoutesById {
   '/api/app-version': typeof ApiAppVersionRoute
   '/api/cron-backup': typeof ApiCronBackupRoute
   '/api/desktop-health': typeof ApiDesktopHealthRoute
+  '/api/offline-sync/enroll': typeof ApiOfflineSyncEnrollRoute
   '/api/offline-sync/pair': typeof ApiOfflineSyncPairRoute
   '/api/offline-sync/': typeof ApiOfflineSyncIndexRoute
 }
@@ -99,6 +108,7 @@ export interface FileRouteTypes {
     | '/api/app-version'
     | '/api/cron-backup'
     | '/api/desktop-health'
+    | '/api/offline-sync/enroll'
     | '/api/offline-sync/pair'
     | '/api/offline-sync/'
   fileRoutesByTo: FileRoutesByTo
@@ -109,6 +119,7 @@ export interface FileRouteTypes {
     | '/api/app-version'
     | '/api/cron-backup'
     | '/api/desktop-health'
+    | '/api/offline-sync/enroll'
     | '/api/offline-sync/pair'
     | '/api/offline-sync'
   id:
@@ -119,6 +130,7 @@ export interface FileRouteTypes {
     | '/api/app-version'
     | '/api/cron-backup'
     | '/api/desktop-health'
+    | '/api/offline-sync/enroll'
     | '/api/offline-sync/pair'
     | '/api/offline-sync/'
   fileRoutesById: FileRoutesById
@@ -130,6 +142,7 @@ export interface RootRouteChildren {
   ApiAppVersionRoute: typeof ApiAppVersionRoute
   ApiCronBackupRoute: typeof ApiCronBackupRoute
   ApiDesktopHealthRoute: typeof ApiDesktopHealthRoute
+  ApiOfflineSyncEnrollRoute: typeof ApiOfflineSyncEnrollRoute
   ApiOfflineSyncPairRoute: typeof ApiOfflineSyncPairRoute
   ApiOfflineSyncIndexRoute: typeof ApiOfflineSyncIndexRoute
 }
@@ -185,6 +198,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiOfflineSyncIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/offline-sync/enroll': {
+      id: '/api/offline-sync/enroll'
+      path: '/api/offline-sync/enroll'
+      fullPath: '/api/offline-sync/enroll'
+      preLoaderRoute: typeof ApiOfflineSyncEnrollRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/offline-sync/pair': {
       id: '/api/offline-sync/pair'
       path: '/api/offline-sync/pair'
@@ -202,6 +222,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAppVersionRoute: ApiAppVersionRoute,
   ApiCronBackupRoute: ApiCronBackupRoute,
   ApiDesktopHealthRoute: ApiDesktopHealthRoute,
+  ApiOfflineSyncEnrollRoute: ApiOfflineSyncEnrollRoute,
   ApiOfflineSyncPairRoute: ApiOfflineSyncPairRoute,
   ApiOfflineSyncIndexRoute: ApiOfflineSyncIndexRoute,
 }

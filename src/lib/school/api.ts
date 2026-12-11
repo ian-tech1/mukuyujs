@@ -155,7 +155,7 @@ async function readActor(): Promise<Me | null> {
   };
 }
 
-async function requireActor(options: { allowParentPasswordChange?: boolean } = {}) {
+export async function requireActor(options: { allowParentPasswordChange?: boolean } = {}) {
   const me = await readActor();
   if (!me) throw new Error("Sign in required.");
   if (me.role === "parent" && me.mustChangePassword && !options.allowParentPasswordChange) {

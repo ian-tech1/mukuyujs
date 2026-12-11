@@ -39,7 +39,7 @@ public final class OfflineReadiness {
         }
     }
 
-    public static boolean isPaired(OfflineCacheStore store) {
+    public static boolean isEnrolled(OfflineCacheStore store) {
         if (store == null) return false;
         try {
             String token = store.getToken();
@@ -54,7 +54,7 @@ public final class OfflineReadiness {
             return online ? "Online · local database unavailable" : "Offline · local database unavailable";
         }
         boolean snapshot = hasUsableSnapshot(store);
-        boolean paired = isPaired(store);
+        boolean enrolled = isEnrolled(store);
         String savedAt = null;
         String lastOk = null;
         int pending = 0;
@@ -74,11 +74,11 @@ public final class OfflineReadiness {
         if (!online) {
             return "Offline · no saved portal data yet · connect once to prepare it";
         }
-        if (snapshot && paired) {
+        if (snapshot && enrolled) {
             if (pending > 0) {
-                return "Online · paired · saved portal data ready · " + pending + " pending upload(s)";
+                return "Online · enrolled · saved portal data ready · " + pending + " pending upload(s)";
             }
-            return "Online · paired · Offline Ready";
+            return "Online · enrolled · Offline Ready";
         }
         if (snapshot) return "Online · saved portal data present · complete Sync if required";
         return "Online · complete Sync to prepare saved portal data";

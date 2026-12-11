@@ -484,7 +484,7 @@ public final class OfflineDataActivity extends Activity {
 
     private void openMarkEditor() {
         if (authorizedWorkspaceMode) {
-            Toast.makeText(this, "The signed-in portal cache is read-only. Offline mark edits require the separate approved paired snapshot.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "The signed-in portal cache is read-only. Offline mark edits require the separate approved offline snapshot.", Toast.LENGTH_LONG).show();
             return;
         }
         if (store == null || cachedSnapshot == null) {
@@ -494,7 +494,7 @@ public final class OfflineDataActivity extends Activity {
         try {
             String token = store.getToken();
             if (token == null || token.isEmpty()) {
-                Toast.makeText(this, "A valid Super Admin-issued phone pairing is required before marks can be queued.", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "This phone must be enrolled automatically after an authorized online sign-in before marks can be queued.", Toast.LENGTH_LONG).show();
                 return;
             }
         } catch (Exception exception) {
@@ -536,7 +536,7 @@ public final class OfflineDataActivity extends Activity {
 
         AlertDialog dialog = new AlertDialog.Builder(this)
             .setTitle("Offline examination mark")
-            .setMessage("This device uses a Super Admin-issued pairing. Changes are attributed to that paired Super Admin when the server accepts them.")
+            .setMessage("This device uses a account-bound automatic enrollment. Changes are attributed to that paired Super Admin when the server accepts them.")
             .setView(form)
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Save locally", null)
@@ -1105,7 +1105,7 @@ public final class OfflineDataActivity extends Activity {
     private void confirmClear() {
         new AlertDialog.Builder(this)
             .setTitle("Delete offline school data?")
-            .setMessage("This removes the encrypted signed-in portal cache, paired snapshot, Android pairing token, and any unsynchronized mark changes from this phone. Unsynchronized edits will be lost and cannot be recovered from the school website. This does not delete website or Neon records.")
+            .setMessage("This removes the encrypted signed-in portal cache, paired snapshot, Android offline authorization token, and any unsynchronized mark changes from this phone. Unsynchronized edits will be lost and cannot be recovered from the school website. This does not delete website or Neon records.")
             .setNegativeButton("Cancel", (dialog, which) -> dialog.dismiss())
             .setPositiveButton("Delete local data", (dialog, which) -> {
                 try {
@@ -1138,7 +1138,7 @@ public final class OfflineDataActivity extends Activity {
         form.addView(confirm);
         AlertDialog dialog = new AlertDialog.Builder(this)
             .setTitle("Protect offline backup")
-            .setMessage("The backup is encrypted and can be restored on another phone. Keep this passphrase safe; it cannot be recovered. The pairing token is not included.")
+            .setMessage("The backup is encrypted and can be restored on another phone. Keep this passphrase safe; it cannot be recovered. The offline authorization token is not included.")
             .setView(form)
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Continue", null)
@@ -1312,7 +1312,7 @@ public final class OfflineDataActivity extends Activity {
                 new AlertDialog.Builder(this)
                     .setTitle("Replace this phone's offline snapshot?")
                     .setMessage("The encrypted backup was authenticated and its records passed validation. Replace only the saved offline snapshot from "
-                        + formatTimestamp(candidate.savedAt) + "? The current pairing token and any school website records will not be changed.")
+                        + formatTimestamp(candidate.savedAt) + "? The current offline authorization token and any school website records will not be changed.")
                     .setNegativeButton("Keep current snapshot", null)
                     .setPositiveButton("Restore snapshot", (unused, which) -> saveRestoredSnapshot(candidate))
                     .show();
