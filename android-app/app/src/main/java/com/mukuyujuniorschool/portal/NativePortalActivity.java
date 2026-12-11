@@ -5,179 +5,130 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.View;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
+import android.widget.Spinner;
 import android.widget.TextView;
 
-import org.json.JSONException;
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Stage-1 native host. It is intentionally a shell until each tab has a typed
- * repository and parity-tested implementation. It never invents workspace data.
- */
+/** Stage-2 native read-only parity host backed only by the validated encrypted cache. */
 public final class NativePortalActivity extends Activity {
     private NativeWorkspaceDto workspace;
-    private JSONObject cachedEnvelope;
+    private JSONObject cachedWorkspace;
     private JSONObject offlineSnapshot;
+    private NativeWorkspaceAnalytics analytics;
     private TextView title;
     private TextView message;
-    private ProgressBar loading;
+    private View loading;
     private LinearLayout tabStrip;
+    private LinearLayout rows;
+    private Spinner yearPicker;
+    private Spinner termPicker;
+    private Spinner gradePicker;
+    private Spinner streamPicker;
+    private NativePortalTab selectedTab;
+    private String selectedYear="", selectedTerm="", selectedGrade="", selectedStream="";
+    private UpdateManager updateManager;
 
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
+    @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().setStatusBarColor(getResources().getColor(R.color.school_navy));
         getWindow().setNavigationBarColor(getResources().getColor(R.color.school_navy));
         setContentView(R.layout.activity_native_portal);
-        title = findViewById(R.id.native_content_title);
-        message = findViewById(R.id.native_content_message);
-        loading = findViewById(R.id.native_loading);
-        tabStrip = findViewById(R.id.native_tab_strip);
-
+        title=findViewById(R.id.native_content_title); message=findViewById(R.id.native_content_message);
+        loading=findViewById(R.id.native_loading); tabStrip=findViewById(R.id.native_tab_strip); rows=findViewById(R.id.native_content_rows);
         try {
-            String handoff = getIntent().getStringExtra(NativeSessionStore.EXTRA_WORKSPACE_JSON);
-            if (handoff == null || handoff.trim().isEmpty()) {
-                OfflineCacheStore store = new OfflineCacheStore(getApplicationContext());
-                handoff = store.getAuthorizedWorkspace();
-                store.close();
-            }
-            loadCachedWorkspace(handoff);
-            renderAuthorizedShell();
-        } catch (Exception exception) {
-            renderHandoffPending(exception.getMessage());
-        }
+            String handoff=getIntent().getStringExtra(NativeSessionStore.EXTRA_WORKSPACE_JSON);
+            if (handoff==null || handoff.trim().isEmpty()) { OfflineCacheStore store=new OfflineCacheStore(getApplicationContext()); handoff=store.getAuthorizedWorkspace(); store.close(); }
+            loadCachedWorkspace(handoff); analytics=new NativeWorkspaceAnalytics(offlineSnapshot,cachedWorkspace); renderAuthorizedShell();
+        } catch(Exception exception) { renderHandoffPending(exception.getMessage()); }
     }
 
-    /** Parse the full encrypted account-bound handoff, not the old Stage-1 shell. */
+    @Override protected void onStart() {
+        super.onStart();
+        if (analytics != null && isNetworkAvailable()) checkForPublishedUpdate();
+    }
+
     private void loadCachedWorkspace(String raw) throws Exception {
-        if (raw == null || raw.trim().isEmpty()) throw new JSONException("No validated offline workspace is available.");
-        cachedEnvelope = new JSONObject(raw);
-        JSONObject cachedWorkspace = cachedEnvelope.optJSONObject("workspace");
-        offlineSnapshot = cachedEnvelope.optJSONObject("offlineSnapshot");
-        // Keep the explicit Stage-1 intent contract working for older callers.
-        // It remains read-only until a full authorized Room envelope is present.
-        if (cachedWorkspace == null && cachedEnvelope.optJSONObject("me") != null) {
-            workspace = NativeWorkspaceDto.parse(raw);
-            offlineSnapshot = new JSONObject();
-            NativeSessionStore.acceptHandoff(this, getIntent());
-            return;
-        }
-        if (cachedWorkspace == null || offlineSnapshot == null) throw new JSONException("The cached workspace is incomplete.");
-        JSONObject nativeView = new JSONObject()
-            .put("me", cachedWorkspace.optJSONObject("me"))
-            .put("roleAccess", cachedWorkspace.optJSONObject("roleAccess"));
-        workspace = NativeWorkspaceDto.parse(nativeView.toString());
-        NativeSessionStore.acceptActor(this, workspace.actorId);
+        if(raw==null || raw.trim().isEmpty()) throw new JSONException("No validated offline workspace is available.");
+        JSONObject envelope=new JSONObject(raw); cachedWorkspace=envelope.optJSONObject("workspace"); offlineSnapshot=envelope.optJSONObject("offlineSnapshot");
+        if(cachedWorkspace==null || offlineSnapshot==null) throw new JSONException("The cached workspace is incomplete.");
+        JSONObject nativeView=new JSONObject().put("me",cachedWorkspace.optJSONObject("me")).put("roleAccess",cachedWorkspace.optJSONObject("roleAccess"));
+        workspace=NativeWorkspaceDto.parse(nativeView.toString()); NativeSessionStore.acceptActor(this,workspace.actorId);
     }
 
     private void renderAuthorizedShell() {
-        TextView actor = findViewById(R.id.native_actor_label);
-        actor.setText(workspace.fullName + " · " + workspace.role);
+        ((TextView)findViewById(R.id.native_actor_label)).setText(workspace.fullName+" · "+workspace.role);
         findViewById(R.id.native_connection_status).setContentDescription("Authorized native portal workspace");
-        List<NativePortalTab> tabs = NativePortalTab.visibleTabs(workspace);
-        if (tabs.isEmpty()) {
-            renderMessage("No authorized portal views", "The server returned no active views for this account. Reconnect to revalidate access.");
-            return;
-        }
-        for (NativePortalTab tab : tabs) {
-            Button button = new Button(this);
-            button.setAllCaps(false);
-            button.setText(tab.title());
-            button.setTextColor(Color.WHITE);
-            button.setTextSize(12);
-            button.setMinHeight(dp(42));
-            button.setOnClickListener(view -> selectTab(tab));
-            tabStrip.addView(button, new LinearLayout.LayoutParams(-2, dp(46)));
-        }
-        selectTab(tabs.get(0));
-        TextView sync = findViewById(R.id.native_sync_status);
-        sync.setText(buildSyncStatus());
-        sync.setOnClickListener(view -> renderMessage("Synchronization", buildSyncStatus()
-            + ". Reconnect to send approved queued changes and refresh this account-bound workspace."));
+        List<NativePortalTab> tabs=NativePortalTab.visibleTabs(workspace);
+        if(tabs.isEmpty()){ renderMessage("No authorized portal views","The server returned no active views for this account. Reconnect to revalidate access."); return; }
+        for(final NativePortalTab tab:tabs){ Button button=new Button(this); button.setAllCaps(false); button.setText(tab.title()); button.setTextColor(Color.WHITE); button.setTextSize(12); button.setMinHeight(dp(42)); button.setOnClickListener(v->selectTab(tab)); tabStrip.addView(button,new LinearLayout.LayoutParams(-2,dp(46))); }
+        buildSelectors(); selectTab(tabs.get(0));
+        TextView sync=findViewById(R.id.native_sync_status); sync.setText(buildSyncStatus()); sync.setOnClickListener(v->renderMessage("Synchronization",buildSyncStatus()+". Reconnect to send approved queued changes and refresh this account-bound workspace."));
     }
 
-    private void selectTab(NativePortalTab tab) {
-        loading.setVisibility(View.GONE);
-        title.setText(tab.title());
-        String local = localTabSummary(tab);
-        message.setText(local);
-        if (tab == NativePortalTab.ENTER_MARKS || tab == NativePortalTab.REPORT_CARDS || tab == NativePortalTab.MARK_LISTS) {
-            Button open = new Button(this);
-            open.setAllCaps(false);
-            open.setText(tab == NativePortalTab.ENTER_MARKS ? "Open offline marks and reports" : "Open offline records");
-            open.setOnClickListener(view -> startActivity(new Intent(this, OfflineDataActivity.class)));
-            ((LinearLayout) findViewById(R.id.native_content)).addView(open, new LinearLayout.LayoutParams(-1, dp(52)));
-        }
+    private void checkForPublishedUpdate() {
+        if (updateManager == null) updateManager = new UpdateManager(this);
+        updateManager.checkForUpdates(true, result -> {
+            if (!result.isSuccess() || result.metadata == null) return;
+            if (UpdaterUtils.compareVersions(result.metadata.tag, updateManager.getInstalledVersionName()) <= 0) return;
+            TextView sync=findViewById(R.id.native_sync_status);
+            sync.setText("App update available: " + result.metadata.tag + " · tap to review");
+            sync.setOnClickListener(v -> startActivity(new Intent(this, UpdatesActivity.class)));
+        });
     }
 
-    private String localTabSummary(NativePortalTab tab) {
-        if (offlineSnapshot == null) return "No validated local workspace is available.";
-        if (tab == NativePortalTab.OVERVIEW) return "Encrypted local workspace ready. " + snapshotCounts()
-            + " Role and account restrictions come from the server-authorized cache.";
-        if (tab == NativePortalTab.LEARNERS) return "Cached learners: " + count("learners")
-            + ". Cached marks: " + count("marks") + ". Select Enter marks or Reports to open the local academic tools.";
-        if (tab == NativePortalTab.ANALYSIS) return "Cached analysis inputs: " + count("marks")
-            + " mark rows and " + count("gradingBands") + " grading bands. Official server reports are refreshed after reconnect.";
-        if (tab == NativePortalTab.STUDENTS_PROGRESS || tab == NativePortalTab.MY_RESULTS) return "Cached progress inputs: "
-            + count("marks") + " marks and " + count("learnerTermNotes") + " term-note rows.";
-        if (tab == NativePortalTab.ENTER_MARKS) return "Offline mark entry is available from the encrypted cached snapshot. Changes remain pending until synchronization is accepted by the server.";
-        if (tab == NativePortalTab.REPORT_CARDS) return "Offline report generation is available when the cached learner, subject, term, grading, and mark records are complete.";
-        if (tab == NativePortalTab.MARK_LISTS) return "Cached mark-list inputs are available. Exports not stored locally remain online-only and are never generated incomplete.";
-        return tab.title() + " is authorized for this account, but its endpoint-specific offline contract is not enabled in this build. Continue online for live records.";
+    private void buildSelectors() {
+        yearPicker=addPicker("Academic year", values("academicYears","name")); termPicker=addPicker("Term", values("terms","name"));
+        gradePicker=addPicker("Grade", values("grades","name")); streamPicker=addPicker("Stream", values("streams","name"));
+        selectedYear=firstId("academicYears"); selectedTerm=firstId("terms");
+        if(selectedYear.isEmpty()) selectedYear=analytics.activeYearId();
+        attachSelector(yearPicker, "academicYears"); attachSelector(termPicker,"terms"); attachSelector(gradePicker,"grades"); attachSelector(streamPicker,"streams");
     }
 
-    private int count(String key) {
-        JSONArray rows = offlineSnapshot == null ? null : offlineSnapshot.optJSONArray(key);
-        return rows == null ? 0 : rows.length();
+    private Spinner addPicker(String label,List<String> values) {
+        TextView caption=new TextView(this); caption.setText(label); caption.setTextColor(getResources().getColor(R.color.school_navy)); caption.setTextSize(12); caption.setPadding(0,dp(6),0,0); ((LinearLayout)findViewById(R.id.native_content_panel)).addView(caption);
+        Spinner spinner=new Spinner(this); spinner.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,values)); ((LinearLayout)findViewById(R.id.native_content_panel)).addView(spinner,new LinearLayout.LayoutParams(-1,dp(44))); return spinner;
     }
+    private void attachSelector(Spinner spinner,final String key) { spinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){ public void onNothingSelected(android.widget.AdapterView<?> p){} public void onItemSelected(android.widget.AdapterView<?> p,View v,int pos,long id){ String value=firstId(key); JSONArray a=offlineSnapshot.optJSONArray(key); int rowIndex=("grades".equals(key)||"streams".equals(key))?pos-1:pos; if(a!=null && rowIndex>=0 && rowIndex<a.length()) value=a.optJSONObject(rowIndex)==null?value:a.optJSONObject(rowIndex).optString("id",value); if("academicYears".equals(key)) selectedYear=value; else if("terms".equals(key)) selectedTerm=value; else if("grades".equals(key)) selectedGrade=pos==0?"":value; else if("streams".equals(key)) selectedStream=pos==0?"":value; if(selectedTab!=null) renderTab(selectedTab); }}); }
 
-    private String snapshotCounts() {
-        return "Learners " + count("learners") + " · marks " + count("marks") + " · subjects " + count("subjects")
-            + " · classes " + count("streams") + " · terms " + count("terms");
+    private void selectTab(NativePortalTab tab) { selectedTab=tab; loading.setVisibility(View.GONE); title.setText(tab.title()); renderTab(tab); }
+    private void renderTab(NativePortalTab tab) {
+        rows.removeAllViews(); message.setText("");
+        if(tab==NativePortalTab.ENTER_MARKS){ addLines("Offline mark entry remains available from the encrypted cached snapshot. Changes are queued until synchronization is accepted by the server."); addOpenRecordsButton(); return; }
+        boolean parity=tab==NativePortalTab.OVERVIEW||tab==NativePortalTab.LEARNERS||tab==NativePortalTab.ANALYSIS||tab==NativePortalTab.REPORT_CARDS||tab==NativePortalTab.MARK_LISTS||tab==NativePortalTab.STUDENTS_PROGRESS||tab==NativePortalTab.MY_RESULTS;
+        if(!parity){ message.setText(tab.title()+" is authorized, but its endpoint-specific offline contract is not enabled. Continue online for live records."); return; }
+        if(tab==NativePortalTab.OVERVIEW) addLines(analytics.overviewLines(selectedYear,selectedTerm));
+        else if(tab==NativePortalTab.LEARNERS) addLines(analytics.markListLines(selectedYear,selectedTerm,selectedGrade,selectedStream));
+        else if(tab==NativePortalTab.ANALYSIS) renderAnalysis();
+        else if(tab==NativePortalTab.REPORT_CARDS) renderReports();
+        else if(tab==NativePortalTab.MARK_LISTS) addLines(analytics.markListLines(selectedYear,selectedTerm,selectedGrade,selectedStream));
+        else if(tab==NativePortalTab.STUDENTS_PROGRESS) renderProgress();
+        else renderResults();
+        if(tab==NativePortalTab.ENTER_MARKS||tab==NativePortalTab.REPORT_CARDS||tab==NativePortalTab.MARK_LISTS) addOpenRecordsButton();
     }
-
-    private String buildSyncStatus() {
-        try {
-            OfflineCacheStore store = new OfflineCacheStore(getApplicationContext());
-            String last = store.getLastSuccessfulSyncAt();
-            int pending = store.countLocalFirstOperations(OfflineCacheStore.OP_PENDING);
-            store.close();
-            return "Offline Ready · " + pending + " pending change(s) · last sync " + (last == null ? "not recorded" : last);
-        } catch (Exception exception) {
-            return "Offline Ready · synchronization status unavailable";
-        }
-    }
-
-    private void renderHandoffPending(String reason) {
-        ((TextView) findViewById(R.id.native_actor_label)).setText("Typed session handoff required");
-        renderMessage("Connect once to prepare offline mode", reason == null ? "No validated account workspace is saved on this phone." : reason);
-        Button fallback = new Button(this);
-        fallback.setAllCaps(false);
-        fallback.setText("Continue to desktop portal");
-        fallback.setOnClickListener(view -> openDesktopPortal());
-        ((LinearLayout) findViewById(R.id.native_content)).addView(fallback, new LinearLayout.LayoutParams(-2, dp(52)));
-    }
-
-    private void renderMessage(String heading, String body) {
-        loading.setVisibility(View.GONE);
-        title.setText(heading);
-        message.setText(body);
-    }
-
-    private void openDesktopPortal() {
-        Intent intent = new Intent(this, MainActivity.class);
-        intent.putExtra("force_desktop_portal", true);
-        startActivity(intent);
-        finish();
-    }
-
-    private int dp(int value) {
-        return Math.round(value * getResources().getDisplayMetrics().density);
-    }
+    private void renderAnalysis(){ NativeWorkspaceAnalytics.Analysis a=analytics.analysis(selectedYear,selectedTerm,selectedGrade,selectedStream); addLines("Learners: "+a.learners,"Marks coverage: "+format(a.coverage)+"% ("+a.marks+"/"+a.possibleMarks+")","Class mean: "+(a.classMean==null?"—":format(a.classMean)),"Passing learners: "+a.passCount,"Risk learners: "+a.riskCount,"Grade bands: "+a.bands.toString()); }
+    private void renderReports(){ List<NativeWorkspaceAnalytics.LearnerSummary> learners=analytics.learnerSummaries(selectedYear,selectedTerm,selectedGrade,selectedStream); if(learners.isEmpty()){addLines("No learners are available for this selection.");return;} for(NativeWorkspaceAnalytics.LearnerSummary row:learners){ String readiness=analytics.reportReadiness(row.id,selectedYear,selectedTerm); addLines(row.roll+". "+row.name+" · "+readiness); } }
+    private void renderProgress(){ for(String line:analytics.markListLines(selectedYear,selectedTerm,selectedGrade,selectedStream)) addLines(line); addLines("Progress is calculated from cached period marks. Attendance and narrative progress remain unavailable when their rows were not synchronized."); }
+    private void renderResults(){ List<NativeWorkspaceAnalytics.LearnerSummary> learners=analytics.learnerSummaries(selectedYear,selectedTerm,"",""); if(learners.isEmpty()) addLines("No authorized learner results are cached."); else for(NativeWorkspaceAnalytics.LearnerSummary row:learners) addLines(row.name+" · "+(Double.isNaN(row.mean)?"No marks":format(row.mean)+"%")+" · position "+row.position+"/"+row.outOf); }
+    private void addOpenRecordsButton(){ Button open=new Button(this); open.setAllCaps(false); open.setText("Open offline academic records"); open.setOnClickListener(v->startActivity(new Intent(this,OfflineDataActivity.class))); rows.addView(open,new LinearLayout.LayoutParams(-1,dp(52))); }
+    private void addLines(String... lines){ for(String line:lines) addLine(line); }
+    private void addLines(List<String> lines){ for(String line:lines) addLine(line); }
+    private void addLine(String line){ TextView row=new TextView(this); row.setText(line); row.setTextColor(getResources().getColor(R.color.text_dark)); row.setTextSize(14); row.setBackgroundColor(Color.WHITE); row.setPadding(dp(12),dp(12),dp(12),dp(12)); LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2); lp.setMargins(0,0,0,dp(6)); rows.addView(row,lp); }
+    private List<String> values(String key,String field){ List<String> result=new ArrayList<>(); if("grades".equals(key)||"streams".equals(key)) result.add("All "+("grades".equals(key)?"grades":"streams")); JSONArray a=offlineSnapshot.optJSONArray(key); if(a!=null) for(int i=0;i<a.length();i++) result.add(a.optJSONObject(i)==null?"":a.optJSONObject(i).optString(field)); return result; }
+    private String firstId(String key){ JSONArray a=offlineSnapshot.optJSONArray(key); return a==null||a.length()==0?"":a.optJSONObject(0)==null?"":a.optJSONObject(0).optString("id"); }
+    private String format(double value){ return String.format(java.util.Locale.US,"%.2f",value); }
+    private String buildSyncStatus(){ try{ OfflineCacheStore store=new OfflineCacheStore(getApplicationContext()); String last=store.getLastSuccessfulSyncAt(); int pending=store.countLocalFirstOperations(OfflineCacheStore.OP_PENDING); store.close(); return "Offline Ready · "+pending+" pending change(s) · last sync "+(last==null?"not recorded":last); }catch(Exception e){return "Offline Ready · synchronization status unavailable";} }
+    private boolean isNetworkAvailable(){ android.net.ConnectivityManager cm=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE); if(cm==null)return false; android.net.Network network=cm.getActiveNetwork(); android.net.NetworkCapabilities capabilities=network==null?null:cm.getNetworkCapabilities(network); return capabilities!=null && capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET); }
+    private void renderHandoffPending(String reason){ ((TextView)findViewById(R.id.native_actor_label)).setText("Typed session handoff required"); renderMessage("Connect once to prepare offline mode",reason==null?"No validated account workspace is saved on this phone.":reason); Button fallback=new Button(this); fallback.setAllCaps(false); fallback.setText("Continue to desktop portal"); fallback.setOnClickListener(v->openDesktopPortal()); ((LinearLayout)findViewById(R.id.native_content_rows)).addView(fallback,new LinearLayout.LayoutParams(-2,dp(52))); }
+    private void renderMessage(String heading,String body){ loading.setVisibility(View.GONE); title.setText(heading); message.setText(body); }
+    private void openDesktopPortal(){ Intent intent=new Intent(this,MainActivity.class); intent.putExtra("force_desktop_portal",true); startActivity(intent); finish(); }
+    private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
 }
