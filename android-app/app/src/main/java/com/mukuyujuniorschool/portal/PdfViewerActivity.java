@@ -1,6 +1,8 @@
 package com.mukuyujuniorschool.portal;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Insets;
@@ -9,6 +11,11 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
+import android.print.PrintAttributes;
+import android.print.PrintDocumentAdapter;
+import android.print.PrintDocumentInfo;
+import android.print.PrintManager;
+import android.print.PageRange;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Button;
@@ -25,6 +32,9 @@ public class PdfViewerActivity extends Activity {
     private TextView pageLabel;
     private Button previousButton;
     private Button nextButton;
+    private Button shareButton;
+    private Button printButton;
+    private Uri documentUri;
     private int pageIndex;
 
     @Override
@@ -50,17 +60,21 @@ public class PdfViewerActivity extends Activity {
         pageLabel = findViewById(R.id.pdf_page_label);
         previousButton = findViewById(R.id.pdf_previous);
         nextButton = findViewById(R.id.pdf_next);
+        shareButton = findViewById(R.id.pdf_share);
+        printButton = findViewById(R.id.pdf_print);
         previousButton.setOnClickListener(v -> showPage(pageIndex - 1));
         nextButton.setOnClickListener(v -> showPage(pageIndex + 1));
-        Uri uri = getIntent().getData();
-        if (uri == null) {
+        documentUri = getIntent().getData();
+        if (documentUri == null) {
             showFailure();
             return;
         }
         try {
-            fileDescriptor = getContentResolver().openFileDescriptor(uri, "r");
+            fileDescriptor = getContentResolver().openFileDescriptor(documentUri, "r");
             if (fileDescriptor == null) throw new IllegalStateException("Document cannot be opened");
             renderer = new PdfRenderer(fileDescriptor);
+            shareButton.setOnClickListener(v -> shareDocument());
+            printButton.setOnClickListener(v -> printDocument());
             showPage(0);
         } catch (Exception exception) {
             showFailure();
@@ -101,6 +115,53 @@ public class PdfViewerActivity extends Activity {
     private void showFailure() {
         Toast.makeText(this, "This PDF could not be opened. Try another PDF viewer.", Toast.LENGTH_LONG).show();
         finish();
+    }
+
+    private void shareDocument() {
+        if (documentUri == null) return;
+        Intent share = new Intent(Intent.ACTION_SEND).setType("application/pdf");
+        share.putExtra(Intent.EXTRA_STREAM, documentUri);
+        share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        share.setClipData(ClipData.newRawUri("Mukuyu report PDF", documentUri));
+        try { startActivity(Intent.createChooser(share, "Share report PDF")); }
+        catch (Exception ignored) { Toast.makeText(this, "No app is available to share this PDF.", Toast.LENGTH_LONG).show(); }
+    }
+
+    private void printDocument() {
+        if (documentUri == null || Build.VERSION.SDK_INT < 19) {
+            Toast.makeText(this, "Printing is not available on this Android version.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        PrintManager printManager = (PrintManager) getSystemService(PRINT_SERVICE);
+        if (printManager == null) return;
+        printManager.print("Mukuyu report", new PdfPrintAdapter(documentUri), new PrintAttributes.Builder()
+            .setMediaSize(PrintAttributes.MediaSize.NA_LETTER)
+            .setColorMode(PrintAttributes.COLOR_MODE_COLOR)
+            .build());
+    }
+
+    private final class PdfPrintAdapter extends PrintDocumentAdapter {
+        private final Uri uri;
+        private PdfPrintAdapter(Uri uri) { this.uri = uri; }
+
+        @Override public void onLayout(PrintAttributes oldAttributes, PrintAttributes newAttributes,
+                                       android.os.CancellationSignal cancellationSignal, LayoutResultCallback callback,
+                                       android.os.Bundle extras) {
+            if (cancellationSignal.isCanceled()) { callback.onLayoutCancelled(); return; }
+            callback.onLayoutFinished(new PrintDocumentInfo.Builder("mukuyu-report.pdf")
+                .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).build(), true);
+        }
+
+        @Override public void onWrite(PageRange[] pages, android.os.ParcelFileDescriptor destination,
+                                      android.os.CancellationSignal cancellationSignal, WriteResultCallback callback) {
+            try (java.io.InputStream input = getContentResolver().openInputStream(uri);
+                 java.io.FileOutputStream output = new java.io.FileOutputStream(destination.getFileDescriptor())) {
+                if (input == null) throw new java.io.IOException("PDF source is unavailable");
+                byte[] buffer = new byte[8192]; int read;
+                while (!cancellationSignal.isCanceled() && (read = input.read(buffer)) != -1) output.write(buffer, 0, read);
+                if (cancellationSignal.isCanceled()) callback.onWriteCancelled(); else callback.onWriteFinished(new PageRange[]{PageRange.ALL_PAGES});
+            } catch (Exception error) { callback.onWriteFailed(error.getMessage()); }
+        }
     }
 
     @Override

@@ -23,6 +23,7 @@ import android.widget.Toast;
 import android.widget.TextView;
 import android.text.Editable;
 import android.text.TextWatcher;
+import androidx.core.content.FileProvider;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -611,19 +612,39 @@ public final class OfflineDataActivity extends Activity {
                     return;
                 }
                 pendingReportFile = generated;
-                Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-                intent.addCategory(Intent.CATEGORY_OPENABLE);
-                intent.setType("application/pdf");
-                intent.putExtra(Intent.EXTRA_TITLE, "Mukuyu-cached-report-cards.pdf");
-                try {
-                    startActivityForResult(intent, REQUEST_CREATE_REPORT);
-                } catch (Exception exception) {
-                    generated.delete();
-                    pendingReportFile = null;
-                    Toast.makeText(this, "No file picker is available for the report PDF.", Toast.LENGTH_LONG).show();
-                }
+                new AlertDialog.Builder(this)
+                    .setTitle("Cached report cards ready")
+                    .setMessage("This report uses the latest cached academic year and term. Attendance is disclosed as unavailable when it was not synchronized.")
+                    .setNegativeButton("Cancel", (dialog, which) -> { generated.delete(); pendingReportFile = null; })
+                    .setNeutralButton("Preview", (dialog, which) -> openReportPreview(generated))
+                    .setPositiveButton("Save PDF", (dialog, which) -> requestReportSave())
+                    .show();
             });
         });
+    }
+
+    private void openReportPreview(File report) {
+        try {
+            Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", report);
+            Intent preview = new Intent(this, PdfViewerActivity.class).setData(uri);
+            preview.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(preview);
+        } catch (Exception exception) {
+            Toast.makeText(this, "The cached report preview could not be opened.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void requestReportSave() {
+        if (pendingReportFile == null || !pendingReportFile.exists()) return;
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/pdf");
+        intent.putExtra(Intent.EXTRA_TITLE, "Mukuyu-cached-report-cards.pdf");
+        try {
+            startActivityForResult(intent, REQUEST_CREATE_REPORT);
+        } catch (Exception exception) {
+            Toast.makeText(this, "No file picker is available for the report PDF.", Toast.LENGTH_LONG).show();
+        }
     }
 
     private void savePendingReport(Uri target) {
