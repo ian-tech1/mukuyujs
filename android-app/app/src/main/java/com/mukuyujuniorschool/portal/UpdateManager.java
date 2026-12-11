@@ -32,7 +32,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class UpdateManager {
-    public static final String API_URL = "https://api.github.com/repos/ian-tech1/mukuyu-school-android-app/releases/latest";
+    public static final String API_URL = "https://api.github.com/repos/ian-tech1/mukuyujs/releases?per_page=100";
     private static final String PREFS = "android_updater";
     private static final String CHANNEL_ID = "app_updates";
     private static final int CONNECT_TIMEOUT_MS = 15_000;
@@ -131,7 +131,17 @@ public final class UpdateManager {
     }
 
     private Metadata fetchMetadata() throws Exception {
-        JSONObject release = new JSONObject(readUrl(API_URL));
+        JSONArray releases = new JSONArray(readUrl(API_URL));
+        JSONObject release = null;
+        for (int i = 0; i < releases.length(); i++) {
+            JSONObject candidate = releases.optJSONObject(i);
+            if (candidate == null || candidate.optBoolean("draft") || candidate.optBoolean("prerelease")) continue;
+            if (candidate.optString("tag_name").startsWith("android-v")) {
+                release = candidate;
+                break;
+            }
+        }
+        if (release == null) throw new IOException("No published Android release was found.");
         String tag = release.optString("tag_name");
         JSONArray assets = release.optJSONArray("assets");
         String apkUrl = null, checksumUrl = null;
