@@ -759,21 +759,22 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void cacheWorkspaceSnapshot(String nonce, String actorId, String workspaceJson) {
+        public boolean cacheWorkspaceSnapshot(String nonce, String actorId, String workspaceJson) {
             if (portalWebView == null || !isTrustedUrl(portalWebView.getUrl())
                 || nonce == null || !nonce.equals(workspaceCacheNonce)
                 || actorId == null || workspaceJson == null
                 || workspaceJson.getBytes(StandardCharsets.UTF_8).length > AuthorizedWorkspaceValidator.MAX_BYTES
-                || offlineCacheStore == null || syncExecutor.isShutdown()) return;
+                || offlineCacheStore == null) return false;
             long cacheGeneration = workspaceCacheNonceGeneration;
-            syncExecutor.execute(() -> {
-                try {
-                    offlineCacheStore.saveAuthorizedWorkspace(actorId, workspaceJson, cacheGeneration);
-                } catch (Exception exception) {
-                    android.util.Log.w("MukuyuOffline", "Authorized workspace cache was rejected or not saved ("
-                        + exception.getClass().getSimpleName() + ").");
-                }
-            });
+            try {
+                // The website must receive confirmation only after encrypted Room has committed.
+                offlineCacheStore.saveAuthorizedWorkspace(actorId, workspaceJson, cacheGeneration);
+                return true;
+            } catch (Exception exception) {
+                android.util.Log.w("MukuyuOffline", "Authorized workspace cache was rejected or not saved ("
+                    + exception.getClass().getSimpleName() + ").");
+                return false;
+            }
         }
 
         @JavascriptInterface
