@@ -8,7 +8,7 @@ import android.database.Cursor;
 
 @Database(
     entities = {OfflineStateEntity.class, OfflineDatabaseInfoEntity.class, OfflinePendingOperationEntity.class, AuthorizedWorkspaceEntity.class, LocalFirstOperationEntity.class},
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 public abstract class OfflineRoomDatabase extends RoomDatabase {
@@ -96,8 +96,17 @@ public abstract class OfflineRoomDatabase extends RoomDatabase {
         }
     };
 
+    /** Add nullable actor bindings without rewriting encrypted state or queued edits. */
+    public static final Migration MIGRATION_6_7 = new Migration(6, 7) {
+        @Override
+        public void migrate(SupportSQLiteDatabase database) {
+            database.execSQL("ALTER TABLE `offline_state` ADD COLUMN `token_actor_hash` TEXT");
+            database.execSQL("ALTER TABLE `offline_state` ADD COLUMN `snapshot_actor_hash` TEXT");
+        }
+    };
+
     public static final Migration[] ALL_MIGRATIONS = {
-        MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6
+        MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7
     };
 
     public static final RoomDatabase.Callback INITIALIZATION_CALLBACK = new RoomDatabase.Callback() {

@@ -10,6 +10,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -58,7 +59,7 @@ public final class AuthorizedWorkspaceCacheTest {
         String pairingToken = "pairing-token-test";
         try {
             store.saveAuthorizedWorkspace("staff-129", firstJson);
-            store.saveSnapshot(pairedSnapshot, "2026-12-01T00:00:00Z");
+            store.saveSnapshot(pairedSnapshot, "2026-12-01T00:00:00Z", store.getCurrentAuthorizedActorHash());
             store.saveToken(pairingToken);
             String saved = store.getAuthorizedWorkspace();
             assertNotNull(saved);
@@ -97,6 +98,61 @@ public final class AuthorizedWorkspaceCacheTest {
                 // The epoch check rejects queued callbacks from a page loaded before the clear.
             }
             assertEquals(null, store.getAuthorizedWorkspace());
+        } finally {
+            store.forgetAll();
+        }
+    }
+
+    @Test
+    public void unboundLegacyTokenIsNeverAdoptedAndAccountlessSnapshotRestoreIsRejected() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        OfflineCacheStore store = new OfflineCacheStore(context);
+        store.forgetAll();
+        try {
+            String legacyToken = "legacy-pairing-token";
+            try {
+                store.saveSnapshot("{\"legacy\":true}", "2026-12-01T00:00:00Z", null);
+                fail("A snapshot must not be restored without a verified account workspace.");
+            } catch (java.security.GeneralSecurityException expected) {
+                // Unassigned backups cannot be installed as this phone's active account snapshot.
+            }
+            store.saveToken(legacyToken);
+
+            store.saveAuthorizedWorkspace("staff-130", payload("staff-130").toString());
+
+            assertNull(store.getSnapshot());
+            assertNull(store.getSnapshotForActor("staff-130"));
+            assertNull(store.getSavedAtForActor("staff-130"));
+            assertNull(store.getToken());
+            assertNull(store.getTokenForActor("staff-130"));
+        } finally {
+            store.forgetAll();
+        }
+    }
+
+    @Test
+    public void restoredSnapshotMustMatchTheCurrentlyVerifiedSchoolAccount() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        OfflineCacheStore store = new OfflineCacheStore(context);
+        store.forgetAll();
+        try {
+            store.saveAuthorizedWorkspace("staff-129", payload("staff-129").toString());
+            String actorHash = store.getCurrentAuthorizedActorHash();
+            assertNotNull(actorHash);
+            store.saveSnapshot("{\"current\":true}", "2026-12-01T00:00:00Z", actorHash);
+            String otherActorHash = "0000000000000000000000000000000000000000000000000000000000000000";
+            if (otherActorHash.equals(actorHash)) otherActorHash = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
+
+            try {
+                store.saveRestoredSnapshot("{\"foreign\":true}", "2026-12-02T00:00:00Z", otherActorHash);
+                fail("A backup for another account must not replace this account's snapshot.");
+            } catch (java.security.GeneralSecurityException expected) {
+                // The comparison and write gate preserve the current paired snapshot.
+            }
+            assertEquals("{\"current\":true}", store.getSnapshotForActor("staff-129"));
+
+            store.saveRestoredSnapshot("{\"restored\":true}", "2026-12-03T00:00:00Z", actorHash);
+            assertEquals("{\"restored\":true}", store.getSnapshotForActor("staff-129"));
         } finally {
             store.forgetAll();
         }

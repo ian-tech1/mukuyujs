@@ -46,9 +46,45 @@ public final class NativePortalActivity extends Activity {
         title=findViewById(R.id.native_content_title); message=findViewById(R.id.native_content_message);
         loading=findViewById(R.id.native_loading); tabStrip=findViewById(R.id.native_tab_strip); rows=findViewById(R.id.native_content_rows);
         try {
-            String handoff=getIntent().getStringExtra(NativeSessionStore.EXTRA_WORKSPACE_JSON);
-            if (handoff==null || handoff.trim().isEmpty()) { OfflineCacheStore store=new OfflineCacheStore(getApplicationContext()); handoff=store.getAuthorizedWorkspace(); store.close(); }
-            loadCachedWorkspace(handoff); analytics=new NativeWorkspaceAnalytics(offlineSnapshot,cachedWorkspace); renderAuthorizedShell();
+            OfflineCacheStore store=new OfflineCacheStore(getApplicationContext());
+            String launchHandoff=getIntent().getStringExtra(NativeSessionStore.EXTRA_WORKSPACE_JSON);
+            String handoff=store.getAuthorizedWorkspace();
+            if (launchHandoff!=null && !launchHandoff.trim().isEmpty()) {
+                JSONObject incoming=new JSONObject(launchHandoff);
+                String incomingActor=incoming.optString("actorId", "");
+                if (incomingActor.isEmpty()) throw new JSONException("The signed-in account identifier is missing.");
+                AuthorizedWorkspaceValidator.validate(incomingActor, launchHandoff);
+                if (handoff==null || handoff.trim().isEmpty()) {
+                    store.saveAuthorizedWorkspace(incomingActor, launchHandoff);
+                    handoff=store.getAuthorizedWorkspace();
+                } else {
+                    JSONObject persisted=new JSONObject(handoff);
+                    String persistedActor=persisted.optString("actorId", "");
+                    if (!incomingActor.equals(persistedActor)) {
+                        throw new JSONException("The signed-in account does not match this phone's saved offline workspace. Return to the portal to confirm the account before opening offline records.");
+                    }
+                }
+            }
+            if (handoff!=null && !handoff.trim().isEmpty()) {
+                JSONObject envelope=new JSONObject(handoff);
+                String actorId=envelope.optString("actorId", "");
+                if (actorId.isEmpty()) throw new JSONException("The cached account identifier is missing.");
+                AuthorizedWorkspaceValidator.validate(actorId, handoff);
+                if (store.getAuthorizedWorkspace()==null) store.saveAuthorizedWorkspace(actorId, handoff);
+                loadCachedWorkspace(handoff);
+                String paired=store.getSnapshotForActor(workspace.actorId);
+                String pairedSavedAt=store.getSavedAtForActor(workspace.actorId);
+                String workspaceSavedAt=store.getAuthorizedWorkspaceSavedAt();
+                if (paired!=null && OfflineSnapshotSelectionPolicy.shouldUsePairedSnapshot(true, pairedSavedAt, workspaceSavedAt)) {
+                    JSONObject refreshed=new JSONObject(paired);
+                    OfflineSnapshotValidator.validate(refreshed);
+                    offlineSnapshot=refreshed;
+                }
+            } else {
+                throw new JSONException("No validated offline workspace is available.");
+            }
+            store.close();
+            analytics=new NativeWorkspaceAnalytics(offlineSnapshot,cachedWorkspace); renderAuthorizedShell();
         } catch(Exception exception) { renderHandoffPending(exception.getMessage()); }
     }
 
@@ -59,7 +95,9 @@ public final class NativePortalActivity extends Activity {
 
     private void loadCachedWorkspace(String raw) throws Exception {
         if(raw==null || raw.trim().isEmpty()) throw new JSONException("No validated offline workspace is available.");
-        JSONObject envelope=new JSONObject(raw); cachedWorkspace=envelope.optJSONObject("workspace"); offlineSnapshot=envelope.optJSONObject("offlineSnapshot");
+        JSONObject envelope=new JSONObject(raw); String actorId=envelope.optString("actorId", "");
+        envelope=AuthorizedWorkspaceValidator.validate(actorId, raw);
+        cachedWorkspace=envelope.optJSONObject("workspace"); offlineSnapshot=envelope.optJSONObject("offlineSnapshot");
         if(cachedWorkspace==null || offlineSnapshot==null) throw new JSONException("The cached workspace is incomplete.");
         JSONObject nativeView=new JSONObject().put("me",cachedWorkspace.optJSONObject("me")).put("roleAccess",cachedWorkspace.optJSONObject("roleAccess"));
         workspace=NativeWorkspaceDto.parse(nativeView.toString()); NativeSessionStore.acceptActor(this,workspace.actorId);
