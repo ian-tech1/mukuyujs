@@ -87,3 +87,9 @@ A further audit found two remaining Android-only edge cases. Explicit local-data
 The concurrent-key recovery probe could also throw a second Keystore-open exception and mask the original key-generation/provider failure. The probe is now best-effort and preserves the original categorized generation diagnostic. A unit regression test also verifies that a stale Workspace callback after explicit local-data deletion instructs the user to reload the portal and authenticate again rather than presenting an unexplained generic encrypted-write error.
 
 Local static checks and Android XML parsing pass. Local Gradle remains unavailable in this sandbox because no Android SDK is installed (`SDK location not found`); GitHub Actions remains authoritative for Android compilation and instrumentation.
+
+## Third-pass authorization reliability repair
+
+The authorization bridge can execute during Android process startup or device resume, when a Keystore provider load may briefly fail even though the stable alias and database are intact. Keystore reads now use a bounded readiness retry with increasing short delays. The retry does not create a replacement key and still fails closed for a missing or invalid alias.
+
+Diagnostics now distinguish a permanently invalidated key or a locked phone from generic storage failure. These paths preserve the local database and explain that secure reauthentication is required; they do not erase ciphertext or pending edits.

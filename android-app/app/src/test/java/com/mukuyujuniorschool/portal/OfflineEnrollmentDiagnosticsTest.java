@@ -34,6 +34,15 @@ public final class OfflineEnrollmentDiagnosticsTest {
     }
 
     @Test
+    public void invalidatedKeyExplainsSecureRecoveryWithoutErasingLocalRecords() {
+        String diagnostic = OfflineEnrollmentDiagnostics.forException(new GeneralSecurityException(
+            "AndroidKeyStore key is permanently invalidated."));
+        assertTrue(diagnostic.contains("invalidated"));
+        assertTrue(diagnostic.contains("Existing local records were preserved"));
+        assertTrue(diagnostic.contains("sign in again"));
+    }
+
+    @Test
     public void unrelatedToastIsNotReplacedByEnrollmentDetails() {
         String original = "A document could not be downloaded.";
         assertEquals(original, OfflineEnrollmentDiagnostics.messageForToast(original, "private diagnostic"));
