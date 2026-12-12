@@ -40,6 +40,13 @@ import java.util.concurrent.TimeUnit;
  */
 public final class OfflineSyncWorker extends Worker {
     private static final String PORTAL_URL = "https://mukuyujs.vercel.app/";
+    /**
+     * One-time work and periodic refresh intentionally have different WorkManager
+     * names so both schedules can exist. They must still share one process lock:
+     * otherwise both workers can claim the same local-first row before either
+     * request reaches the server-backed Neon transaction.
+     */
+    private static final Object SYNC_EXECUTION_LOCK = new Object();
     private static final String UNIQUE_WORK_NAME = "mukuyu-offline-sync";
     private static final String UNIQUE_PERIODIC_WORK_NAME = "mukuyu-offline-periodic-sync";
     private static final int MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
@@ -85,6 +92,13 @@ public final class OfflineSyncWorker extends Worker {
     @NonNull
     @Override
     public Result doWork() {
+        synchronized (SYNC_EXECUTION_LOCK) {
+            return doWorkSerially();
+        }
+    }
+
+    @NonNull
+    private Result doWorkSerially() {
         if (!hasValidatedNetwork()) return Result.retry();
         OfflineCacheStore store = null;
         String attemptAt = null;

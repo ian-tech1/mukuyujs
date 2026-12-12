@@ -307,3 +307,7 @@ The implementation is complete when:
 - Offline status accurately distinguishes durable local storage from server synchronization.
 - Android CI passes, and physical Android 16 testing records actual results.
 - If the backend does not support the generic contract, the app clearly reports that generic operations are stored locally and are awaiting transport support rather than claiming automatic synchronization.
+
+## Android transport boundary
+
+Android Room is the local source of truth for encrypted cache rows and pending operations. Android must not connect directly to Neon or embed `DATABASE_URL`; all synchronization goes through the authenticated HTTPS `/api/offline-sync` route, whose server-side transaction is the Neon integration boundary. One-time and periodic WorkManager executions are serialized in the Android process so a local outbox row cannot be claimed by both schedules at once.
