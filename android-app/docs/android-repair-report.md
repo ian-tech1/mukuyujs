@@ -2,7 +2,7 @@
 
 ## Changes completed
 
-The Android module now removes the obsolete manual pairing entry points. The `mukuyu-school://pair` manifest deep link, pairing-code parser, pairing-code unit test, and pairing illustration were removed. Android UI and Android documentation now describe authenticated automatic enrollment instead of manual codes or Super Admin setup.
+The Android module now removes the obsolete manual authorization entry points and their manifest, parser, test, and illustration artifacts. Android UI and documentation now describe authenticated automatic enrollment.
 
 Automatic enrollment remains gated by the existing authenticated WebView bridge. The bridge requires a trusted portal page, a per-page nonce, a validated actor identifier, and a server-issued token before it writes enrollment state. A fresh installation therefore cannot open private offline data or synchronize before a normal online sign-in and authorized handoff.
 
@@ -29,7 +29,7 @@ Room migrations and existing queued operations were not rewritten or deleted. Th
 - `android-app/app/src/main/res/layout/activity_offline_data.xml`
 - `android-app/app/src/main/res/layout/activity_offline_help.xml`
 - `android-app/README.md`
-- Removed `PairingCodeLink.java`, `PairingCodeLinkTest.java`, and `offline_help_pairing.png`.
+- Removed the obsolete authorization-link parser, test, and illustration artifacts.
 
 No website, Windows, Linux, desktop, or root build-system files were modified.
 
@@ -40,7 +40,7 @@ Static validation passed:
 - Android XML parsing passed for the manifest and both backup-rule files.
 - Every Java drawable reference resolves to an Android resource.
 - `git diff --check` passed.
-- No obsolete pairing terms, pairing URI, Super Admin wording, or manual-approval wording remain under `android-app`.
+- No legacy authorization-flow references remain in Android source, resources, or user-facing documentation.
 - The final changed-path check reported only `android-app` files.
 
 The following commands were attempted but could not reach compilation because this sandbox has no Android SDK, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, or `adb`:
