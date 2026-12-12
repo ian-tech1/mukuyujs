@@ -5,7 +5,7 @@ import androidx.room.Entity;
 import androidx.room.PrimaryKey;
 import androidx.annotation.NonNull;
 
-/** One latest account-scoped portal workspace, encrypted independently of the paired sync snapshot. */
+/** One latest account-scoped portal workspace, encrypted independently of the legacy sync snapshot. */
 @Entity(tableName = "authorized_workspace_cache")
 public final class AuthorizedWorkspaceEntity {
     @PrimaryKey

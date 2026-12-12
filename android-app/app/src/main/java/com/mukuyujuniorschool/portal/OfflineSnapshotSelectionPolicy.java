@@ -5,17 +5,17 @@ import java.util.Date;
 import java.util.Locale;
 import java.util.TimeZone;
 
-/** Chooses a refreshed paired snapshot only when its account binding is verified and it is newer. */
+/** Chooses a refreshed offline snapshot only when its account binding is verified and it is newer. */
 final class OfflineSnapshotSelectionPolicy {
     private OfflineSnapshotSelectionPolicy() { }
 
-    static boolean shouldUsePairedSnapshot(boolean actorMatches, String pairedSavedAt, String workspaceSavedAt) {
-        if (!actorMatches || pairedSavedAt == null || pairedSavedAt.trim().isEmpty()) return false;
-        Long pairedTime = parse(pairedSavedAt);
-        if (pairedTime == null) return false;
+    static boolean shouldUseNewerOfflineSnapshot(boolean actorMatches, String snapshotSavedAt, String workspaceSavedAt) {
+        if (!actorMatches || snapshotSavedAt == null || snapshotSavedAt.trim().isEmpty()) return false;
+        Long snapshotTime = parse(snapshotSavedAt);
+        if (snapshotTime == null) return false;
         if (workspaceSavedAt == null || workspaceSavedAt.trim().isEmpty()) return true;
         Long workspaceTime = parse(workspaceSavedAt);
-        return workspaceTime != null && pairedTime > workspaceTime;
+        return workspaceTime != null && snapshotTime > workspaceTime;
     }
 
     private static Long parse(String value) {
