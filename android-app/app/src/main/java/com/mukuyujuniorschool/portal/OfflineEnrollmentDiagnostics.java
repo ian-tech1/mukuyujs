@@ -29,6 +29,9 @@ final class OfflineEnrollmentDiagnostics {
 
     static String forException(Exception exception) {
         String detail = exception == null ? null : exception.getMessage();
+        if (detail != null && detail.contains("local cache was cleared")) {
+            return "Offline data was cleared on this phone. Reload the school portal and sign in again before saving offline records.";
+        }
         if (detail != null && detail.contains("offline edits are pending")) {
             return "Offline changes for a different account are still pending. Sign in to that account and sync them before switching users.";
         }

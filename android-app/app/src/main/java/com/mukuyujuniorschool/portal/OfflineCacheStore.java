@@ -794,12 +794,14 @@ public final class OfflineCacheStore {
             dao.clearOperations();
             dao.clearState();
             dao.clearAuthorizedWorkspace();
-            try {
-                KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
-                keyStore.load(null);
-                if (keyStore.containsAlias(KEY_ALIAS)) keyStore.deleteEntry(KEY_ALIAS);
-            } catch (Exception exception) {
-                throw new GeneralSecurityException("Secure offline storage could not be cleared.", exception);
+            synchronized (KEY_LOCK) {
+                try {
+                    KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
+                    keyStore.load(null);
+                    if (keyStore.containsAlias(KEY_ALIAS)) keyStore.deleteEntry(KEY_ALIAS);
+                } catch (Exception exception) {
+                    throw new GeneralSecurityException("Secure offline storage could not be cleared.", exception);
+                }
             }
         }
     }
@@ -876,14 +878,27 @@ public final class OfflineCacheStore {
                 // A second app callback or process may have completed the same
                 // alias between the existence check and generation. Re-open it
                 // before reporting a write failure; never replace ciphertext.
-                SecretKey concurrent = getExistingKeyOrNull();
+                SecretKey concurrent = getExistingKeyAfterGenerationFailure();
                 if (concurrent != null) return concurrent;
                 throw new GeneralSecurityException("Android secure-storage key generation failed; existing encrypted data was preserved.", exception);
             } catch (Exception exception) {
-                SecretKey concurrent = getExistingKeyOrNull();
+                SecretKey concurrent = getExistingKeyAfterGenerationFailure();
                 if (concurrent != null) return concurrent;
                 throw new GeneralSecurityException("Android secure-storage key generation failed; existing encrypted data was preserved.", exception);
             }
+        }
+    }
+
+    /**
+     * A failed generation attempt must retain its original diagnostic. A second
+     * Keystore read is only a best-effort check for a concurrent creator and
+     * must not mask the generation/provider exception if that read also fails.
+     */
+    private static SecretKey getExistingKeyAfterGenerationFailure() {
+        try {
+            return getExistingKeyOrNull();
+        } catch (GeneralSecurityException ignored) {
+            return null;
         }
     }
 

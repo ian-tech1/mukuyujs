@@ -79,3 +79,11 @@ The repair serializes initialization of the stable Keystore alias, reopens the e
 Workspace-write failures now preserve a safe categorized diagnostic. Keystore generation failures, key-open failures, invalid encrypted records, and rejected workspace validation are reported separately without logging credentials, keys, tokens, or school data. Room writes remain transactional, and failed encryption does not replace the previous authorized workspace or queued edits.
 
 Added Android instrumentation coverage exercises concurrent workspace and token writes from separate store instances and verifies that the encrypted authorization remains readable afterward. GitHub Actions is the required SDK-backed test environment because this sandbox does not contain an Android SDK; local Gradle configuration stops before compilation with `SDK location not found`.
+
+## Second-pass reliability repair
+
+A further audit found two remaining Android-only edge cases. Explicit local-data deletion could delete the Keystore alias concurrently with an in-flight encryption operation because cleanup did not use the same key lock as encryption and decryption. Cleanup now shares the Keystore lock, so a deletion cannot interleave with key use.
+
+The concurrent-key recovery probe could also throw a second Keystore-open exception and mask the original key-generation/provider failure. The probe is now best-effort and preserves the original categorized generation diagnostic. A unit regression test also verifies that a stale Workspace callback after explicit local-data deletion instructs the user to reload the portal and authenticate again rather than presenting an unexplained generic encrypted-write error.
+
+Local static checks and Android XML parsing pass. Local Gradle remains unavailable in this sandbox because no Android SDK is installed (`SDK location not found`); GitHub Actions remains authoritative for Android compilation and instrumentation.
