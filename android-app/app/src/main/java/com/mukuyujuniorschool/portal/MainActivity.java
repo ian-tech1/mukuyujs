@@ -1238,7 +1238,7 @@ public class MainActivity extends Activity {
             if (!isTrustedPortalBridgePage()) return rejectEnrollment("untrusted page");
             if (nonce == null || !nonce.equals(workspaceCacheNonce)) return rejectEnrollment("stale page nonce");
             if (actorId == null || actorId.trim().isEmpty()) return rejectEnrollment("missing account identifier");
-            if (token == null || !token.matches("[A-Za-z0-9_-]{40,100}")) return rejectEnrollment("invalid token format");
+            if (!OfflineCacheStore.isValidOfflineSyncToken(token)) return rejectEnrollment("invalid token format");
             if (offlineCacheStore == null) return rejectEnrollment("encrypted store unavailable");
             try {
                 offlineCacheStore.saveTokenForActor(token, actorId);
