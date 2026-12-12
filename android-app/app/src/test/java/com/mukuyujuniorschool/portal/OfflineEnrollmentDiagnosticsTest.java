@@ -73,6 +73,16 @@ public final class OfflineEnrollmentDiagnosticsTest {
     }
 
     @Test
+    public void offlineSupportKeepsReadingAndEditingLocalButGatesSendingAndSync() {
+        assertTrue(OfflineSupport.canRunOffline(OfflineSupport.Feature.VIEW_MAIL));
+        assertTrue(OfflineSupport.canRunOffline(OfflineSupport.Feature.EDIT_MARKS));
+        assertFalse(OfflineSupport.canRunOffline(OfflineSupport.Feature.SEND_MAIL));
+        assertFalse(OfflineSupport.canRunOffline(OfflineSupport.Feature.SYNC));
+        assertTrue(OfflineSupport.offlineMessage(OfflineSupport.Feature.SEND_MAIL).contains("internet connection"));
+        assertTrue(OfflineSupport.offlineMessage(OfflineSupport.Feature.SYNC).contains("saved"));
+    }
+
+    @Test
     public void unrelatedToastIsNotReplacedByEnrollmentDetails() {
         String original = "A document could not be downloaded.";
         assertEquals(original, OfflineEnrollmentDiagnostics.messageForToast(original, "private diagnostic"));
