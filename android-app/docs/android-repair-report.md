@@ -59,3 +59,13 @@ The Android native offline surface still supports the existing approved cached g
 The server enrollment and `/api/offline-sync` contracts were not changed in this Android-only pass. Existing server authorization remains the source of truth for which school administrators and data groups may synchronize.
 
 A missing or invalid Keystore key is now detected without overwriting the database. Recovery requires the user to re-authenticate and obtain fresh authorized enrollment. The old ciphertext is retained for diagnostics or a supported recovery path; it is not silently erased.
+
+## Local-first outbox implementation update
+
+The generic outbox integration is now implemented for the entities already accepted by the current `/api/offline-sync` endpoint: `marks`, `dailyAttendance`, and `learnerTermNotes`. Android validates each encrypted row and translates it into the existing server `changes` schema. Unsupported entities are retained in Room with a blocked status and are never sent as unapproved JSON.
+
+Room version 8 adds a `claimed_at` lease. The worker claims generic rows before sending, returns claims to `pending` after transport or authorization failure, and acknowledges or marks conflicts only after the server response contains a matching entity/key result. Generic status changes are committed with the encrypted snapshot and legacy mark queue result. Explicit retry and discard store APIs are available for a future conflict-review surface. The native portal status now distinguishes generic pending, conflict, and awaiting-transport rows.
+
+Room migration 6→7 now backfills token and snapshot actor hashes from the single existing authorized workspace row when available. This preserves usable encrypted authorization across the actor-binding update without inferring identity from ciphertext or an unverified token.
+
+The current backend does not accept a separate `localFirstOperations` top-level field or an `operationId` field. The Android implementation therefore uses the compatible existing change contract and does not claim server-side operation-ID idempotency beyond the endpoint's entity/key/base-hash behavior. Duplicate generic entity/key rows are serialized so one request cannot contain duplicate records. Full generic operation-ID acknowledgement requires a future server contract change, which was intentionally excluded from this Android-only update.

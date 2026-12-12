@@ -34,8 +34,9 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Process-safe sync for the existing encrypted Room queue. It is deliberately
- * limited to the approved enrolled offline-sync contract; generic local-first
- * operations remain durable until their module transport is registered.
+ * limited to the approved enrolled offline-sync contract. Generic outbox rows
+ * for marks, daily attendance, and learner term notes are translated into that
+ * contract; other module rows remain durable and blocked until a transport is registered.
  */
 public final class OfflineSyncWorker extends Worker {
     private static final String PORTAL_URL = "https://mukuyujs.vercel.app/";
@@ -97,6 +98,8 @@ public final class OfflineSyncWorker extends Worker {
             String token = store.getTokenForActor(actorId);
             if (token == null || token.isEmpty()) return Result.success();
             JSONArray changes = store.getSyncChanges();
+            JSONArray genericChanges = store.prepareLocalFirstSyncChanges(actorId, 50);
+            for (int index = 0; index < genericChanges.length(); index++) changes.put(genericChanges.getJSONObject(index));
             if (!OfflineSyncPolicy.shouldSync(true, changes.length(), store.getSavedAtForActor(actorId),
                     System.currentTimeMillis(), SNAPSHOT_REFRESH_INTERVAL_MS)) return Result.success();
 
@@ -107,7 +110,13 @@ public final class OfflineSyncWorker extends Worker {
                 response = post(request, token);
             } catch (HttpException exception) {
                 if (exception.statusCode == 401) {
+                    store.releaseLocalFirstClaims("authorization_required");
                     store.clearToken();
+                    store.recordSyncFailure(attemptAt);
+                    return Result.success();
+                }
+                if (exception.statusCode == 400 || exception.statusCode == 403 || exception.statusCode == 413) {
+                    store.blockLocalFirstClaims("server_rejected_" + exception.statusCode);
                     store.recordSyncFailure(attemptAt);
                     return Result.success();
                 }
@@ -124,6 +133,7 @@ public final class OfflineSyncWorker extends Worker {
             committed = true;
             return Result.success();
         } catch (Exception exception) {
+            if (store != null) store.releaseLocalFirstClaims("retryable_sync_failure");
             if (store != null && attemptAt != null && !committed) store.recordSyncFailure(attemptAt);
             return Result.retry();
         } finally {

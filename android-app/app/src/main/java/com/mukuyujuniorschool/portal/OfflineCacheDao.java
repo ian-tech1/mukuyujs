@@ -91,21 +91,29 @@ public interface OfflineCacheDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     long insertLocalFirstOperation(LocalFirstOperationEntity operation);
 
-    @Query("SELECT * FROM local_first_operations WHERE (status = 'pending' OR status = 'failed') "
-        + "AND (next_attempt_at IS NULL OR next_attempt_at <= :now) ORDER BY created_at LIMIT :limit")
-    List<LocalFirstOperationEntity> getDueLocalFirstOperations(String now, int limit);
+    @Query("SELECT * FROM local_first_operations WHERE "
+        + "((status = 'pending' OR status = 'failed') AND (next_attempt_at IS NULL OR next_attempt_at <= :now)) "
+        + "OR (status = 'in_flight' AND claimed_at IS NOT NULL AND claimed_at <= :leaseExpiry) "
+        + "ORDER BY created_at LIMIT :limit")
+    List<LocalFirstOperationEntity> getDueLocalFirstOperations(String now, String leaseExpiry, int limit);
 
     @Query("SELECT * FROM local_first_operations WHERE operation_id = :operationId LIMIT 1")
     LocalFirstOperationEntity getLocalFirstOperation(String operationId);
 
+    @Query("SELECT * FROM local_first_operations WHERE status = 'in_flight'")
+    List<LocalFirstOperationEntity> getInFlightLocalFirstOperations();
+
     @Query("UPDATE local_first_operations SET status = :status, attempts = :attempts, "
-        + "next_attempt_at = :nextAttemptAt, updated_at = :updatedAt, last_error = :lastError "
+        + "next_attempt_at = :nextAttemptAt, claimed_at = :claimedAt, updated_at = :updatedAt, last_error = :lastError "
         + "WHERE operation_id = :operationId")
     int updateLocalFirstOperation(String operationId, String status, int attempts,
-                                  String nextAttemptAt, String updatedAt, String lastError);
+                                  String nextAttemptAt, String claimedAt, String updatedAt, String lastError);
 
     @Query("DELETE FROM local_first_operations WHERE status = 'acknowledged'")
     int pruneAcknowledgedLocalFirstOperations();
+
+    @Query("DELETE FROM local_first_operations WHERE operation_id = :operationId")
+    int deleteLocalFirstOperation(String operationId);
 
     @Query("SELECT COUNT(*) FROM local_first_operations WHERE status = :status")
     int countLocalFirstOperations(String status);
@@ -139,7 +147,11 @@ public interface OfflineCacheDao {
         if (workspace != null) saveAuthorizedWorkspace(workspace);
         for (Long id : deleteIds) deleteOperation(id);
         for (OfflinePendingOperationEntity operation : updatedOperations) saveOperation(operation);
-        boolean fullySuccessful = countOperations() == 0;
+        boolean fullySuccessful = countOperations() == 0
+            && countLocalFirstOperations("pending") == 0
+            && countLocalFirstOperations("in_flight") == 0
+            && countLocalFirstOperations("conflict") == 0
+            && countLocalFirstOperations("blocked") == 0;
         String status = fullySuccessful ? "completed" : "completed_with_pending";
         saveSyncCompleted(savedAt, status, fullySuccessful);
     }
@@ -149,6 +161,16 @@ public interface OfflineCacheDao {
                                            List<Long> deleteIds,
                                            List<OfflinePendingOperationEntity> updatedOperations,
                                            AuthorizedWorkspaceEntity workspace) {
+        return saveSyncResultForActor(snapshotCipher, savedAt, actorHash, deleteIds,
+            updatedOperations, java.util.Collections.emptyList(), workspace);
+    }
+
+    @Transaction
+    default boolean saveSyncResultForActor(byte[] snapshotCipher, String savedAt, String actorHash,
+                                           List<Long> deleteIds,
+                                           List<OfflinePendingOperationEntity> updatedOperations,
+                                           List<LocalFirstOperationEntity> localFirstUpdates,
+                                           AuthorizedWorkspaceEntity workspace) {
         AuthorizedWorkspaceEntity current = getAuthorizedWorkspace();
         if (actorHash == null || current == null || workspace == null
             || !actorHash.equals(current.actorHash) || !actorHash.equals(workspace.actorHash)) return false;
@@ -156,7 +178,15 @@ public interface OfflineCacheDao {
         saveAuthorizedWorkspace(workspace);
         for (Long id : deleteIds) deleteOperation(id);
         for (OfflinePendingOperationEntity operation : updatedOperations) saveOperation(operation);
-        boolean fullySuccessful = countOperations() == 0;
+        for (LocalFirstOperationEntity operation : localFirstUpdates) {
+            updateLocalFirstOperation(operation.operationId, operation.status, operation.attempts,
+                operation.nextAttemptAt, operation.claimedAt, operation.updatedAt, operation.lastError);
+        }
+        boolean fullySuccessful = countOperations() == 0
+            && countLocalFirstOperations("pending") == 0
+            && countLocalFirstOperations("in_flight") == 0
+            && countLocalFirstOperations("conflict") == 0
+            && countLocalFirstOperations("blocked") == 0;
         String status = fullySuccessful ? "completed" : "completed_with_pending";
         saveSyncCompleted(savedAt, status, fullySuccessful);
         return true;
