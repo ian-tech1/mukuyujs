@@ -41,6 +41,13 @@ final class OfflineEnrollmentDiagnostics {
         if (detail != null && detail.contains("key could not be opened")) {
             return "Android could not open its existing secure storage key. Existing local records were preserved; sign in again after restarting the phone.";
         }
+        if (detail != null && (detail.toLowerCase(java.util.Locale.ROOT).contains("permanently invalidated")
+            || detail.toLowerCase(java.util.Locale.ROOT).contains("key is invalid"))) {
+            return "The phone's secure storage key changed or was invalidated by a device-security change. Existing local records were preserved; reconnect and sign in again to recover securely.";
+        }
+        if (detail != null && detail.toLowerCase(java.util.Locale.ROOT).contains("user not authenticated")) {
+            return "Unlock the phone, reopen the app, and sign in again so Android can use secure offline storage.";
+        }
         if (detail != null && (detail.contains("encrypted offline cache is invalid")
             || detail.contains("encrypted offline cache is incomplete"))) {
             return "Existing encrypted offline data could not be verified. It was preserved; reconnect and sign in again without clearing the app data.";

@@ -2,6 +2,7 @@ package com.mukuyujuniorschool.portal;
 
 import android.content.Context;
 import android.os.StatFs;
+import android.os.SystemClock;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Log;
@@ -40,6 +41,8 @@ public final class OfflineCacheStore {
     private static final Object KEY_LOCK = new Object();
     private static final int CRYPTO_FORMAT_VERSION = 1;
     private static final int IV_BYTES = 12;
+    private static final int KEYSTORE_READY_ATTEMPTS = 3;
+    private static final long KEYSTORE_READY_RETRY_MS = 75L;
     private static final int MAX_MODULE_BYTES = 4 * 1024 * 1024;
     private static final java.util.Set<String> AUTHORIZED_MODULE_KEYS = new java.util.HashSet<>(Arrays.asList(
         "newsletters_inbox", "newsletters_sent", "communications_inbox", "communications_sent",
@@ -860,7 +863,7 @@ public final class OfflineCacheStore {
 
     private static SecretKey getOrCreateKey() throws GeneralSecurityException {
         synchronized (KEY_LOCK) {
-            SecretKey existing = getExistingKeyOrNull();
+            SecretKey existing = getExistingKeyWithRetry();
             if (existing != null) return existing;
             try {
                 KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
@@ -896,7 +899,7 @@ public final class OfflineCacheStore {
      */
     private static SecretKey getExistingKeyAfterGenerationFailure() {
         try {
-            return getExistingKeyOrNull();
+            return getExistingKeyWithRetry();
         } catch (GeneralSecurityException ignored) {
             return null;
         }
@@ -904,9 +907,32 @@ public final class OfflineCacheStore {
 
     /** Never creates a replacement key while reading. Missing/corrupt keys preserve the database for recovery. */
     private static SecretKey getExistingKey() throws GeneralSecurityException {
-        SecretKey key = getExistingKeyOrNull();
+        SecretKey key = getExistingKeyWithRetry();
         if (key == null) throw new GeneralSecurityException("The Android secure-storage key is unavailable; local encrypted data was preserved.");
         return key;
+    }
+
+    /**
+     * Android Keystore can briefly reject a provider load while the process is
+     * starting or the device is resuming. Retry only that read operation; a
+     * missing alias still returns null and an invalid existing alias still
+     * fails closed after the bounded retry window.
+     */
+    private static SecretKey getExistingKeyWithRetry() throws GeneralSecurityException {
+        GeneralSecurityException lastFailure = null;
+        for (int attempt = 0; attempt < KEYSTORE_READY_ATTEMPTS; attempt++) {
+            try {
+                return getExistingKeyOrNull();
+            } catch (GeneralSecurityException failure) {
+                lastFailure = failure;
+                if (attempt + 1 < KEYSTORE_READY_ATTEMPTS) {
+                    SystemClock.sleep(KEYSTORE_READY_RETRY_MS * (attempt + 1));
+                }
+            }
+        }
+        throw lastFailure == null
+            ? new GeneralSecurityException("The Android secure-storage key could not be opened; local encrypted data was preserved.")
+            : lastFailure;
     }
 
     private static SecretKey getExistingKeyOrNull() throws GeneralSecurityException {
