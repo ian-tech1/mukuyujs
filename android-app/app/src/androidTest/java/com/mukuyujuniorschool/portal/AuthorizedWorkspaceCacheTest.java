@@ -56,11 +56,11 @@ public final class AuthorizedWorkspaceCacheTest {
         JSONObject first = payload("staff-129");
         String firstJson = first.toString();
         String pairedSnapshot = "{\"paired\":true}";
-        String pairingToken = "pairing-token-test";
+        String enrollmentToken = "enrollment-token-test";
         try {
             store.saveAuthorizedWorkspace("staff-129", firstJson);
             store.saveSnapshot(pairedSnapshot, "2026-12-01T00:00:00Z", store.getCurrentAuthorizedActorHash());
-            store.saveToken(pairingToken);
+            store.saveToken(enrollmentToken);
             String saved = store.getAuthorizedWorkspace();
             assertNotNull(saved);
 
@@ -76,7 +76,7 @@ public final class AuthorizedWorkspaceCacheTest {
             OfflineCacheStore reopened = new OfflineCacheStore(context);
             assertEquals(saved, reopened.getAuthorizedWorkspace());
             assertEquals(pairedSnapshot, reopened.getSnapshot());
-            assertEquals(pairingToken, reopened.getToken());
+            assertEquals(enrollmentToken, reopened.getToken());
             assertTrue(reopened.getAuthorizedWorkspaceSavedAt() != null);
         } finally {
             store.forgetAll();
@@ -109,7 +109,7 @@ public final class AuthorizedWorkspaceCacheTest {
         OfflineCacheStore store = new OfflineCacheStore(context);
         store.forgetAll();
         try {
-            String legacyToken = "legacy-pairing-token";
+            String legacyToken = "legacy-enrollment-token";
             try {
                 store.saveSnapshot("{\"legacy\":true}", "2026-12-01T00:00:00Z", null);
                 fail("A snapshot must not be restored without a verified account workspace.");
