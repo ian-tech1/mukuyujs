@@ -12,6 +12,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import java.io.File;
 import java.security.KeyStore;
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -128,9 +129,19 @@ public final class AuthorizedWorkspaceCacheTest {
                 }
                 cipher[cipher.length - 1] ^= 1;
                 raw.execSQL("UPDATE authorized_workspace_cache SET payload_cipher = ? WHERE id = 1", new Object[]{cipher});
+                try (Cursor updated = raw.rawQuery("SELECT payload_cipher FROM authorized_workspace_cache WHERE id = 1", null)) {
+                    assertTrue(updated.moveToFirst());
+                    assertArrayEquals("The modified ciphertext must be persisted before it is read.", cipher, updated.getBlob(0));
+                }
             } finally {
                 raw.close();
             }
+            java.lang.reflect.Field databaseField = OfflineCacheStore.class.getDeclaredField("databaseInstance");
+            databaseField.setAccessible(true);
+            OfflineRoomDatabase activeDatabase = (OfflineRoomDatabase) databaseField.get(null);
+            if (activeDatabase != null) activeDatabase.close();
+            databaseField.set(null, null);
+            store = new OfflineCacheStore(context);
             try {
                 store.getAuthorizedWorkspace();
                 fail("AES-GCM authentication must reject modified ciphertext.");
