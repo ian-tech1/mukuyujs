@@ -31,11 +31,13 @@ import javax.crypto.spec.GCMParameterSpec;
 
 /** Room-backed encrypted snapshot, offline authorization token and durable offline mark queue. */
 public final class OfflineCacheStore {
+    private static final Object KEY_LOCK = new Object();
     private static final Object AUTHORIZED_WORKSPACE_LOCK = new Object();
     private static long authorizedWorkspaceGeneration;
     private static final String DB_NAME = "mukuyu_offline_cache.db";
     private static final String KEY_ALIAS = "mukuyu.offline.cache.v1";
     private static final int IV_BYTES = 12;
+    private static final int CIPHERTEXT_FORMAT_VERSION = 1;
     private static final int MAX_MODULE_BYTES = 4 * 1024 * 1024;
     private static final java.util.Set<String> AUTHORIZED_MODULE_KEYS = new java.util.HashSet<>(Arrays.asList(
         "newsletters_inbox", "newsletters_sent", "communications_inbox", "communications_sent",
@@ -189,7 +191,7 @@ public final class OfflineCacheStore {
         return currentActorHash.equals(state.snapshotActorHash) ? decrypt(state.snapshotCipher) : null;
     }
 
-    /** Read only a paired snapshot whose persisted actor binding matches this authorized account. */
+    /** Read only an offline snapshot whose persisted actor binding matches this authorized account. */
     public synchronized String getSnapshotForActor(String actorId) throws Exception {
         if (actorId == null || actorId.trim().isEmpty()) return null;
         String expectedHash = hashActorId(actorId);
@@ -277,13 +279,13 @@ public final class OfflineCacheStore {
             String actorHash = hashActorId(actorId);
             AuthorizedWorkspaceEntity current = dao.getAuthorizedWorkspace();
             if (current != null && !actorHash.equals(current.actorHash) && dao.countOperations() > 0) {
-                throw new GeneralSecurityException("The signed-in account changed while paired edits are pending. The existing workspace and queued edits were preserved.");
+                throw new GeneralSecurityException("The signed-in account changed while offline edits are pending. The existing workspace and queued edits were preserved.");
             }
             String timestamp = currentTimestamp();
             byte[] encrypted = encrypt(workspace.toString());
             if (!dao.saveWorkspaceWithoutSwitchingPendingEdits(
                     new AuthorizedWorkspaceEntity(1, actorHash, encrypted, timestamp))) {
-                throw new GeneralSecurityException("The signed-in account changed while paired edits were pending. The existing workspace and queued edits were preserved.");
+                throw new GeneralSecurityException("The signed-in account changed while offline edits were pending. The existing workspace and queued edits were preserved.");
             }
             // Do not let the caller report an offline-ready state until the encrypted
             // row can be decrypted and validated again from Room.
@@ -658,15 +660,15 @@ public final class OfflineCacheStore {
     public synchronized void forgetAll() throws GeneralSecurityException {
         synchronized (AUTHORIZED_WORKSPACE_LOCK) {
             authorizedWorkspaceGeneration++;
-            dao.clearOperations();
-            dao.clearState();
-            dao.clearAuthorizedWorkspace();
-            try {
-                KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
-                keyStore.load(null);
-                if (keyStore.containsAlias(KEY_ALIAS)) keyStore.deleteEntry(KEY_ALIAS);
-            } catch (Exception exception) {
-                throw new GeneralSecurityException("Secure offline storage could not be cleared.", exception);
+            dao.clearAllEncryptedData();
+            synchronized (KEY_LOCK) {
+                try {
+                    KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
+                    keyStore.load(null);
+                    if (keyStore.containsAlias(KEY_ALIAS)) keyStore.deleteEntry(KEY_ALIAS);
+                } catch (Exception exception) {
+                    throw new GeneralSecurityException("Offline records were deleted, but the unused Android Keystore key could not be removed.", exception);
+                }
             }
         }
     }
@@ -698,45 +700,70 @@ public final class OfflineCacheStore {
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey());
         byte[] iv = cipher.getIV();
         byte[] ciphertext = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
-        byte[] combined = new byte[1 + iv.length + ciphertext.length];
-        combined[0] = (byte) iv.length;
-        System.arraycopy(iv, 0, combined, 1, iv.length);
-        System.arraycopy(ciphertext, 0, combined, 1 + iv.length, ciphertext.length);
+        if (iv == null || iv.length != IV_BYTES) throw new GeneralSecurityException("The Android encryption provider returned an invalid GCM IV.");
+        byte[] combined = new byte[2 + iv.length + ciphertext.length];
+        combined[0] = (byte) CIPHERTEXT_FORMAT_VERSION;
+        combined[1] = (byte) iv.length;
+        System.arraycopy(iv, 0, combined, 2, iv.length);
+        System.arraycopy(ciphertext, 0, combined, 2 + iv.length, ciphertext.length);
         return combined;
     }
 
     private static String decrypt(byte[] combined) throws GeneralSecurityException {
-        if (combined.length < 1 + IV_BYTES + 16) throw new GeneralSecurityException("The encrypted offline cache is incomplete.");
-        int ivLength = combined[0] & 0xff;
-        if (ivLength != IV_BYTES || combined.length <= 1 + ivLength) throw new GeneralSecurityException("The encrypted offline cache is invalid.");
-        byte[] iv = Arrays.copyOfRange(combined, 1, 1 + ivLength);
-        byte[] ciphertext = Arrays.copyOfRange(combined, 1 + ivLength, combined.length);
+        if (combined == null || combined.length < 1 + IV_BYTES + 16) throw new GeneralSecurityException("The encrypted offline cache is incomplete.");
+        int first = combined[0] & 0xff;
+        int ivLength;
+        int headerBytes;
+        if (first == CIPHERTEXT_FORMAT_VERSION) {
+            if (combined.length < 2 + IV_BYTES + 16) throw new GeneralSecurityException("The encrypted offline cache is incomplete.");
+            ivLength = combined[1] & 0xff;
+            headerBytes = 2;
+        } else if (first == IV_BYTES) {
+            // Continue reading legacy [iv-length][iv][ciphertext+tag] rows in place.
+            ivLength = first;
+            headerBytes = 1;
+        } else {
+            throw new GeneralSecurityException("The encrypted offline cache uses an unsupported format version.");
+        }
+        if (ivLength != IV_BYTES || combined.length < headerBytes + ivLength + 16) throw new GeneralSecurityException("The encrypted offline cache is invalid.");
+        byte[] iv = Arrays.copyOfRange(combined, headerBytes, headerBytes + ivLength);
+        byte[] ciphertext = Arrays.copyOfRange(combined, headerBytes + ivLength, combined.length);
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), new GCMParameterSpec(128, iv));
         return new String(cipher.doFinal(ciphertext), StandardCharsets.UTF_8);
     }
 
     private static SecretKey getOrCreateKey() throws GeneralSecurityException {
-        KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
-        try {
-            keyStore.load(null);
-            if (keyStore.containsAlias(KEY_ALIAS)) {
-                java.security.Key key = keyStore.getKey(KEY_ALIAS, null);
-                if (key instanceof SecretKey) return (SecretKey) key;
+        synchronized (KEY_LOCK) {
+            KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
+            try {
+                keyStore.load(null);
+                if (keyStore.containsAlias(KEY_ALIAS)) {
+                    java.security.Key key = keyStore.getKey(KEY_ALIAS, null);
+                    if (key instanceof SecretKey) return (SecretKey) key;
+                    // Never replace an existing alias: old ciphertext would become unrecoverable.
+                    throw new GeneralSecurityException("The Android Keystore entry exists but its AES key cannot be recovered.");
+                }
+                OfflineRoomDatabase database = databaseInstance;
+                if (database != null && database.isOpen() && database.cacheDao().hasEncryptedPayloads() != 0) {
+                    // A missing key with existing ciphertext is key loss, not a fresh install.
+                    // Keep all rows untouched and require recovery rather than changing their key.
+                    throw new GeneralSecurityException("The Android Keystore key is missing while encrypted offline data still exists. Existing records and queued changes were preserved, but this app cannot recover them without the original key. Keep app storage intact and contact school support; signing in will not restore these local records.");
+                }
+                KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+                generator.init(new KeyGenParameterSpec.Builder(KEY_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setRandomizedEncryptionRequired(true)
+                    .setKeySize(256)
+                    .build());
+                return generator.generateKey();
+            } catch (GeneralSecurityException exception) {
+                throw exception;
+            } catch (Exception exception) {
+                throw new GeneralSecurityException("Secure offline storage is unavailable on this device.", exception);
             }
-            KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
-            generator.init(new KeyGenParameterSpec.Builder(KEY_ALIAS,
-                KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setRandomizedEncryptionRequired(true)
-                .setKeySize(256)
-                .build());
-            return generator.generateKey();
-        } catch (GeneralSecurityException exception) {
-            throw exception;
-        } catch (Exception exception) {
-            throw new GeneralSecurityException("Secure offline storage is unavailable on this device.", exception);
         }
     }
 }

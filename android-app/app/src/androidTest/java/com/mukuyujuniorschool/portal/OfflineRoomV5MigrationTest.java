@@ -24,7 +24,7 @@ public final class OfflineRoomV5MigrationTest {
         File parent = path.getParentFile();
         if (parent != null) parent.mkdirs();
         byte[] tokenCipher = new byte[]{41, 9, 7, 3};
-        byte[] pairedSnapshot = new byte[]{82, 6, 2, 1};
+        byte[] offlineSnapshotBytes = new byte[]{82, 6, 2, 1};
         byte[] pendingCipher = new byte[]{13, 27, 31};
         String downloadedAt = "2026-12-01T10:15:00Z";
         SQLiteDatabase v4 = SQLiteDatabase.openOrCreateDatabase(path, null);
@@ -35,7 +35,7 @@ public final class OfflineRoomV5MigrationTest {
         v4.execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)");
         v4.execSQL("INSERT INTO room_master_table (id, identity_hash) VALUES (42, '9a6d65d4fe4f66a9391b8ad0aee7c72b')");
         v4.execSQL("INSERT INTO offline_state (id, token_cipher, snapshot_cipher, saved_at) VALUES (1, ?, ?, ?)",
-            new Object[]{tokenCipher, pairedSnapshot, downloadedAt});
+            new Object[]{tokenCipher, offlineSnapshotBytes, downloadedAt});
         v4.execSQL("INSERT INTO offline_database_info (id, initialized_at, last_sync_attempt_at, last_successful_sync_at, last_sync_status) VALUES (1, '2026-11-30T09:00:00Z', ?, ?, 'completed_with_pending')",
             new Object[]{downloadedAt, "2026-11-30T09:00:00Z"});
         v4.execSQL("INSERT INTO offline_pending_operations (id, payload_cipher, status, updated_at) VALUES (12, ?, 'pending', ?)",
@@ -52,7 +52,7 @@ public final class OfflineRoomV5MigrationTest {
             assertEquals(7, database.getOpenHelper().getReadableDatabase().getVersion());
             assertArrayEquals(tokenCipher, state.tokenCipher);
             assertNull(state.tokenActorHash);
-            assertArrayEquals(pairedSnapshot, state.snapshotCipher);
+            assertArrayEquals(offlineSnapshotBytes, state.snapshotCipher);
             assertNull(state.snapshotActorHash);
             assertEquals(downloadedAt, state.savedAt);
             assertEquals(12, dao.getOperations().get(0).id);
@@ -62,7 +62,7 @@ public final class OfflineRoomV5MigrationTest {
             assertNull(state.tokenActorHash);
             assertNull(state.snapshotActorHash);
             assertArrayEquals(tokenCipher, state.tokenCipher);
-            assertArrayEquals(pairedSnapshot, state.snapshotCipher);
+            assertArrayEquals(offlineSnapshotBytes, state.snapshotCipher);
             assertNull(dao.getAuthorizedWorkspace());
             assertEquals("completed_with_pending", dao.getLastSyncStatus());
             assertTrue(OfflineRoomDatabase.integrityCheckOk(database.getOpenHelper().getReadableDatabase()));

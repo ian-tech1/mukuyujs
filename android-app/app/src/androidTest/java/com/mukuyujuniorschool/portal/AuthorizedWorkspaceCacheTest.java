@@ -1,6 +1,8 @@
 package com.mukuyujuniorschool.portal;
 
 import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.runner.AndroidJUnit4;
 import org.json.JSONArray;
@@ -8,7 +10,11 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import java.io.File;
+import java.security.KeyStore;
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -49,18 +55,146 @@ public final class AuthorizedWorkspaceCacheTest {
     }
 
     @Test
-    public void rejectedHandoffKeepsPreviousEncryptedWorkspaceAndPairedDataUntouched() throws Exception {
+    public void missingKeystoreKeyIsNotRegeneratedWhenEncryptedWorkspaceExists() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        OfflineCacheStore store = new OfflineCacheStore(context);
+        store.forgetAll();
+        try {
+            store.saveAuthorizedWorkspace("staff-129", payload("staff-129").toString());
+            long databaseBytesBefore = context.getDatabasePath("mukuyu_offline_cache.db").length();
+
+            KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
+            keyStore.load(null);
+            keyStore.deleteEntry("mukuyu.offline.cache.v1");
+
+            try {
+                store.getAuthorizedWorkspace();
+                fail("A missing key must not be replaced while encrypted data exists.");
+            } catch (java.security.GeneralSecurityException expected) {
+                assertTrue(expected.getMessage().contains("key is missing"));
+            }
+            keyStore.load(null);
+            assertFalse("The missing key must remain missing until explicit recovery.", keyStore.containsAlias("mukuyu.offline.cache.v1"));
+            assertEquals(databaseBytesBefore, context.getDatabasePath("mukuyu_offline_cache.db").length());
+        } finally {
+            store.forgetAll();
+        }
+    }
+
+    @Test
+    public void legacyCiphertextEnvelopeRemainsReadable() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        OfflineCacheStore store = new OfflineCacheStore(context);
+        store.forgetAll();
+        String original = payload("staff-129").toString();
+        try {
+            store.saveAuthorizedWorkspace("staff-129", original);
+            File databaseFile = context.getDatabasePath("mukuyu_offline_cache.db");
+            SQLiteDatabase raw = SQLiteDatabase.openDatabase(databaseFile.getPath(), null, SQLiteDatabase.OPEN_READWRITE);
+            try {
+                byte[] versioned;
+                try (Cursor cursor = raw.rawQuery("SELECT payload_cipher FROM authorized_workspace_cache WHERE id = 1", null)) {
+                    assertTrue(cursor.moveToFirst());
+                    versioned = cursor.getBlob(0);
+                }
+                assertEquals(1, versioned[0] & 0xff);
+                assertEquals(12, versioned[1] & 0xff);
+                byte[] legacy = new byte[versioned.length - 1];
+                legacy[0] = versioned[1];
+                System.arraycopy(versioned, 2, legacy, 1, versioned.length - 2);
+                raw.execSQL("UPDATE authorized_workspace_cache SET payload_cipher = ? WHERE id = 1", new Object[]{legacy});
+            } finally {
+                raw.close();
+            }
+            assertEquals(original, store.getAuthorizedWorkspace());
+        } finally {
+            store.forgetAll();
+        }
+    }
+
+    @Test
+    public void tamperedCiphertextIsRejectedWithoutDeletingTheEncryptedRow() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        OfflineCacheStore store = new OfflineCacheStore(context);
+        store.forgetAll();
+        try {
+            store.saveAuthorizedWorkspace("staff-129", payload("staff-129").toString());
+            File databaseFile = context.getDatabasePath("mukuyu_offline_cache.db");
+            SQLiteDatabase raw = SQLiteDatabase.openDatabase(databaseFile.getPath(), null, SQLiteDatabase.OPEN_READWRITE);
+            byte[] cipher;
+            try {
+                try (Cursor cursor = raw.rawQuery("SELECT payload_cipher FROM authorized_workspace_cache WHERE id = 1", null)) {
+                    assertTrue(cursor.moveToFirst());
+                    cipher = cursor.getBlob(0);
+                }
+                cipher[cipher.length - 1] ^= 1;
+                raw.execSQL("UPDATE authorized_workspace_cache SET payload_cipher = ? WHERE id = 1", new Object[]{cipher});
+                try (Cursor updated = raw.rawQuery("SELECT payload_cipher FROM authorized_workspace_cache WHERE id = 1", null)) {
+                    assertTrue(updated.moveToFirst());
+                    assertArrayEquals("The modified ciphertext must be persisted before it is read.", cipher, updated.getBlob(0));
+                }
+            } finally {
+                raw.close();
+            }
+            java.lang.reflect.Field databaseField = OfflineCacheStore.class.getDeclaredField("databaseInstance");
+            databaseField.setAccessible(true);
+            OfflineRoomDatabase activeDatabase = (OfflineRoomDatabase) databaseField.get(null);
+            if (activeDatabase != null) activeDatabase.close();
+            databaseField.set(null, null);
+            store = new OfflineCacheStore(context);
+            try {
+                store.getAuthorizedWorkspace();
+                fail("AES-GCM authentication must reject modified ciphertext.");
+            } catch (java.security.GeneralSecurityException expected) {
+                assertTrue(expected.getMessage() != null);
+            }
+            raw = SQLiteDatabase.openDatabase(databaseFile.getPath(), null, SQLiteDatabase.OPEN_READONLY);
+            try (Cursor cursor = raw.rawQuery("SELECT payload_cipher FROM authorized_workspace_cache WHERE id = 1", null)) {
+                assertTrue(cursor.moveToFirst());
+                assertTrue(cursor.getBlob(0).length > 16);
+            } finally {
+                raw.close();
+            }
+        } finally {
+            store.forgetAll();
+        }
+    }
+
+    @Test
+    public void forgetAllRemovesPendingGenericOutboxAndEncryptedWorkspace() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        OfflineCacheStore store = new OfflineCacheStore(context);
+        store.forgetAll();
+        try {
+            store.saveAuthorizedWorkspace("staff-129", payload("staff-129").toString());
+            store.enqueueLocalFirstOperation("school-1", "staff-129", "learner", "learner-7",
+                "update", new JSONObject().put("name", "Test only"), null, null);
+            assertEquals(1, store.countLocalFirstOperations("pending"));
+            assertNotNull(store.getAuthorizedWorkspace());
+
+            store.forgetAll();
+
+            assertEquals(0, store.countLocalFirstOperations("pending"));
+            assertNull(store.getAuthorizedWorkspace());
+            assertEquals(0, store.pendingOperationCount());
+        } finally {
+            store.forgetAll();
+        }
+    }
+
+    @Test
+    public void rejectedHandoffKeepsPreviousEncryptedWorkspaceAndOfflineDataUntouched() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         OfflineCacheStore store = new OfflineCacheStore(context);
         store.forgetAll();
         JSONObject first = payload("staff-129");
         String firstJson = first.toString();
-        String pairedSnapshot = "{\"paired\":true}";
-        String pairingToken = "pairing-token-test";
+        String offlineSnapshot = "{\"offline\":true}";
+        String enrollmentToken = "enrollment-token-test";
         try {
             store.saveAuthorizedWorkspace("staff-129", firstJson);
-            store.saveSnapshot(pairedSnapshot, "2026-12-01T00:00:00Z", store.getCurrentAuthorizedActorHash());
-            store.saveToken(pairingToken);
+            store.saveSnapshot(offlineSnapshot, "2026-12-01T00:00:00Z", store.getCurrentAuthorizedActorHash());
+            store.saveToken(enrollmentToken);
             String saved = store.getAuthorizedWorkspace();
             assertNotNull(saved);
 
@@ -75,8 +209,8 @@ public final class AuthorizedWorkspaceCacheTest {
 
             OfflineCacheStore reopened = new OfflineCacheStore(context);
             assertEquals(saved, reopened.getAuthorizedWorkspace());
-            assertEquals(pairedSnapshot, reopened.getSnapshot());
-            assertEquals(pairingToken, reopened.getToken());
+            assertEquals(offlineSnapshot, reopened.getSnapshot());
+            assertEquals(enrollmentToken, reopened.getToken());
             assertTrue(reopened.getAuthorizedWorkspaceSavedAt() != null);
         } finally {
             store.forgetAll();
@@ -109,7 +243,7 @@ public final class AuthorizedWorkspaceCacheTest {
         OfflineCacheStore store = new OfflineCacheStore(context);
         store.forgetAll();
         try {
-            String legacyToken = "legacy-pairing-token";
+            String legacyToken = "legacy-enrollment-token";
             try {
                 store.saveSnapshot("{\"legacy\":true}", "2026-12-01T00:00:00Z", null);
                 fail("A snapshot must not be restored without a verified account workspace.");
@@ -147,7 +281,7 @@ public final class AuthorizedWorkspaceCacheTest {
                 store.saveRestoredSnapshot("{\"foreign\":true}", "2026-12-02T00:00:00Z", otherActorHash);
                 fail("A backup for another account must not replace this account's snapshot.");
             } catch (java.security.GeneralSecurityException expected) {
-                // The comparison and write gate preserve the current paired snapshot.
+                // The comparison and write gate preserve the current offline snapshot.
             }
             assertEquals("{\"current\":true}", store.getSnapshotForActor("staff-129"));
 

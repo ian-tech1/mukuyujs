@@ -8,31 +8,31 @@ import static org.junit.Assert.assertTrue;
 public final class OfflineSnapshotSelectionPolicyTest {
     @Test
     public void newerSnapshotForTheSameActorIsSelected() {
-        assertTrue(OfflineSnapshotSelectionPolicy.shouldUsePairedSnapshot(
+        assertTrue(OfflineSnapshotSelectionPolicy.shouldUseNewerOfflineSnapshot(
             true, "2026-12-11T12:30:00Z", "2026-12-11T12:00:00Z"));
     }
 
     @Test
     public void otherActorSnapshotIsNeverSelected() {
-        assertFalse(OfflineSnapshotSelectionPolicy.shouldUsePairedSnapshot(
+        assertFalse(OfflineSnapshotSelectionPolicy.shouldUseNewerOfflineSnapshot(
             false, "2026-12-11T12:30:00Z", "2026-12-11T12:00:00Z"));
     }
 
     @Test
     public void olderOrSameAgeSnapshotDoesNotOverrideWorkspace() {
-        assertFalse(OfflineSnapshotSelectionPolicy.shouldUsePairedSnapshot(
+        assertFalse(OfflineSnapshotSelectionPolicy.shouldUseNewerOfflineSnapshot(
             true, "2026-12-11T11:59:59Z", "2026-12-11T12:00:00Z"));
-        assertFalse(OfflineSnapshotSelectionPolicy.shouldUsePairedSnapshot(
+        assertFalse(OfflineSnapshotSelectionPolicy.shouldUseNewerOfflineSnapshot(
             true, "2026-12-11T12:00:00Z", "2026-12-11T12:00:00Z"));
     }
 
     @Test
     public void missingWorkspaceTimeAllowsVerifiedSnapshotButInvalidTimeDoesNot() {
-        assertTrue(OfflineSnapshotSelectionPolicy.shouldUsePairedSnapshot(
+        assertTrue(OfflineSnapshotSelectionPolicy.shouldUseNewerOfflineSnapshot(
             true, "2026-12-11T12:00:00Z", null));
-        assertFalse(OfflineSnapshotSelectionPolicy.shouldUsePairedSnapshot(
+        assertFalse(OfflineSnapshotSelectionPolicy.shouldUseNewerOfflineSnapshot(
             true, "not-a-date", null));
-        assertFalse(OfflineSnapshotSelectionPolicy.shouldUsePairedSnapshot(
+        assertFalse(OfflineSnapshotSelectionPolicy.shouldUseNewerOfflineSnapshot(
             true, "2026-12-11T12:00:00Z", "invalid"));
     }
 }

@@ -72,11 +72,11 @@ public final class NativePortalActivity extends Activity {
                 AuthorizedWorkspaceValidator.validate(actorId, handoff);
                 if (store.getAuthorizedWorkspace()==null) store.saveAuthorizedWorkspace(actorId, handoff);
                 loadCachedWorkspace(handoff);
-                String paired=store.getSnapshotForActor(workspace.actorId);
-                String pairedSavedAt=store.getSavedAtForActor(workspace.actorId);
+                String cachedSnapshot=store.getSnapshotForActor(workspace.actorId);
+                String cachedSnapshotSavedAt=store.getSavedAtForActor(workspace.actorId);
                 String workspaceSavedAt=store.getAuthorizedWorkspaceSavedAt();
-                if (paired!=null && OfflineSnapshotSelectionPolicy.shouldUsePairedSnapshot(true, pairedSavedAt, workspaceSavedAt)) {
-                    JSONObject refreshed=new JSONObject(paired);
+                if (cachedSnapshot!=null && OfflineSnapshotSelectionPolicy.shouldUseNewerOfflineSnapshot(true, cachedSnapshotSavedAt, workspaceSavedAt)) {
+                    JSONObject refreshed=new JSONObject(cachedSnapshot);
                     OfflineSnapshotValidator.validate(refreshed);
                     offlineSnapshot=refreshed;
                 }

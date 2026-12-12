@@ -68,7 +68,7 @@ public abstract class OfflineRoomDatabase extends RoomDatabase {
         }
     };
 
-    /** Add the normal signed-in portal cache as a separate table; do not rewrite paired data or queued edits. */
+    /** Add the signed-in portal cache as a separate table; preserve prior cache data and queued edits. */
     public static final Migration MIGRATION_4_5 = new Migration(4, 5) {
         @Override
         public void migrate(SupportSQLiteDatabase database) {
@@ -78,7 +78,7 @@ public abstract class OfflineRoomDatabase extends RoomDatabase {
         }
     };
 
-    /** Add the shared versioned local-first outbox; existing paired operations remain intact. */
+    /** Add the shared versioned local-first outbox; preserve existing operations. */
     public static final Migration MIGRATION_5_6 = new Migration(5, 6) {
         @Override
         public void migrate(SupportSQLiteDatabase database) {

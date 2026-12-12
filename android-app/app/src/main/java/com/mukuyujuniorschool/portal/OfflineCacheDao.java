@@ -12,6 +12,14 @@ public interface OfflineCacheDao {
     @Query("SELECT * FROM offline_state WHERE id = 1 LIMIT 1")
     OfflineStateEntity getState();
 
+    @Query("SELECT ("
+        + "EXISTS(SELECT 1 FROM offline_state WHERE token_cipher IS NOT NULL OR snapshot_cipher IS NOT NULL) OR "
+        + "EXISTS(SELECT 1 FROM authorized_workspace_cache WHERE payload_cipher IS NOT NULL) OR "
+        + "EXISTS(SELECT 1 FROM offline_pending_operations WHERE payload_cipher IS NOT NULL) OR "
+        + "EXISTS(SELECT 1 FROM local_first_operations WHERE payload_cipher IS NOT NULL)"
+        + ")")
+    int hasEncryptedPayloads();
+
     @Query("SELECT * FROM authorized_workspace_cache WHERE id = 1 LIMIT 1")
     AuthorizedWorkspaceEntity getAuthorizedWorkspace();
 
@@ -87,6 +95,9 @@ public interface OfflineCacheDao {
 
     @Query("DELETE FROM offline_pending_operations")
     void clearOperations();
+
+    @Query("DELETE FROM local_first_operations")
+    void clearLocalFirstOperations();
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     long insertLocalFirstOperation(LocalFirstOperationEntity operation);
@@ -188,6 +199,14 @@ public interface OfflineCacheDao {
 
     @Query("DELETE FROM offline_state")
     void clearState();
+
+    @Transaction
+    default void clearAllEncryptedData() {
+        clearOperations();
+        clearLocalFirstOperations();
+        clearState();
+        clearAuthorizedWorkspace();
+    }
 
     @Query("SELECT initialized_at FROM offline_database_info WHERE id = 1 LIMIT 1")
     String getInitializedAt();

@@ -24,7 +24,7 @@ A native Android application written in Java and XML. It opens the existing Muku
 
 ## Enroll and synchronize
 
-1. **Sign in online:** connect the phone to the internet and sign in through the existing school portal. Automatic enrollment runs only after the authenticated workspace is known and the Android bridge is trusted; no manual pairing code is required.
+1. **Sign in online:** connect the phone to the internet and sign in through the existing school portal. Automatic enrollment runs only after the authenticated workspace is verified and the Android bridge is trusted.
 2. **Wait for the verified cache:** the app validates the account-bound workspace, encrypts it, writes it to Room, reads it back, and then displays **Offline copy ready**. Keep the app online until that message appears.
 3. **Read supported records offline:** after the verified download, the native offline surface can show the cached academic setup, learners, marks, supported attendance rows, term notes, analytics, results, communications, School Services, and parent-feedback data where those authorized module responses were saved. Cached records may be stale and unsupported live actions remain unavailable.
 4. **Edit supported marks offline:** on an enrolled device with the approved editable snapshot, supported numeric mark changes are encrypted and saved atomically with their durable queue entry. The app reads both the changed snapshot and queue back before showing save success. Conflicts remain visible until explicitly resolved; a mark is not official until the server acknowledges it.
