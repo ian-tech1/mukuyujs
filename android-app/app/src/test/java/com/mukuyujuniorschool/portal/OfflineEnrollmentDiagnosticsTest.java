@@ -43,6 +43,24 @@ public final class OfflineEnrollmentDiagnosticsTest {
     }
 
     @Test
+    public void lockedRoomDatabaseExplainsRetryWithoutShowingInternalError() {
+        String diagnostic = OfflineEnrollmentDiagnostics.forException(new IllegalStateException(
+            "SQLiteException: database is locked"));
+        assertTrue(diagnostic.contains("local offline database"));
+        assertTrue(diagnostic.contains("saved records were preserved"));
+        assertFalse(diagnostic.contains("SQLiteException"));
+    }
+
+    @Test
+    public void databaseFailureGuidanceDoesNotIncludeCredentialDetails() {
+        String token = "SECRET-TOKEN-VALUE";
+        String diagnostic = OfflineEnrollmentDiagnostics.forException(new IllegalStateException(
+            "Room database failure while saving " + token));
+        assertTrue(diagnostic.contains("local offline database"));
+        assertFalse(diagnostic.contains(token));
+    }
+
+    @Test
     public void unrelatedToastIsNotReplacedByEnrollmentDetails() {
         String original = "A document could not be downloaded.";
         assertEquals(original, OfflineEnrollmentDiagnostics.messageForToast(original, "private diagnostic"));

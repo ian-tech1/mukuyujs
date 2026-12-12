@@ -48,6 +48,18 @@ final class OfflineEnrollmentDiagnostics {
         if (detail != null && detail.toLowerCase(java.util.Locale.ROOT).contains("user not authenticated")) {
             return "Unlock the phone, reopen the app, and sign in again so Android can use secure offline storage.";
         }
+        if (detail != null) {
+            String lower = detail.toLowerCase(java.util.Locale.ROOT);
+            if (lower.contains("database is locked") || lower.contains("database busy")) {
+                return "The local offline database is busy finishing another operation. Keep the app open, then retry; saved records were preserved.";
+            }
+            if (lower.contains("disk full") || lower.contains("no space") || lower.contains("database or disk is full")) {
+                return "The phone has insufficient storage for encrypted offline authorization. Free some space and retry; saved records were preserved.";
+            }
+            if (lower.contains("database") || lower.contains("sqlite") || lower.contains("room")) {
+                return "The local offline database could not save the authorization. Restart the app and retry; saved records and pending edits were preserved.";
+            }
+        }
         if (detail != null && (detail.contains("encrypted offline cache is invalid")
             || detail.contains("encrypted offline cache is incomplete"))) {
             return "Existing encrypted offline data could not be verified. It was preserved; reconnect and sign in again without clearing the app data.";
