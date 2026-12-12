@@ -93,3 +93,9 @@ Local static checks and Android XML parsing pass. Local Gradle remains unavailab
 The authorization bridge can execute during Android process startup or device resume, when a Keystore provider load may briefly fail even though the stable alias and database are intact. Keystore reads now use a bounded readiness retry with increasing short delays. The retry does not create a replacement key and still fails closed for a missing or invalid alias.
 
 Diagnostics now distinguish a permanently invalidated key or a locked phone from generic storage failure. These paths preserve the local database and explain that secure reauthentication is required; they do not erase ciphertext or pending edits.
+
+## Local Room and Neon synchronization guarantee
+
+The Android app does not connect directly to Neon and does not contain database credentials. It stores the encrypted local Room database and durable outbox on the phone, then sends authenticated HTTPS requests to `/api/offline-sync`. The server route authenticates the enrolled device and performs the transaction against the configured Neon database. This keeps Neon credentials server-side while providing automatic synchronization.
+
+The one-time connectivity/local-edit worker and the periodic refresh worker use separate WorkManager schedule names so both schedules remain registered. They now share a process-wide execution lock before opening the local outbox and sending a request. Without this lock, the two schedules could select the same due outbox row concurrently and submit duplicate changes to the server-backed Neon transaction. Leased rows remain recoverable after process death, and failed requests preserve encrypted local rows for retry.
