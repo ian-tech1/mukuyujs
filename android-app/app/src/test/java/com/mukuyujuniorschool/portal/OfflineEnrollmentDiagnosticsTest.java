@@ -25,6 +25,15 @@ public final class OfflineEnrollmentDiagnosticsTest {
     }
 
     @Test
+    public void postClearHandoffExplainsThatThePortalMustBeReloaded() {
+        String diagnostic = OfflineEnrollmentDiagnostics.forException(new GeneralSecurityException(
+            "The local cache was cleared before this Workspace handoff could be saved."));
+        assertTrue(diagnostic.contains("Offline data was cleared"));
+        assertTrue(diagnostic.contains("Reload the school portal"));
+        assertTrue(diagnostic.contains("sign in again"));
+    }
+
+    @Test
     public void unrelatedToastIsNotReplacedByEnrollmentDetails() {
         String original = "A document could not be downloaded.";
         assertEquals(original, OfflineEnrollmentDiagnostics.messageForToast(original, "private diagnostic"));
