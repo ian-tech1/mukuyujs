@@ -19,9 +19,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.TimeZone;
 import javax.crypto.Cipher;
@@ -86,8 +88,11 @@ public final class OfflineCacheStore {
         LocalFirstOperationEntity row = new LocalFirstOperationEntity(
                 operationId, schoolId, actorId, entityType, entityId, kind,
                 encrypt(payload.toString()), baseRevision, baseHash, OP_PENDING, 0,
-                null, timestamp, timestamp, null);
+                null, null, timestamp, timestamp, null);
         dao.insertLocalFirstOperation(row);
+        // Network constraints keep this harmless while offline; the same unique
+        // work is also requested by connectivity callbacks and app startup.
+        OfflineSyncWorker.schedule(appContext);
         return operationId;
     }
 
@@ -107,7 +112,8 @@ public final class OfflineCacheStore {
                     DB_NAME)
                 .addMigrations(OfflineRoomDatabase.ALL_MIGRATIONS)
                 .addCallback(OfflineRoomDatabase.INITIALIZATION_CALLBACK)
-                // Existing cache callers use this compatibility facade; network and bulk work run off-thread.
+                // Existing UI callers use this compatibility facade; network and bulk work run off-thread.
+                // A future fully asynchronous facade should replace this without changing the Room schema.
                 .allowMainThreadQueries()
                 .build();
             try {
@@ -526,6 +532,85 @@ public final class OfflineCacheStore {
         return changes;
     }
 
+    /**
+     * Claim a bounded batch of generic operations and translate only the three
+     * entities accepted by the current server changes contract. Unsupported or
+     * malformed rows stay encrypted in Room and become visible as blocked.
+     */
+    public synchronized JSONArray prepareLocalFirstSyncChanges(String actorId, int limit) throws Exception {
+        String workspace = getAuthorizedWorkspace();
+        if (workspace == null || !actorId.equals(new JSONObject(workspace).optString("actorId", ""))) {
+            throw new GeneralSecurityException("The generic outbox account does not match the authorized workspace.");
+        }
+        String now = currentTimestamp();
+        String leaseExpiry = timestampMinutesAgo(10);
+        JSONArray changes = new JSONArray();
+        Set<String> claimedKeys = new HashSet<>();
+        for (LocalFirstOperationEntity operation : dao.getDueLocalFirstOperations(now, leaseExpiry, limit)) {
+            if (!actorId.equals(operation.actorId)) {
+                dao.updateLocalFirstOperation(operation.operationId, "blocked", operation.attempts,
+                    null, null, now, "actor_mismatch");
+                continue;
+            }
+            try {
+                JSONObject change = LocalFirstSyncChange.toServerChange(operation, decrypt(operation.payloadCipher));
+                String changeKey = combinedKey(change.optString("entity"), change.optString("key"));
+                // The existing server contract has no operation UUID and accepts one
+                // change per entity/key in a request. Keep later edits durable until
+                // the earlier row is acknowledged or explicitly conflicted.
+                if (claimedKeys.contains(changeKey)) continue;
+                dao.updateLocalFirstOperation(operation.operationId, "in_flight", operation.attempts + 1,
+                    null, now, now, null);
+                changes.put(change);
+                claimedKeys.add(changeKey);
+            } catch (Exception invalid) {
+                dao.updateLocalFirstOperation(operation.operationId, "blocked", operation.attempts,
+                    null, null, now, "unsupported_or_invalid_contract");
+            }
+        }
+        return changes;
+    }
+
+    private static String timestampMinutesAgo(int minutes) {
+        SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US);
+        format.setTimeZone(TimeZone.getTimeZone("UTC"));
+        return format.format(new Date(System.currentTimeMillis() - minutes * 60_000L));
+    }
+
+    /** Return claimed generic rows to the durable queue after a request did not commit. */
+    public synchronized void releaseLocalFirstClaims(String errorCode) {
+        String now = currentTimestamp();
+        for (LocalFirstOperationEntity operation : dao.getInFlightLocalFirstOperations()) {
+            dao.updateLocalFirstOperation(operation.operationId, "pending", operation.attempts,
+                now, null, now, errorCode == null ? "retryable_sync_failure" : errorCode);
+        }
+    }
+
+    /** Keep claimed rows visible without retrying a permanent server rejection forever. */
+    public synchronized void blockLocalFirstClaims(String errorCode) {
+        String now = currentTimestamp();
+        for (LocalFirstOperationEntity operation : dao.getInFlightLocalFirstOperations()) {
+            dao.updateLocalFirstOperation(operation.operationId, "blocked", operation.attempts,
+                null, null, now, errorCode == null ? "server_rejected" : errorCode);
+        }
+    }
+
+    /** Requeue one blocked or conflicted operation only after an explicit user action. */
+    public synchronized void retryLocalFirstOperation(String operationId) throws JSONException {
+        LocalFirstOperationEntity operation = dao.getLocalFirstOperation(operationId);
+        if (operation == null) throw new JSONException("The local-first operation was not found.");
+        String now = currentTimestamp();
+        dao.updateLocalFirstOperation(operationId, "pending", operation.attempts,
+            now, null, now, null);
+        OfflineSyncWorker.schedule(appContext);
+    }
+
+    /** Delete one operation only after the caller has obtained explicit confirmation. */
+    public synchronized void discardLocalFirstOperation(String operationId) throws JSONException {
+        if (operationId == null || operationId.trim().isEmpty()) throw new JSONException("The operation id is required.");
+        if (dao.deleteLocalFirstOperation(operationId) == 0) throw new JSONException("The local-first operation was not found.");
+    }
+
     public synchronized List<PendingOperation> getPendingOperations() throws Exception {
         List<PendingOperation> result = new ArrayList<>();
         for (OfflinePendingOperationEntity entity : dao.getOperations()) {
@@ -555,17 +640,45 @@ public final class OfflineCacheStore {
         Map<String, JSONObject> conflictByKey = new HashMap<>();
         for (int index = 0; index < conflicts.length(); index++) {
             JSONObject item = conflicts.optJSONObject(index);
-            if (item == null || !"marks".equals(item.optString("entity"))) continue;
+            if (item == null || !LocalFirstSyncChange.isSupported(item.optString("entity"))) continue;
             JSONObject local = item.optJSONObject("local");
             JSONObject remote = item.optJSONObject("remote");
-            if (local != null) OfflineMarkChange.validateRow(local);
-            if (remote != null) OfflineMarkChange.validateRow(remote);
+            if (local != null) OfflineSnapshotValidator.validateRowForEntity(item.optString("entity"), local);
+            if (remote != null) OfflineSnapshotValidator.validateRowForEntity(item.optString("entity"), remote);
             conflictByKey.put(combinedKey(item.optString("entity"), item.optString("key")), item);
         }
 
         JSONObject merged = new JSONObject(remoteSnapshot.toString());
         List<Long> removeIds = new ArrayList<>();
         List<OfflinePendingOperationEntity> updateEntities = new ArrayList<>();
+        List<LocalFirstOperationEntity> localFirstUpdates = new ArrayList<>();
+        for (LocalFirstOperationEntity operation : dao.getInFlightLocalFirstOperations()) {
+            JSONObject change = LocalFirstSyncChange.toServerChange(operation, decrypt(operation.payloadCipher));
+            String entityName = change.optString("entity");
+            String key = change.optString("key");
+            String combined = combinedKey(entityName, key);
+            JSONObject data = change.getJSONObject("data");
+            JSONObject conflict = conflictByKey.get(combined);
+            String acknowledgedHash = appliedHashes.get(combined);
+            if (conflict == null && acknowledgedHash == null) {
+                throw new JSONException("The server sync response omitted a generic operation result.");
+            }
+            operation.claimedAt = null;
+            operation.updatedAt = savedAt;
+            if (conflict != null) {
+                operation.status = "conflict";
+                String remoteHash = conflict.optString("remoteHash", "");
+                operation.lastError = remoteHash.isEmpty() ? "conflict" : "conflict:" + remoteHash;
+                OfflineSnapshotValidator.validateRowForEntity(entityName, data);
+                upsertSnapshotRow(merged, entityName, data);
+            } else if (acknowledgedHash.equals(OfflineMarkChange.rowHash(data))) {
+                operation.status = "acknowledged";
+                operation.lastError = null;
+            } else {
+                throw new JSONException("The server acknowledged a generic operation with an unexpected hash.");
+            }
+            localFirstUpdates.add(operation);
+        }
         for (OfflinePendingOperationEntity entity : dao.getOperations()) {
             JSONObject payload = new JSONObject(decrypt(entity.payloadCipher));
             String entityName = payload.optString("entity");
@@ -595,9 +708,27 @@ public final class OfflineCacheStore {
         AuthorizedWorkspaceEntity updatedWorkspace = workspaceWithSnapshot(actorId, merged);
         String actorHash = hashActorId(actorId);
         if (!dao.saveSyncResultForActor(encrypt(merged.toString()), savedAt, actorHash,
-            removeIds, updateEntities, updatedWorkspace)) {
+            removeIds, updateEntities, localFirstUpdates, updatedWorkspace)) {
             throw new GeneralSecurityException("The active offline account changed before the sync response could be saved.");
         }
+    }
+
+    private static void upsertSnapshotRow(JSONObject snapshot, String entity, JSONObject row) throws JSONException {
+        JSONArray rows = snapshot.optJSONArray(entity);
+        if (rows == null) throw new JSONException("The saved " + entity + " table is unavailable.");
+        String key = LocalFirstSyncChange.recordKey(entity, row);
+        JSONArray replacement = new JSONArray();
+        boolean inserted = false;
+        for (int index = 0; index < rows.length(); index++) {
+            JSONObject current = rows.optJSONObject(index);
+            if (current == null) continue;
+            if (LocalFirstSyncChange.recordKey(entity, current).equals(key)) {
+                if (!inserted) replacement.put(new JSONObject(row.toString()));
+                inserted = true;
+            } else replacement.put(current);
+        }
+        if (!inserted) replacement.put(new JSONObject(row.toString()));
+        snapshot.put(entity, replacement);
     }
 
     /** Resolve a conflict only after an explicit choice: keep the phone value against the latest base, or adopt website data. */
@@ -712,18 +843,14 @@ public final class OfflineCacheStore {
         byte[] iv = Arrays.copyOfRange(combined, 1, 1 + ivLength);
         byte[] ciphertext = Arrays.copyOfRange(combined, 1 + ivLength, combined.length);
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), new GCMParameterSpec(128, iv));
+        cipher.init(Cipher.DECRYPT_MODE, getExistingKey(), new GCMParameterSpec(128, iv));
         return new String(cipher.doFinal(ciphertext), StandardCharsets.UTF_8);
     }
 
     private static SecretKey getOrCreateKey() throws GeneralSecurityException {
-        KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
+        SecretKey existing = getExistingKeyOrNull();
+        if (existing != null) return existing;
         try {
-            keyStore.load(null);
-            if (keyStore.containsAlias(KEY_ALIAS)) {
-                java.security.Key key = keyStore.getKey(KEY_ALIAS, null);
-                if (key instanceof SecretKey) return (SecretKey) key;
-            }
             KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
             generator.init(new KeyGenParameterSpec.Builder(KEY_ALIAS,
                 KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
@@ -737,6 +864,28 @@ public final class OfflineCacheStore {
             throw exception;
         } catch (Exception exception) {
             throw new GeneralSecurityException("Secure offline storage is unavailable on this device.", exception);
+        }
+    }
+
+    /** Never creates a replacement key while reading. Missing/corrupt keys preserve the database for recovery. */
+    private static SecretKey getExistingKey() throws GeneralSecurityException {
+        SecretKey key = getExistingKeyOrNull();
+        if (key == null) throw new GeneralSecurityException("The Android secure-storage key is unavailable; local encrypted data was preserved.");
+        return key;
+    }
+
+    private static SecretKey getExistingKeyOrNull() throws GeneralSecurityException {
+        try {
+            KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
+            keyStore.load(null);
+            if (!keyStore.containsAlias(KEY_ALIAS)) return null;
+            java.security.Key key = keyStore.getKey(KEY_ALIAS, null);
+            if (!(key instanceof SecretKey)) throw new GeneralSecurityException("The Android secure-storage key is invalid; local encrypted data was preserved.");
+            return (SecretKey) key;
+        } catch (GeneralSecurityException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw new GeneralSecurityException("The Android secure-storage key could not be opened; local encrypted data was preserved.", exception);
         }
     }
 }

@@ -210,8 +210,8 @@ public final class OfflineDataActivity extends Activity {
             OfflineSnapshotValidator.validate(snapshot);
             cachedSnapshot = snapshot;
             searchInput.setEnabled(true);
-            String localPairingToken = store.getToken();
-            findViewById(R.id.offline_mark_entry_button).setEnabled(!authorizedWorkspaceMode && localPairingToken != null && !localPairingToken.isEmpty());
+            String localEnrollmentToken = store.getToken();
+            findViewById(R.id.offline_mark_entry_button).setEnabled(!authorizedWorkspaceMode && localEnrollmentToken != null && !localEnrollmentToken.isEmpty());
             findViewById(R.id.offline_report_button).setEnabled(true);
             if (!authorizedWorkspaceMode) {
                 savedAtView.setText("Last downloaded: " + formatTimestamp(savedAt)
@@ -499,7 +499,7 @@ public final class OfflineDataActivity extends Activity {
                 return;
             }
         } catch (Exception exception) {
-            Toast.makeText(this, "Secure pairing storage is unavailable. No local change was made.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Secure enrollment storage is unavailable. No local change was made.", Toast.LENGTH_LONG).show();
             return;
         }
         List<RecordChoice> learners = recordChoices(cachedSnapshot.optJSONArray("learners"), "id", "fullName", true);
@@ -1106,7 +1106,7 @@ public final class OfflineDataActivity extends Activity {
     private void confirmClear() {
         new AlertDialog.Builder(this)
             .setTitle("Delete offline school data?")
-            .setMessage("This removes the encrypted signed-in portal cache, paired snapshot, Android offline authorization token, and any unsynchronized mark changes from this phone. Unsynchronized edits will be lost and cannot be recovered from the school website. This does not delete website or Neon records.")
+            .setMessage("This removes the encrypted signed-in portal cache, account-bound snapshot, Android offline authorization token, and any unsynchronized mark changes from this phone. Unsynchronized edits will be lost and cannot be recovered from the school website. This does not delete website or Neon records.")
             .setNegativeButton("Cancel", (dialog, which) -> dialog.dismiss())
             .setPositiveButton("Delete local data", (dialog, which) -> {
                 try {
@@ -1365,7 +1365,7 @@ public final class OfflineDataActivity extends Activity {
                 if (isFinishing() || isDestroyed()) return;
                 if (result == null) {
                     renderSnapshot();
-                    Toast.makeText(this, "Offline snapshot restored. Sync online to refresh it; no pairing credential was restored.", Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, "Offline snapshot restored. Sync online to refresh it; no device authorization was restored.", Toast.LENGTH_LONG).show();
                 } else {
                     Toast.makeText(this, result, Toast.LENGTH_LONG).show();
                 }
