@@ -32,6 +32,19 @@ final class OfflineEnrollmentDiagnostics {
         if (detail != null && detail.contains("offline edits are pending")) {
             return "Offline changes for a different account are still pending. Sign in to that account and sync them before switching users.";
         }
+        if (detail != null && detail.contains("key generation failed")) {
+            return "Android could not initialize its secure storage key. Restart the phone and retry; existing local records were preserved.";
+        }
+        if (detail != null && detail.contains("key could not be opened")) {
+            return "Android could not open its existing secure storage key. Existing local records were preserved; sign in again after restarting the phone.";
+        }
+        if (detail != null && (detail.contains("encrypted offline cache is invalid")
+            || detail.contains("encrypted offline cache is incomplete"))) {
+            return "Existing encrypted offline data could not be verified. It was preserved; reconnect and sign in again without clearing the app data.";
+        }
+        if (detail != null && detail.contains("portal workspace")) {
+            return "The authorized offline data was rejected by local validation. Refresh the school portal and try the automatic save again.";
+        }
         if (exception instanceof GeneralSecurityException) {
             return "Android encrypted storage rejected the authorization. Restart the phone and try again.";
         }
