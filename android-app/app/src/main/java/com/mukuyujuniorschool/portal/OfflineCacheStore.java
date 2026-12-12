@@ -696,7 +696,7 @@ public final class OfflineCacheStore {
     }
 
     private static byte[] encrypt(String value) throws GeneralSecurityException {
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding", "AndroidKeyStore");
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey());
         byte[] iv = cipher.getIV();
         byte[] ciphertext = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
@@ -728,7 +728,7 @@ public final class OfflineCacheStore {
         if (ivLength != IV_BYTES || combined.length < headerBytes + ivLength + 16) throw new GeneralSecurityException("The encrypted offline cache is invalid.");
         byte[] iv = Arrays.copyOfRange(combined, headerBytes, headerBytes + ivLength);
         byte[] ciphertext = Arrays.copyOfRange(combined, headerBytes + ivLength, combined.length);
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding", "AndroidKeyStore");
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), new GCMParameterSpec(128, iv));
         return new String(cipher.doFinal(ciphertext), StandardCharsets.UTF_8);
     }
