@@ -61,6 +61,18 @@ public final class OfflineEnrollmentDiagnosticsTest {
     }
 
     @Test
+    public void enrollmentTokenValidationIsStrictAndSharedWithStorageBoundary() {
+        assertTrue(OfflineCacheStore.isValidOfflineSyncToken(
+            "token-abcdefghijklmnopqrstuvwxyz-1234567890-ABCD"));
+        assertFalse(OfflineCacheStore.isValidOfflineSyncToken(null));
+        assertFalse(OfflineCacheStore.isValidOfflineSyncToken("too-short"));
+        assertFalse(OfflineCacheStore.isValidOfflineSyncToken(
+            "token-with-invalid space-abcdefghijklmnopqrstuvwxyz-123"));
+        assertFalse(OfflineCacheStore.isValidOfflineSyncToken(
+            "token-abcdefghijklmnopqrstuvwxyz-1234567890-abcdefghijklmnopqrstuvwxyz-1234567890-abcdefghijklmnopqrstuvwxyz-1234567890"));
+    }
+
+    @Test
     public void unrelatedToastIsNotReplacedByEnrollmentDetails() {
         String original = "A document could not be downloaded.";
         assertEquals(original, OfflineEnrollmentDiagnostics.messageForToast(original, "private diagnostic"));

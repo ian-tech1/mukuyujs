@@ -237,6 +237,30 @@ public final class AuthorizedWorkspaceCacheTest {
         }
     }
 
+    @Test
+    public void pendingEditsBlockCrossActorTokenWriteInsideRoomTransaction() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        OfflineCacheStore store = new OfflineCacheStore(context);
+        store.forgetAll();
+        try {
+            store.saveAuthorizedWorkspace("staff-129", payload("staff-129").toString());
+            store.saveOperation(new OfflinePendingOperationEntity(
+                0, new byte[]{1, 2, 3}, "pending", "2026-12-12T00:00:00Z"));
+            try {
+                store.saveTokenForActor(
+                    "token-abcdefghijklmnopqrstuvwxyz-1234567890-ABCD", "staff-130");
+                fail("A cross-actor token write must be rejected while edits are pending.");
+            } catch (java.security.GeneralSecurityException expected) {
+                assertTrue(expected.getMessage().contains("offline edits are pending"));
+            }
+            assertNull(store.getTokenForActor("staff-129"));
+            assertNull(store.getTokenForActor("staff-130"));
+            assertEquals(1, store.pendingOperationCount());
+        } finally {
+            store.forgetAll();
+        }
+    }
+
     private static void assertInvalid(String actorId, String raw) throws Exception {
         try {
             AuthorizedWorkspaceValidator.validate(actorId, raw);
