@@ -39,6 +39,11 @@ public final class OfflineRoomMigrationTest {
             byte[] encryptedOperation = new byte[]{12, 77, 4, 19, 58, 11};
             long operationId = database.cacheDao().saveOperation(new OfflinePendingOperationEntity(
                 0, encryptedOperation, OfflineCacheStore.OP_PENDING, "2026-11-04T10:15:00Z"));
+            long genericInsert = database.cacheDao().insertLocalFirstOperation(new LocalFirstOperationEntity(
+                "generic-room-reopen", "school-1", "actor-1", "dailyAttendance", "attendance-1", "update",
+                new byte[]{9, 8, 7}, null, null, "pending", 0, null, null,
+                "2026-11-04T10:15:00Z", "2026-11-04T10:15:00Z", null));
+            assertEquals(1, genericInsert);
             database.close();
             database = Room.databaseBuilder(context, OfflineRoomDatabase.class, name)
                 .addMigrations(OfflineRoomDatabase.ALL_MIGRATIONS)
@@ -46,6 +51,11 @@ public final class OfflineRoomMigrationTest {
             assertEquals(1, database.cacheDao().getOperations().size());
             assertEquals(operationId, database.cacheDao().getOperations().get(0).id);
             assertArrayEquals(encryptedOperation, database.cacheDao().getOperations().get(0).payloadCipher);
+            LocalFirstOperationEntity generic = database.cacheDao().getLocalFirstOperation("generic-room-reopen");
+            assertNotNull(generic);
+            assertEquals("pending", generic.status);
+            assertNull(generic.claimedAt);
+            assertArrayEquals(new byte[]{9, 8, 7}, generic.payloadCipher);
         } finally {
             database.close();
             context.deleteDatabase(name);
