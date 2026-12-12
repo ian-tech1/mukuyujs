@@ -8,6 +8,11 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
@@ -193,6 +198,42 @@ public final class AuthorizedWorkspaceCacheTest {
             }
         } finally {
             store.forgetAll();
+        }
+    }
+
+    @Test
+    public void concurrentAuthorizationWritesDoNotRaceKeystoreInitialization() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        OfflineCacheStore seed = new OfflineCacheStore(context);
+        seed.forgetAll();
+        String workspace = payload("staff-concurrent").toString();
+        seed.saveAuthorizedWorkspace("staff-concurrent", workspace);
+        ExecutorService executor = Executors.newFixedThreadPool(4);
+        CountDownLatch start = new CountDownLatch(1);
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        try {
+            for (int index = 0; index < 4; index++) {
+                executor.submit(() -> {
+                    try {
+                        start.await(10, TimeUnit.SECONDS);
+                        OfflineCacheStore store = new OfflineCacheStore(context);
+                        store.saveAuthorizedWorkspace("staff-concurrent", workspace);
+                        store.saveTokenForActor("token-concurrent-abcdefghijklmnopqrstuvwxyz-123456", "staff-concurrent");
+                    } catch (Throwable error) {
+                        failure.compareAndSet(null, error);
+                    }
+                });
+            }
+            start.countDown();
+            executor.shutdown();
+            assertTrue(executor.awaitTermination(30, TimeUnit.SECONDS));
+            if (failure.get() != null) throw new AssertionError("Concurrent encrypted authorization write failed", failure.get());
+            OfflineCacheStore reopened = new OfflineCacheStore(context);
+            assertNotNull(reopened.getAuthorizedWorkspace());
+            assertEquals("token-concurrent-abcdefghijklmnopqrstuvwxyz-123456", reopened.getTokenForActor("staff-concurrent"));
+        } finally {
+            executor.shutdownNow();
+            seed.forgetAll();
         }
     }
 

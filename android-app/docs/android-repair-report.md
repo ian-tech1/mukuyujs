@@ -69,3 +69,13 @@ Room version 8 adds a `claimed_at` lease. The worker claims generic rows before 
 Room migration 6→7 now backfills token and snapshot actor hashes from the single existing authorized workspace row when available. This preserves usable encrypted authorization across the actor-binding update without inferring identity from ciphertext or an unverified token.
 
 The current backend does not accept a separate `localFirstOperations` top-level field or an `operationId` field. The Android implementation therefore uses the compatible existing change contract and does not claim server-side operation-ID idempotency beyond the endpoint's entity/key/base-hash behavior. Duplicate generic entity/key rows are serialized so one request cannot contain duplicate records. Full generic operation-ID acknowledgement requires a future server contract change, which was intentionally excluded from this Android-only update.
+
+## Encryption-write investigation update
+
+The reported authorization-write failure had a concrete Android-side race. Workspace caching and token enrollment can arrive through separate JavaScript bridge callbacks. Each callback can create an `OfflineCacheStore`, and the previous Keystore existence check and AES key generation were not serialized. Concurrent first writes could therefore collide while creating the same Android Keystore alias and surface only as a generic encrypted-authorization error.
+
+The repair serializes initialization of the stable Keystore alias, reopens the existing alias if another callback created it during the generation window, and never replaces an existing key or ciphertext. AES-GCM continues to use a fresh randomized IV and a 256-bit Android Keystore key. New records now carry an authenticated crypto-format version header. Existing records using the previous IV-length header remain readable, so an application update does not require database deletion or re-enrollment solely because of the format change.
+
+Workspace-write failures now preserve a safe categorized diagnostic. Keystore generation failures, key-open failures, invalid encrypted records, and rejected workspace validation are reported separately without logging credentials, keys, tokens, or school data. Room writes remain transactional, and failed encryption does not replace the previous authorized workspace or queued edits.
+
+Added Android instrumentation coverage exercises concurrent workspace and token writes from separate store instances and verifies that the encrypted authorization remains readable afterward. GitHub Actions is the required SDK-backed test environment because this sandbox does not contain an Android SDK; local Gradle configuration stops before compilation with `SDK location not found`.

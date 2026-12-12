@@ -37,6 +37,8 @@ public final class OfflineCacheStore {
     private static long authorizedWorkspaceGeneration;
     private static final String DB_NAME = "mukuyu_offline_cache.db";
     private static final String KEY_ALIAS = "mukuyu.offline.cache.v1";
+    private static final Object KEY_LOCK = new Object();
+    private static final int CRYPTO_FORMAT_VERSION = 1;
     private static final int IV_BYTES = 12;
     private static final int MAX_MODULE_BYTES = 4 * 1024 * 1024;
     private static final java.util.Set<String> AUTHORIZED_MODULE_KEYS = new java.util.HashSet<>(Arrays.asList(
@@ -827,43 +829,61 @@ public final class OfflineCacheStore {
     private static byte[] encrypt(String value) throws GeneralSecurityException {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey());
+        cipher.updateAAD(new byte[]{(byte) CRYPTO_FORMAT_VERSION});
         byte[] iv = cipher.getIV();
         byte[] ciphertext = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
-        byte[] combined = new byte[1 + iv.length + ciphertext.length];
-        combined[0] = (byte) iv.length;
-        System.arraycopy(iv, 0, combined, 1, iv.length);
-        System.arraycopy(ciphertext, 0, combined, 1 + iv.length, ciphertext.length);
+        byte[] combined = new byte[2 + iv.length + ciphertext.length];
+        combined[0] = (byte) CRYPTO_FORMAT_VERSION;
+        combined[1] = (byte) iv.length;
+        System.arraycopy(iv, 0, combined, 2, iv.length);
+        System.arraycopy(ciphertext, 0, combined, 2 + iv.length, ciphertext.length);
         return combined;
     }
 
     private static String decrypt(byte[] combined) throws GeneralSecurityException {
         if (combined.length < 1 + IV_BYTES + 16) throw new GeneralSecurityException("The encrypted offline cache is incomplete.");
-        int ivLength = combined[0] & 0xff;
-        if (ivLength != IV_BYTES || combined.length <= 1 + ivLength) throw new GeneralSecurityException("The encrypted offline cache is invalid.");
-        byte[] iv = Arrays.copyOfRange(combined, 1, 1 + ivLength);
-        byte[] ciphertext = Arrays.copyOfRange(combined, 1 + ivLength, combined.length);
+        boolean versioned = (combined[0] & 0xff) == CRYPTO_FORMAT_VERSION;
+        int headerLength = versioned ? 2 : 1;
+        int ivLength = combined[versioned ? 1 : 0] & 0xff;
+        if (ivLength != IV_BYTES || combined.length < headerLength + ivLength + 16) {
+            throw new GeneralSecurityException("The encrypted offline cache is invalid.");
+        }
+        byte[] iv = Arrays.copyOfRange(combined, headerLength, headerLength + ivLength);
+        byte[] ciphertext = Arrays.copyOfRange(combined, headerLength + ivLength, combined.length);
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.DECRYPT_MODE, getExistingKey(), new GCMParameterSpec(128, iv));
+        if (versioned) cipher.updateAAD(new byte[]{(byte) CRYPTO_FORMAT_VERSION});
         return new String(cipher.doFinal(ciphertext), StandardCharsets.UTF_8);
     }
 
     private static SecretKey getOrCreateKey() throws GeneralSecurityException {
-        SecretKey existing = getExistingKeyOrNull();
-        if (existing != null) return existing;
-        try {
-            KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
-            generator.init(new KeyGenParameterSpec.Builder(KEY_ALIAS,
-                KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setRandomizedEncryptionRequired(true)
-                .setKeySize(256)
-                .build());
-            return generator.generateKey();
-        } catch (GeneralSecurityException exception) {
-            throw exception;
-        } catch (Exception exception) {
-            throw new GeneralSecurityException("Secure offline storage is unavailable on this device.", exception);
+        synchronized (KEY_LOCK) {
+            SecretKey existing = getExistingKeyOrNull();
+            if (existing != null) return existing;
+            try {
+                KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+                generator.init(new KeyGenParameterSpec.Builder(KEY_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setRandomizedEncryptionRequired(true)
+                    .setKeySize(256)
+                    .build());
+                SecretKey created = generator.generateKey();
+                if (created == null) throw new GeneralSecurityException("Android secure-storage key generation returned no key.");
+                return created;
+            } catch (GeneralSecurityException exception) {
+                // A second app callback or process may have completed the same
+                // alias between the existence check and generation. Re-open it
+                // before reporting a write failure; never replace ciphertext.
+                SecretKey concurrent = getExistingKeyOrNull();
+                if (concurrent != null) return concurrent;
+                throw new GeneralSecurityException("Android secure-storage key generation failed; existing encrypted data was preserved.", exception);
+            } catch (Exception exception) {
+                SecretKey concurrent = getExistingKeyOrNull();
+                if (concurrent != null) return concurrent;
+                throw new GeneralSecurityException("Android secure-storage key generation failed; existing encrypted data was preserved.", exception);
+            }
         }
     }
 

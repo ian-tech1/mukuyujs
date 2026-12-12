@@ -1308,6 +1308,7 @@ public class MainActivity extends Activity {
                 }
                 return true;
             } catch (Exception exception) {
+                offlineEnrollmentFailureMessage = OfflineEnrollmentDiagnostics.forException(exception);
                 android.util.Log.w("MukuyuOffline", "Authorized workspace cache was rejected or not saved ("
                     + exception.getClass().getSimpleName() + ").");
                 return false;
