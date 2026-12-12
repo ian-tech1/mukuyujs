@@ -90,7 +90,19 @@ public final class NativePortalActivity extends Activity {
 
     @Override protected void onStart() {
         super.onStart();
-        if (analytics != null && isNetworkAvailable()) checkForPublishedUpdate();
+        // The native offline portal can be the first activity shown after a cold start.
+        // Schedule from here as well as MainActivity so cached users do not need to open
+        // the website or press a sync button before background refresh begins.
+        if (analytics != null) {
+            try {
+                OfflineSyncWorker.schedulePeriodic(this);
+                if (isNetworkAvailable()) OfflineSyncWorker.schedule(this);
+            } catch (RuntimeException exception) {
+                android.util.Log.w("MukuyuOffline", "Automatic native-portal sync scheduling failed ("
+                    + exception.getClass().getSimpleName() + ").");
+            }
+            if (isNetworkAvailable()) checkForPublishedUpdate();
+        }
     }
 
     private void loadCachedWorkspace(String raw) throws Exception {
@@ -143,7 +155,11 @@ public final class NativePortalActivity extends Activity {
         rows.removeAllViews(); message.setText("");
         if(tab==NativePortalTab.ENTER_MARKS){ addLines("Offline mark entry remains available from the encrypted cached snapshot. Changes are queued until synchronization is accepted by the server."); addOpenRecordsButton(); return; }
         if (tab == NativePortalTab.NOTIFICATIONS) { renderMessages("communications_inbox", "Notifications"); return; }
+        if (tab == NativePortalTab.MAIL_LOG) { renderMailLog(); return; }
         if (tab == NativePortalTab.NEWSLETTERS) { renderNewsletters(); return; }
+        if (tab == NativePortalTab.TIMETABLE) { renderWorkspaceCollection("timetableEntries", "Timetable"); return; }
+        if (tab == NativePortalTab.STAFF) { renderWorkspaceCollection("staff", "Staff"); return; }
+        if (tab == NativePortalTab.SETTINGS) { renderSettings(); return; }
         if (tab == NativePortalTab.SCHOOL_SERVICES) { renderSchoolServices(); return; }
         if (tab == NativePortalTab.PARENTS_FEEDBACK) { renderParentFeedback(); return; }
         boolean parity=tab==NativePortalTab.OVERVIEW||tab==NativePortalTab.LEARNERS||tab==NativePortalTab.ANALYSIS||tab==NativePortalTab.REPORT_CARDS||tab==NativePortalTab.MARK_LISTS||tab==NativePortalTab.STUDENTS_PROGRESS||tab==NativePortalTab.MY_RESULTS;
@@ -164,6 +180,51 @@ public final class NativePortalActivity extends Activity {
             addLines("Live delivery and read/unread mutations require a connection. This cached view is read-only.");
         } catch (Exception exception) { addLines(label + " cache could not be validated. Stored data was preserved; reconnect for live records."); }
     }
+    private void renderMailLog() {
+        renderMessages("communications_inbox", "Mail inbox");
+        renderMessages("communications_sent", "Sent mail");
+        addLines("Sending, delivery status, and server-side mutations require a connection. Cached mail is read-only.");
+    }
+
+    private void renderWorkspaceCollection(String key, String label) {
+        JSONArray collection = cachedWorkspace == null ? null : cachedWorkspace.optJSONArray(key);
+        if (collection == null || collection.length() == 0) {
+            addLines("No " + label.toLowerCase(java.util.Locale.US) + " records are present in the last authenticated workspace refresh.");
+            return;
+        }
+        addLines("Encrypted local " + label.toLowerCase(java.util.Locale.US) + " records · " + collection.length() + " row(s)",
+            "This is the last account-authorized refresh. Editing and server delivery require a connection.");
+        for (int index = 0; index < collection.length(); index++) {
+            JSONObject row = collection.optJSONObject(index);
+            if (row == null) continue;
+            StringBuilder text = new StringBuilder();
+            java.util.Iterator<String> keys = row.keys();
+            while (keys.hasNext()) {
+                String field = keys.next();
+                Object value = row.opt(field);
+                if (value == null || value == JSONObject.NULL || value instanceof JSONObject || value instanceof JSONArray) continue;
+                String rendered = String.valueOf(value).trim();
+                if (rendered.isEmpty()) continue;
+                if (text.length() > 0) text.append(" · ");
+                text.append(field).append(": ").append(rendered);
+                if (text.length() >= 280) break;
+            }
+            addLine(text.length() == 0 ? "Record " + (index + 1) : text.toString());
+        }
+    }
+
+    private void renderSettings() {
+        JSONObject profile = cachedWorkspace == null ? null : cachedWorkspace.optJSONObject("profile");
+        if (profile != null) {
+            addLines("Account profile", "Name: " + profile.optString("fullName", workspace.fullName),
+                "Email: " + profile.optString("email", workspace.email),
+                "Active academic year: " + profile.optString("activeYearId", "not specified"));
+        }
+        addLines("Offline authorization is account-bound and encrypted on this phone.",
+            "Security-sensitive account changes require normal authentication online.",
+            "Local records are preserved if authorization expires or decryption fails; reconnect to re-authenticate and refresh.");
+    }
+
     private void renderNewsletters() {
         try {
             OfflineCacheStore store = new OfflineCacheStore(getApplicationContext());
@@ -201,7 +262,15 @@ public final class NativePortalActivity extends Activity {
     private String firstId(String key){ JSONArray a=offlineSnapshot.optJSONArray(key); return a==null||a.length()==0?"":a.optJSONObject(0)==null?"":a.optJSONObject(0).optString("id"); }
     private String format(double value){ return String.format(java.util.Locale.US,"%.2f",value); }
     private String buildSyncStatus(){ try{ OfflineCacheStore store=new OfflineCacheStore(getApplicationContext()); String last=store.getLastSuccessfulSyncAt(); int pending=store.pendingOperationCount(); boolean enrolled=store.getToken()!=null && !store.getToken().isEmpty(); store.close(); String mode=enrolled?"Offline records ready; enrolled mark editing available":"Offline records ready; read-only cached access"; return mode+" · "+pending+" pending mark change(s) · last sync "+(last==null?"not recorded":last); }catch(Exception e){return "Offline cache status unavailable; no synchronization state was assumed";} }
-    private boolean isNetworkAvailable(){ android.net.ConnectivityManager cm=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE); if(cm==null)return false; android.net.Network network=cm.getActiveNetwork(); android.net.NetworkCapabilities capabilities=network==null?null:cm.getNetworkCapabilities(network); return capabilities!=null && capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET); }
+    private boolean isNetworkAvailable(){
+        android.net.ConnectivityManager cm=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
+        if(cm==null)return false;
+        android.net.Network network=cm.getActiveNetwork();
+        android.net.NetworkCapabilities capabilities=network==null?null:cm.getNetworkCapabilities(network);
+        return capabilities!=null && capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            && (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.M
+                || capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED));
+    }
     private void renderHandoffPending(String reason){ ((TextView)findViewById(R.id.native_actor_label)).setText("Typed session handoff required"); renderMessage("Connect once to prepare offline mode",reason==null?"No validated account workspace is saved on this phone.":reason); Button fallback=new Button(this); fallback.setAllCaps(false); fallback.setText("Continue to desktop portal"); fallback.setOnClickListener(v->openDesktopPortal()); ((LinearLayout)findViewById(R.id.native_content_rows)).addView(fallback,new LinearLayout.LayoutParams(-2,dp(52))); }
     private void renderMessage(String heading,String body){ loading.setVisibility(View.GONE); title.setText(heading); message.setText(body); }
     private void openDesktopPortal(){ Intent intent=new Intent(this,MainActivity.class); intent.putExtra("force_desktop_portal",true); startActivity(intent); finish(); }

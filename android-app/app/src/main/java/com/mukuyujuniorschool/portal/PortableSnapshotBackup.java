@@ -25,7 +25,7 @@ import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
 /** Portable, password-encrypted snapshot-only backup for the Android offline cache.
- * The pairing token, pending edit queue, and device Keystore key are deliberately never included.
+ * The enrollment token, pending edit queue, and device Keystore key are deliberately never included.
  */
 public final class PortableSnapshotBackup {
     public static final int MIN_PASSPHRASE_CHARS = 12;

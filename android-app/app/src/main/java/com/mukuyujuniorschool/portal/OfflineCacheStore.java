@@ -107,7 +107,8 @@ public final class OfflineCacheStore {
                     DB_NAME)
                 .addMigrations(OfflineRoomDatabase.ALL_MIGRATIONS)
                 .addCallback(OfflineRoomDatabase.INITIALIZATION_CALLBACK)
-                // Existing cache callers use this compatibility facade; network and bulk work run off-thread.
+                // Existing UI callers use this compatibility facade; network and bulk work run off-thread.
+                // A future fully asynchronous facade should replace this without changing the Room schema.
                 .allowMainThreadQueries()
                 .build();
             try {
@@ -712,18 +713,14 @@ public final class OfflineCacheStore {
         byte[] iv = Arrays.copyOfRange(combined, 1, 1 + ivLength);
         byte[] ciphertext = Arrays.copyOfRange(combined, 1 + ivLength, combined.length);
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), new GCMParameterSpec(128, iv));
+        cipher.init(Cipher.DECRYPT_MODE, getExistingKey(), new GCMParameterSpec(128, iv));
         return new String(cipher.doFinal(ciphertext), StandardCharsets.UTF_8);
     }
 
     private static SecretKey getOrCreateKey() throws GeneralSecurityException {
-        KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
+        SecretKey existing = getExistingKeyOrNull();
+        if (existing != null) return existing;
         try {
-            keyStore.load(null);
-            if (keyStore.containsAlias(KEY_ALIAS)) {
-                java.security.Key key = keyStore.getKey(KEY_ALIAS, null);
-                if (key instanceof SecretKey) return (SecretKey) key;
-            }
             KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
             generator.init(new KeyGenParameterSpec.Builder(KEY_ALIAS,
                 KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
@@ -737,6 +734,28 @@ public final class OfflineCacheStore {
             throw exception;
         } catch (Exception exception) {
             throw new GeneralSecurityException("Secure offline storage is unavailable on this device.", exception);
+        }
+    }
+
+    /** Never creates a replacement key while reading. Missing/corrupt keys preserve the database for recovery. */
+    private static SecretKey getExistingKey() throws GeneralSecurityException {
+        SecretKey key = getExistingKeyOrNull();
+        if (key == null) throw new GeneralSecurityException("The Android secure-storage key is unavailable; local encrypted data was preserved.");
+        return key;
+    }
+
+    private static SecretKey getExistingKeyOrNull() throws GeneralSecurityException {
+        try {
+            KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
+            keyStore.load(null);
+            if (!keyStore.containsAlias(KEY_ALIAS)) return null;
+            java.security.Key key = keyStore.getKey(KEY_ALIAS, null);
+            if (!(key instanceof SecretKey)) throw new GeneralSecurityException("The Android secure-storage key is invalid; local encrypted data was preserved.");
+            return (SecretKey) key;
+        } catch (GeneralSecurityException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw new GeneralSecurityException("The Android secure-storage key could not be opened; local encrypted data was preserved.", exception);
         }
     }
 }
