@@ -220,17 +220,17 @@ public class MainActivity extends Activity {
         findViewById(R.id.retry_button).setOnClickListener(v -> retryPortal());
         connectionStatus.setOnClickListener(v -> showConnectionDetails());
 
-        if (!isNetworkAvailable()) {
-            openOfflineFallback();
-            if (!offlineFallbackOpened) {
-                portalWebView.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
-                showOfflineError("Offline: opening saved school records where this Android version supports them.");
-                portalWebView.loadUrl(PORTAL_URL);
+        String urlToLoad = OfflineSupport.decidePortalUrl(this, offlineCacheStore, PORTAL_URL);
+        if (urlToLoad == null) {
+            if (OfflineSupport.hasUsableOfflineData(offlineCacheStore)) {
+                openOfflineFallback();
+            } else {
+                showOfflineError("Offline: no validated account workspace is saved yet. Connect once to prepare offline mode.");
             }
         } else if (savedInstanceState != null) {
-            if (portalWebView.restoreState(savedInstanceState) == null) portalWebView.loadUrl(PORTAL_URL);
+            if (portalWebView.restoreState(savedInstanceState) == null) portalWebView.loadUrl(urlToLoad);
         } else {
-            portalWebView.loadUrl(PORTAL_URL);
+            portalWebView.loadUrl(urlToLoad);
         }
     }
 
@@ -1238,7 +1238,7 @@ public class MainActivity extends Activity {
             if (!isTrustedPortalBridgePage()) return rejectEnrollment("untrusted page");
             if (nonce == null || !nonce.equals(workspaceCacheNonce)) return rejectEnrollment("stale page nonce");
             if (actorId == null || actorId.trim().isEmpty()) return rejectEnrollment("missing account identifier");
-            if (token == null || !token.matches("[A-Za-z0-9_-]{40,100}")) return rejectEnrollment("invalid token format");
+            if (!OfflineCacheStore.isValidOfflineSyncToken(token)) return rejectEnrollment("invalid token format");
             if (offlineCacheStore == null) return rejectEnrollment("encrypted store unavailable");
             try {
                 offlineCacheStore.saveTokenForActor(token, actorId);
@@ -1474,20 +1474,26 @@ public class MainActivity extends Activity {
 
     private void loadPortalHome() {
         closeLoginPopup();
+        String urlToLoad = OfflineSupport.decidePortalUrl(this, offlineCacheStore, PORTAL_URL);
+        if (urlToLoad == null) {
+            if (OfflineSupport.hasUsableOfflineData(offlineCacheStore)) openOfflineFallback();
+            else showOfflineError("Offline: no validated account workspace is saved yet. Connect once to prepare offline mode.");
+            return;
+        }
         offlinePanel.setVisibility(View.GONE);
-        portalWebView.loadUrl(PORTAL_URL);
+        portalWebView.loadUrl(urlToLoad);
     }
 
     private void retryPortal() {
-        if (isNetworkAvailable()) {
-            portalWebView.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);
-            offlinePanel.setVisibility(View.GONE);
-            portalWebView.reload();
-        } else {
-            portalWebView.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
-            showOfflineError("Offline: opening saved school records where this Android version supports them.");
-            portalWebView.loadUrl(PORTAL_URL);
+        String urlToLoad = OfflineSupport.decidePortalUrl(this, offlineCacheStore, PORTAL_URL);
+        if (urlToLoad == null) {
+            if (OfflineSupport.hasUsableOfflineData(offlineCacheStore)) openOfflineFallback();
+            else showOfflineError("Offline: no validated account workspace is saved yet. Connect once to prepare offline mode.");
+            return;
         }
+        portalWebView.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);
+        offlinePanel.setVisibility(View.GONE);
+        portalWebView.loadUrl(urlToLoad);
     }
 
     private void openUpdatePage() {
@@ -1534,8 +1540,8 @@ public class MainActivity extends Activity {
                 : offlineDatabaseError, Toast.LENGTH_LONG).show();
             return;
         }
-        if (!isNetworkAvailable()) {
-            Toast.makeText(this, "You are offline. Saved school records are available where this Android version supports them; live website actions require a connection.", Toast.LENGTH_LONG).show();
+        if (!OfflineSupport.allowNetworkCall(this, offlineCacheStore, OfflineSupport.Feature.SYNC)) {
+            Toast.makeText(this, OfflineSupport.offlineMessage(OfflineSupport.Feature.SYNC), Toast.LENGTH_LONG).show();
             retryPortal();
             return;
         }

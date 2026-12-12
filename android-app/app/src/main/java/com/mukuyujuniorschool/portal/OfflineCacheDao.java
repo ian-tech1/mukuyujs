@@ -57,6 +57,17 @@ public interface OfflineCacheDao {
         }
     }
 
+    /** Save a token only after checking the actor and pending-edit guard in this transaction. */
+    @Transaction
+    default boolean saveTokenCipherForActor(byte[] cipher, String actorHash) {
+        AuthorizedWorkspaceEntity current = getAuthorizedWorkspace();
+        boolean sameActor = current != null && current.actorHash != null
+            && current.actorHash.equals(actorHash);
+        if (countOperations() > 0 && !sameActor) return false;
+        saveTokenCipher(cipher, actorHash);
+        return true;
+    }
+
     @Transaction
     default void saveSnapshotCipher(byte[] cipher, String savedAt, String actorHash) {
         if (updateSnapshot(cipher, savedAt, actorHash) == 0) {

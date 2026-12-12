@@ -70,6 +70,30 @@ public final class OfflineActorTransactionGuardTest {
     }
 
     @Test
+    public void tokenWriteIsRejectedAtomicallyForAnotherActorWithPendingEdits() {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String name = "offline_actor_token_guard_test.db";
+        context.deleteDatabase(name);
+        OfflineRoomDatabase database = Room.databaseBuilder(context, OfflineRoomDatabase.class, name)
+            .addMigrations(OfflineRoomDatabase.ALL_MIGRATIONS)
+            .allowMainThreadQueries()
+            .build();
+        try {
+            OfflineCacheDao dao = database.cacheDao();
+            assertTrue(dao.saveWorkspaceWithoutSwitchingPendingEdits(workspace("actor-A", new byte[]{1, 2, 3})));
+            dao.saveOperation(new OfflinePendingOperationEntity(0, new byte[]{11, 12}, "pending", "2026-12-01T00:00:00Z"));
+
+            assertFalse(dao.saveTokenCipherForActor(new byte[]{9, 8, 7}, "actor-B"));
+            assertNull(dao.getState());
+            assertEquals("actor-A", dao.getAuthorizedWorkspace().actorHash);
+            assertEquals(1, dao.countOperations());
+        } finally {
+            database.close();
+            context.deleteDatabase(name);
+        }
+    }
+
+    @Test
     public void staleSnapshotRestoreCannotReplaceTheNewActorsSnapshot() {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         String name = "offline_actor_restore_guard_test.db";

@@ -44,6 +44,8 @@ public final class OfflineCacheStore {
     private static final int KEYSTORE_READY_ATTEMPTS = 3;
     private static final long KEYSTORE_READY_RETRY_MS = 75L;
     private static final int MAX_MODULE_BYTES = 4 * 1024 * 1024;
+    private static final int MIN_ENROLLMENT_TOKEN_LENGTH = 40;
+    private static final int MAX_ENROLLMENT_TOKEN_LENGTH = 100;
     private static final java.util.Set<String> AUTHORIZED_MODULE_KEYS = new java.util.HashSet<>(Arrays.asList(
         "newsletters_inbox", "newsletters_sent", "communications_inbox", "communications_sent",
         "communications_options", "communications_drafts", "school_services_latest",
@@ -139,11 +141,47 @@ public final class OfflineCacheStore {
     /** Persist an enrollment token only for the account represented by the local workspace. */
     public synchronized void saveTokenForActor(String token, String actorId) throws Exception {
         if (actorId == null || actorId.trim().isEmpty()) throw new GeneralSecurityException("The signed-in account is missing.");
-        AuthorizedWorkspaceEntity saved = dao.getAuthorizedWorkspace();
-        if (saved != null && !hashActorId(actorId).equals(saved.actorHash) && dao.countOperations() > 0) {
-            throw new GeneralSecurityException("The signed-in account changed while offline edits are pending. Synchronize or clear those edits before changing accounts.");
+        if (!isValidOfflineSyncToken(token)) throw new GeneralSecurityException("The enrolled-device authorization format is invalid.");
+        byte[] encrypted = encrypt(token);
+        String actorHash = hashActorId(actorId);
+        RuntimeException lastStorageFailure = null;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            try {
+                if (!dao.saveTokenCipherForActor(encrypted, actorHash)) {
+                    throw new GeneralSecurityException("The signed-in account changed while offline edits are pending. Synchronize or clear those edits before changing accounts.");
+                }
+                // Reuse the same authenticated ciphertext for a database retry;
+                // never re-encrypt the token solely because SQLite was busy.
+                dao.saveTokenCipher(encrypted, actorHash);
+                return;
+            } catch (GeneralSecurityException failure) {
+                throw failure;
+            } catch (RuntimeException failure) {
+                lastStorageFailure = failure;
+                if (!isTransientDatabaseFailure(failure) || attempt == 2) throw failure;
+                SystemClock.sleep(75L * (attempt + 1));
+            }
         }
-        dao.saveTokenCipher(encrypt(token), hashActorId(actorId));
+        if (lastStorageFailure != null) throw lastStorageFailure;
+    }
+
+    static boolean isValidOfflineSyncToken(String token) {
+        return token != null
+            && token.length() >= MIN_ENROLLMENT_TOKEN_LENGTH
+            && token.length() <= MAX_ENROLLMENT_TOKEN_LENGTH
+            && token.matches("[A-Za-z0-9_-]+");
+    }
+
+    private static boolean isTransientDatabaseFailure(Throwable failure) {
+        Throwable current = failure;
+        while (current != null) {
+            String type = current.getClass().getSimpleName().toLowerCase(Locale.ROOT);
+            String message = current.getMessage() == null ? "" : current.getMessage().toLowerCase(Locale.ROOT);
+            if (type.contains("busy") || type.contains("locked")
+                || message.contains("database is locked") || message.contains("database busy")) return true;
+            current = current.getCause();
+        }
+        return false;
     }
 
     public synchronized String getToken() throws GeneralSecurityException {
