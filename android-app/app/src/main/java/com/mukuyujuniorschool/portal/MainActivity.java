@@ -22,6 +22,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Message;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -1241,6 +1242,11 @@ public class MainActivity extends Activity {
             if (actorId == null || actorId.trim().isEmpty()) return rejectEnrollment("missing account identifier");
             if (!OfflineCacheStore.isValidOfflineSyncToken(token)) return rejectEnrollment("invalid token format");
             if (offlineCacheStore == null) return rejectEnrollment("encrypted store unavailable");
+            if (!waitForAuthorizedWorkspace(actorId)) {
+                offlineEnrollmentFailureMessage = "The encrypted account workspace is still being saved. Keep the portal open and retry in a moment.";
+                android.util.Log.w("MukuyuOffline", "Enrollment was deferred because the account workspace was not readable yet.");
+                return false;
+            }
             try {
                 offlineCacheStore.saveTokenForActor(token, actorId);
             } catch (Exception exception) {
@@ -1257,6 +1263,19 @@ public class MainActivity extends Activity {
                     + exception.getClass().getSimpleName() + ").");
             }
             return true;
+        }
+
+        private boolean waitForAuthorizedWorkspace(String actorId) {
+            for (int attempt = 0; attempt < 8; attempt++) {
+                try {
+                    String saved = offlineCacheStore.getAuthorizedWorkspace();
+                    if (saved != null && actorId.equals(new JSONObject(saved).optString("actorId", ""))) return true;
+                } catch (Exception ignored) {
+                    // The workspace may still be completing its encrypted Room commit.
+                }
+                if (attempt < 7) SystemClock.sleep(150L);
+            }
+            return false;
         }
 
         @JavascriptInterface
