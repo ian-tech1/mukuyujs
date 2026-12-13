@@ -45,7 +45,10 @@ public final class OfflineReadiness {
                     // Fall back to the validated snapshot embedded in the workspace.
                 }
             }
-            return envelope.optJSONObject("offlineSnapshot") != null;
+            org.json.JSONObject embedded = envelope.optJSONObject("offlineSnapshot");
+            if (embedded == null) return false;
+            OfflineSnapshotValidator.validate(embedded);
+            return true;
         } catch (Exception ignored) {
             return false;
         }

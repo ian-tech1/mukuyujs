@@ -45,6 +45,8 @@ public final class OfflineCacheStore {
     private static final long KEYSTORE_READY_RETRY_MS = 120L;
     private static final int ENCRYPT_RETRY_ATTEMPTS = 4;
     private static final long ENCRYPT_RETRY_MS = 100L;
+    private static final int ROOM_WRITE_RETRY_ATTEMPTS = 4;
+    private static final long ROOM_WRITE_RETRY_MS = 120L;
     private static final int MAX_MODULE_BYTES = 4 * 1024 * 1024;
     private static final int MIN_ENROLLMENT_TOKEN_LENGTH = 40;
     private static final int MAX_ENROLLMENT_TOKEN_LENGTH = 100;
@@ -332,17 +334,33 @@ public final class OfflineCacheStore {
             }
             String timestamp = currentTimestamp();
             byte[] encrypted = encrypt(workspace.toString());
-            if (!dao.saveWorkspaceWithoutSwitchingPendingEdits(
-                    new AuthorizedWorkspaceEntity(1, actorHash, encrypted, timestamp))) {
-                throw new GeneralSecurityException("The signed-in account changed while paired edits were pending. The existing workspace and queued edits were preserved.");
+            AuthorizedWorkspaceEntity row = new AuthorizedWorkspaceEntity(1, actorHash, encrypted, timestamp);
+            RuntimeException lastStorageFailure = null;
+            for (int attempt = 0; attempt < ROOM_WRITE_RETRY_ATTEMPTS; attempt++) {
+                try {
+                    if (!dao.saveWorkspaceWithoutSwitchingPendingEdits(row)) {
+                        throw new GeneralSecurityException("The signed-in account changed while paired edits were pending. The existing workspace and queued edits were preserved.");
+                    }
+                    // Do not let the caller report an offline-ready state until the encrypted
+                    // row can be decrypted and validated again from Room.
+                    String persisted = getAuthorizedWorkspace();
+                    if (persisted == null || !actorId.equals(new JSONObject(persisted).optString("actorId", ""))) {
+                        throw new GeneralSecurityException("The encrypted account workspace was not readable after saving.");
+                    }
+                    return timestamp;
+                } catch (GeneralSecurityException failure) {
+                    throw failure;
+                } catch (JSONException failure) {
+                    throw failure;
+                } catch (RuntimeException failure) {
+                    lastStorageFailure = failure;
+                    if (!isTransientDatabaseFailure(failure) || attempt + 1 >= ROOM_WRITE_RETRY_ATTEMPTS) throw failure;
+                    SystemClock.sleep(ROOM_WRITE_RETRY_MS * (attempt + 1));
+                }
             }
-            // Do not let the caller report an offline-ready state until the encrypted
-            // row can be decrypted and validated again from Room.
-            String persisted = getAuthorizedWorkspace();
-            if (persisted == null || !actorId.equals(new JSONObject(persisted).optString("actorId", ""))) {
-                throw new GeneralSecurityException("The encrypted account workspace was not readable after saving.");
-            }
-            return timestamp;
+            throw lastStorageFailure == null
+                ? new GeneralSecurityException("The encrypted account workspace could not be committed to local storage.")
+                : lastStorageFailure;
         }
     }
 
