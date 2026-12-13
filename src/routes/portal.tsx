@@ -186,39 +186,54 @@ function PortalPage() {
   const pendingAndroidWorkspaceRef = useRef<Workspace | null>(null);
   const androidEnrollmentInFlightRef = useRef(false);
 
-  const cacheAuthorizedWorkspaceToAndroid = useCallback((workspace: Workspace) => {
+  const cacheAuthorizedWorkspaceToAndroid = useCallback((workspace: Workspace): Promise<boolean> => {
     pendingAndroidWorkspaceRef.current = workspace;
     const nativeWindow = window as Window & {
       MukuyuDownloads?: { cacheWorkspaceSnapshot?: (nonce: string, actorId: string, payload: string) => boolean; showMessage?: (message: string) => void };
       __MUKUYU_WORKSPACE_CACHE_NONCE?: string;
       requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
     };
-    let attempts = 0;
-    const save = () => {
-      const bridge = nativeWindow.MukuyuDownloads;
-      const nonce = nativeWindow.__MUKUYU_WORKSPACE_CACHE_NONCE;
-      if (pendingAndroidWorkspaceRef.current !== workspace) return;
-      if (!bridge?.cacheWorkspaceSnapshot || !nonce) {
-        if (attempts++ < 8) window.setTimeout(save, 250);
-        else bridge?.showMessage?.("The app could not connect to secure offline storage. Reopen it and sign in while online.");
-        return;
-      }
-      try {
-        const handoff = createAuthorizedWorkspaceHandoff(workspace);
-        const payload = JSON.stringify(handoff);
-        if (payload.length > 20 * 1024 * 1024) throw new Error("The secure offline records exceed the phone's safe storage limit.");
-        if (!bridge.cacheWorkspaceSnapshot(nonce, handoff.actorId, payload)) {
-          if (attempts++ < 8) window.setTimeout(save, 250);
-          else bridge.showMessage?.("The app could not update encrypted offline records. Existing saved records were not erased.");
+    return new Promise<boolean>((resolve) => {
+      let attempts = 0;
+      const save = () => {
+        const bridge = nativeWindow.MukuyuDownloads;
+        const nonce = nativeWindow.__MUKUYU_WORKSPACE_CACHE_NONCE;
+        if (pendingAndroidWorkspaceRef.current !== workspace) {
+          resolve(false);
           return;
         }
-        window.dispatchEvent(new CustomEvent("mukuyu-offline-cache-ready"));
-      } catch (error) {
-        bridge.showMessage?.(error instanceof Error ? error.message : "Secure offline records could not be saved on this phone.");
-      }
-    };
-    if (nativeWindow.requestIdleCallback) nativeWindow.requestIdleCallback(save, { timeout: 1500 });
-    else window.setTimeout(save, 150);
+        if (!bridge?.cacheWorkspaceSnapshot || !nonce) {
+          if (attempts++ < 8) {
+            window.setTimeout(save, 250);
+          } else {
+            bridge?.showMessage?.("The app could not connect to secure offline storage. Reopen it and sign in while online.");
+            resolve(false);
+          }
+          return;
+        }
+        try {
+          const handoff = createAuthorizedWorkspaceHandoff(workspace);
+          const payload = JSON.stringify(handoff);
+          if (payload.length > 20 * 1024 * 1024) throw new Error("The secure offline records exceed the phone's safe storage limit.");
+          if (!bridge.cacheWorkspaceSnapshot(nonce, handoff.actorId, payload)) {
+            if (attempts++ < 8) {
+              window.setTimeout(save, 250);
+            } else {
+              bridge.showMessage?.("The app could not update encrypted offline records. Existing saved records were not erased.");
+              resolve(false);
+            }
+            return;
+          }
+          window.dispatchEvent(new CustomEvent("mukuyu-offline-cache-ready"));
+          resolve(true);
+        } catch (error) {
+          bridge.showMessage?.(error instanceof Error ? error.message : "Secure offline records could not be saved on this phone.");
+          resolve(false);
+        }
+      };
+      if (nativeWindow.requestIdleCallback) nativeWindow.requestIdleCallback(save, { timeout: 1500 });
+      else window.setTimeout(save, 150);
+    });
   }, []);
 
   const enrollAndroidDevice = useCallback((workspace: Workspace) => {
@@ -291,8 +306,8 @@ function PortalPage() {
     setLocalWorkspaceSource("server");
     setOfflineOnly(false);
     setOfflineUnlockOwnerId(null);
-    cacheAuthorizedWorkspaceToAndroid(next);
-    void enrollAndroidDevice(next);
+    const workspaceCached = await cacheAuthorizedWorkspaceToAndroid(next);
+    if (workspaceCached) void enrollAndroidDevice(next);
     // Prepare the local projection automatically after every authorized load.
     // The legacy passphrase snapshot below remains only for backwards compatibility.
     await localFirstRepository.saveWorkspace(next).catch(() => undefined);
