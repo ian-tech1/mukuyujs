@@ -189,7 +189,7 @@ function PortalPage() {
   const cacheAuthorizedWorkspaceToAndroid = useCallback((workspace: Workspace): Promise<boolean> => {
     pendingAndroidWorkspaceRef.current = workspace;
     const nativeWindow = window as Window & {
-      MukuyuDownloads?: { cacheWorkspaceSnapshot?: (nonce: string, actorId: string, payload: string) => boolean; showMessage?: (message: string) => void };
+      MukuyuDownloads?: { cacheWorkspaceSnapshot?: (nonce: string, actorId: string, payload: string) => boolean; getOfflineEnrollmentFailureMessage?: (nonce: string) => string | null; showMessage?: (message: string) => void };
       __MUKUYU_WORKSPACE_CACHE_NONCE?: string;
       requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
     };
@@ -219,7 +219,8 @@ function PortalPage() {
             if (attempts++ < 8) {
               window.setTimeout(save, 250);
             } else {
-              bridge.showMessage?.("The app could not update encrypted offline records. Existing saved records were not erased.");
+              const diagnostic = bridge.getOfflineEnrollmentFailureMessage?.(nonce);
+              bridge.showMessage?.(diagnostic || "The app could not update encrypted offline records. Existing saved records were not erased.");
               resolve(false);
             }
             return;

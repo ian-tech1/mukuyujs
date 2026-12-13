@@ -1308,11 +1308,31 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean cacheWorkspaceSnapshot(String nonce, String actorId, String workspaceJson) {
-            if (!isTrustedPortalBridgePage()
-                || nonce == null || !nonce.equals(workspaceCacheNonce)
-                || actorId == null || workspaceJson == null
-                || workspaceJson.getBytes(StandardCharsets.UTF_8).length > AuthorizedWorkspaceValidator.MAX_BYTES
-                || offlineCacheStore == null) return false;
+            offlineEnrollmentFailureMessage = null;
+            if (!isTrustedPortalBridgePage()) {
+                offlineEnrollmentFailureMessage = OfflineEnrollmentDiagnostics.forRejection("untrusted page");
+                return false;
+            }
+            if (nonce == null || !nonce.equals(workspaceCacheNonce)) {
+                offlineEnrollmentFailureMessage = OfflineEnrollmentDiagnostics.forRejection("stale page nonce");
+                return false;
+            }
+            if (actorId == null || actorId.trim().isEmpty()) {
+                offlineEnrollmentFailureMessage = OfflineEnrollmentDiagnostics.forRejection("missing account identifier");
+                return false;
+            }
+            if (workspaceJson == null) {
+                offlineEnrollmentFailureMessage = "The school portal did not provide authorized records. Reload the portal and retry while online.";
+                return false;
+            }
+            if (workspaceJson.getBytes(StandardCharsets.UTF_8).length > AuthorizedWorkspaceValidator.MAX_BYTES) {
+                offlineEnrollmentFailureMessage = "The authorized school records are too large for the phone's safe offline cache limit.";
+                return false;
+            }
+            if (offlineCacheStore == null) {
+                offlineEnrollmentFailureMessage = OfflineEnrollmentDiagnostics.forRejection("encrypted store unavailable");
+                return false;
+            }
             long cacheGeneration = workspaceCacheNonceGeneration;
             try {
                 // The website must receive confirmation only after encrypted Room has committed.
