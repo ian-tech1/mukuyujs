@@ -269,13 +269,14 @@ public class MainActivity extends Activity {
         Intent intent = getIntent();
         if (intent != null && intent.getBooleanExtra("force_desktop_portal", false)) return false;
         if (intent != null && intent.getBooleanExtra("use_native_portal", false)) return true;
-        // A saved, account-bound workspace is the offline application surface.
-        // Do not send an offline user into a WebView that can only show a stale
-        // network cache; preserve the desktop WebView when online.
+        // A fully validated, account-bound workspace is the offline application
+        // surface. Do not send an offline user into a WebView that can only show
+        // a stale network cache, and do not route malformed partial data into a
+        // native screen that cannot render it.
         if (OfflineReadiness.isNetworkAvailable(this)) return false;
         try {
             OfflineCacheStore store = new OfflineCacheStore(getApplicationContext());
-            boolean hasWorkspace = store.getAuthorizedWorkspace() != null;
+            boolean hasWorkspace = OfflineReadiness.hasUsableSnapshot(store);
             store.close();
             return hasWorkspace;
         } catch (Exception ignored) {

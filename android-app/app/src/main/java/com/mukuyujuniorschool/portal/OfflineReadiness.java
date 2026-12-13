@@ -33,13 +33,32 @@ public final class OfflineReadiness {
         if (store == null) return false;
         try {
             String workspace = store.getAuthorizedWorkspace();
-            if (workspace == null) return false;
+            if (!isUsableAuthorizedWorkspace(workspace)) return false;
             org.json.JSONObject envelope = new org.json.JSONObject(workspace);
             String actorId = envelope.optString("actorId", "");
             String snapshot = store.getSnapshotForActor(actorId);
-            if (snapshot != null && snapshot.trim().length() > 20) return true;
-            org.json.JSONObject embedded = envelope.optJSONObject("offlineSnapshot");
-            return embedded != null && embedded.length() > 0;
+            if (snapshot != null && !snapshot.trim().isEmpty()) {
+                try {
+                    OfflineSnapshotValidator.validate(new org.json.JSONObject(snapshot));
+                    return true;
+                } catch (Exception ignored) {
+                    // Fall back to the validated snapshot embedded in the workspace.
+                }
+            }
+            return envelope.optJSONObject("offlineSnapshot") != null;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    /** Validate the same complete envelope that is accepted by the encrypted cache bridge. */
+    static boolean isUsableAuthorizedWorkspace(String rawWorkspace) {
+        if (rawWorkspace == null || rawWorkspace.trim().isEmpty()) return false;
+        try {
+            org.json.JSONObject envelope = new org.json.JSONObject(rawWorkspace);
+            String actorId = envelope.optString("actorId", "");
+            AuthorizedWorkspaceValidator.validate(actorId, rawWorkspace);
+            return true;
         } catch (Exception ignored) {
             return false;
         }
