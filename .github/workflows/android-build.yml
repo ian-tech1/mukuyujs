@@ -91,7 +91,7 @@ jobs:
           set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
           SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort | tail -n 1)"
-          "$SDKMANAGER" "emulator" "system-images;android-23;default;x86_64"
+          "$SDKMANAGER" "emulator" "system-images;android-23;default;x86_64" "system-images;android-26;google_apis;x86_64"
       - name: Decode release signing key
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         shell: bash
@@ -261,6 +261,45 @@ jobs:
           ADB="$SDK_ROOT/platform-tools/adb"
           ./gradlew --no-daemon --stacktrace connectedDebugAndroidTest
           # Remove the debug-signed test target so the following release install remains a clean install.
+          "$ADB" uninstall com.mukuyujuniorschool.portal || true
+          "$ADB" uninstall com.mukuyujuniorschool.portal.test || true
+      - name: Test encrypted offline storage and startup on Android 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
+          ADB="$SDK_ROOT/platform-tools/adb"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/android-avd-api26"
+          mkdir -p "$ANDROID_AVD_HOME"
+          export PATH="$SDK_ROOT/platform-tools:$PATH"
+          "$SDK_ROOT/cmdline-tools/latest/bin/avdmanager" create avd --force --name mukuyu-release-api26 --package 'system-images;android-26;google_apis;x86_64' --device pixel_2
+          avd_config="$ANDROID_AVD_HOME/mukuyu-release-api26.avd/config.ini"
+          test -s "$avd_config"
+          if grep -q '^disk.dataPartition.size=' "$avd_config"; then
+            sed -i 's/^disk.dataPartition.size=.*/disk.dataPartition.size=2048M/' "$avd_config"
+          else
+            echo 'disk.dataPartition.size=2048M' >> "$avd_config"
+          fi
+          "$ADB" emu kill || true
+          sleep 3
+          "$SDK_ROOT/emulator/emulator" -avd mukuyu-release-api26 -partition-size 2048 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/android-emulator-api26.log" 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+          timeout 180s "$ADB" wait-for-device
+          boot_completed=false
+          for attempt in $(seq 1 60); do
+            if [ "$(timeout 20s "$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = '1' ]; then boot_completed=true; break; fi
+            sleep 5
+          done
+          if [[ "$boot_completed" != true ]]; then
+            cat "$RUNNER_TEMP/android-emulator-api26.log"
+            exit 1
+          fi
+          test "$(timeout 20s "$ADB" shell getprop ro.build.version.sdk | tr -d '\r')" = '26'
+          "$ADB" shell settings put global window_animation_scale 0
+          "$ADB" shell settings put global transition_animation_scale 0
+          "$ADB" shell settings put global animator_duration_scale 0
+          ./gradlew --no-daemon --stacktrace connectedDebugAndroidTest
           "$ADB" uninstall com.mukuyujuniorschool.portal || true
           "$ADB" uninstall com.mukuyujuniorschool.portal.test || true
       - name: Test clean install and same-certificate upgrade on Android 6
