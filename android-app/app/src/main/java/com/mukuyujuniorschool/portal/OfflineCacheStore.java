@@ -41,8 +41,10 @@ public final class OfflineCacheStore {
     private static final Object KEY_LOCK = new Object();
     private static final int CRYPTO_FORMAT_VERSION = 1;
     private static final int IV_BYTES = 12;
-    private static final int KEYSTORE_READY_ATTEMPTS = 3;
-    private static final long KEYSTORE_READY_RETRY_MS = 75L;
+    private static final int KEYSTORE_READY_ATTEMPTS = 8;
+    private static final long KEYSTORE_READY_RETRY_MS = 120L;
+    private static final int ENCRYPT_RETRY_ATTEMPTS = 4;
+    private static final long ENCRYPT_RETRY_MS = 100L;
     private static final int MAX_MODULE_BYTES = 4 * 1024 * 1024;
     private static final int MIN_ENROLLMENT_TOKEN_LENGTH = 40;
     private static final int MAX_ENROLLMENT_TOKEN_LENGTH = 100;
@@ -870,17 +872,55 @@ public final class OfflineCacheStore {
     }
 
     private static byte[] encrypt(String value) throws GeneralSecurityException {
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey());
-        cipher.updateAAD(new byte[]{(byte) CRYPTO_FORMAT_VERSION});
-        byte[] iv = cipher.getIV();
-        byte[] ciphertext = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
-        byte[] combined = new byte[2 + iv.length + ciphertext.length];
-        combined[0] = (byte) CRYPTO_FORMAT_VERSION;
-        combined[1] = (byte) iv.length;
-        System.arraycopy(iv, 0, combined, 2, iv.length);
-        System.arraycopy(ciphertext, 0, combined, 2 + iv.length, ciphertext.length);
-        return combined;
+        // Xiaomi/Redmi and some other OEM Keystore providers can reject the first
+        // few encrypt attempts while the provider is still warming up after process
+        // start or screen unlock. Retry only transient provider failures; never
+        // invent a replacement key or drop existing ciphertext.
+        GeneralSecurityException lastFailure = null;
+        for (int attempt = 0; attempt < ENCRYPT_RETRY_ATTEMPTS; attempt++) {
+            try {
+                Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey());
+                cipher.updateAAD(new byte[]{(byte) CRYPTO_FORMAT_VERSION});
+                byte[] iv = cipher.getIV();
+                byte[] ciphertext = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
+                byte[] combined = new byte[2 + iv.length + ciphertext.length];
+                combined[0] = (byte) CRYPTO_FORMAT_VERSION;
+                combined[1] = (byte) iv.length;
+                System.arraycopy(iv, 0, combined, 2, iv.length);
+                System.arraycopy(ciphertext, 0, combined, 2 + iv.length, ciphertext.length);
+                return combined;
+            } catch (GeneralSecurityException failure) {
+                lastFailure = failure;
+                if (!isTransientKeystoreFailure(failure) || attempt + 1 >= ENCRYPT_RETRY_ATTEMPTS) {
+                    throw failure;
+                }
+                SystemClock.sleep(ENCRYPT_RETRY_MS * (attempt + 1));
+            }
+        }
+        throw lastFailure == null
+            ? new GeneralSecurityException("Android secure-storage encryption failed; existing encrypted data was preserved.")
+            : lastFailure;
+    }
+
+    /** True for short-lived Keystore/provider failures that often succeed on retry. */
+    private static boolean isTransientKeystoreFailure(Throwable failure) {
+        Throwable current = failure;
+        while (current != null) {
+            String type = current.getClass().getSimpleName().toLowerCase(Locale.ROOT);
+            String message = current.getMessage() == null ? "" : current.getMessage().toLowerCase(Locale.ROOT);
+            if (type.contains("keystore") || type.contains("provider")
+                || message.contains("keystore") || message.contains("key store")
+                || message.contains("not ready") || message.contains("try again")
+                || message.contains("temporarily") || message.contains("unavailable")
+                || message.contains("key generation failed")
+                || message.contains("could not be opened")
+                || message.contains("secure-storage")) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
     }
 
     private static String decrypt(byte[] combined) throws GeneralSecurityException {
@@ -903,30 +943,44 @@ public final class OfflineCacheStore {
         synchronized (KEY_LOCK) {
             SecretKey existing = getExistingKeyWithRetry();
             if (existing != null) return existing;
-            try {
-                KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
-                generator.init(new KeyGenParameterSpec.Builder(KEY_ALIAS,
-                    KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
-                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                    .setRandomizedEncryptionRequired(true)
-                    .setKeySize(256)
-                    .build());
-                SecretKey created = generator.generateKey();
-                if (created == null) throw new GeneralSecurityException("Android secure-storage key generation returned no key.");
-                return created;
-            } catch (GeneralSecurityException exception) {
-                // A second app callback or process may have completed the same
-                // alias between the existence check and generation. Re-open it
-                // before reporting a write failure; never replace ciphertext.
-                SecretKey concurrent = getExistingKeyAfterGenerationFailure();
-                if (concurrent != null) return concurrent;
-                throw new GeneralSecurityException("Android secure-storage key generation failed; existing encrypted data was preserved.", exception);
-            } catch (Exception exception) {
-                SecretKey concurrent = getExistingKeyAfterGenerationFailure();
-                if (concurrent != null) return concurrent;
-                throw new GeneralSecurityException("Android secure-storage key generation failed; existing encrypted data was preserved.", exception);
+            GeneralSecurityException lastFailure = null;
+            for (int attempt = 0; attempt < ENCRYPT_RETRY_ATTEMPTS; attempt++) {
+                try {
+                    KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+                    generator.init(new KeyGenParameterSpec.Builder(KEY_ALIAS,
+                        KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                        .setRandomizedEncryptionRequired(true)
+                        .setKeySize(256)
+                        .build());
+                    SecretKey created = generator.generateKey();
+                    if (created == null) throw new GeneralSecurityException("Android secure-storage key generation returned no key.");
+                    return created;
+                } catch (GeneralSecurityException exception) {
+                    // A second app callback or process may have completed the same
+                    // alias between the existence check and generation. Re-open it
+                    // before reporting a write failure; never replace ciphertext.
+                    SecretKey concurrent = getExistingKeyAfterGenerationFailure();
+                    if (concurrent != null) return concurrent;
+                    lastFailure = new GeneralSecurityException(
+                        "Android secure-storage key generation failed; existing encrypted data was preserved.", exception);
+                    if (!isTransientKeystoreFailure(exception) || attempt + 1 >= ENCRYPT_RETRY_ATTEMPTS) {
+                        throw lastFailure;
+                    }
+                    SystemClock.sleep(ENCRYPT_RETRY_MS * (attempt + 1));
+                } catch (Exception exception) {
+                    SecretKey concurrent = getExistingKeyAfterGenerationFailure();
+                    if (concurrent != null) return concurrent;
+                    lastFailure = new GeneralSecurityException(
+                        "Android secure-storage key generation failed; existing encrypted data was preserved.", exception);
+                    if (attempt + 1 >= ENCRYPT_RETRY_ATTEMPTS) throw lastFailure;
+                    SystemClock.sleep(ENCRYPT_RETRY_MS * (attempt + 1));
+                }
             }
+            throw lastFailure == null
+                ? new GeneralSecurityException("Android secure-storage key generation failed; existing encrypted data was preserved.")
+                : lastFailure;
         }
     }
 
