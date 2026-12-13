@@ -33,6 +33,12 @@ final class OfflineEnrollmentDiagnostics {
         while (current != null) {
             String msg = current.getMessage() == null ? "" : current.getMessage().toLowerCase(java.util.Locale.ROOT);
             String type = current.getClass().getSimpleName().toLowerCase(java.util.Locale.ROOT);
+            if (type.contains("invalidkey") || type.contains("invalidalgorithm")
+                || type.contains("illegalblocksize") || type.contains("badpadding")
+                || type.contains("cipher") || msg.contains("invalid key")
+                || msg.contains("no such algorithm")) {
+                return "Android rejected the secure encryption key on this phone. Unlock the phone, restart it, then reopen the app and sign in again; existing local records were preserved.";
+            }
             if (msg.contains("local cache was cleared")) {
                 return "Offline data was cleared on this phone. Reload the school portal and sign in again before saving offline records.";
             }
@@ -61,6 +67,9 @@ final class OfflineEnrollmentDiagnostics {
             if (msg.contains("database") || msg.contains("sqlite") || msg.contains("room")) {
                 return "The local offline database could not save the authorization. Restart the app and retry; saved records and pending edits were preserved.";
             }
+            if (type.contains("sqlite") || type.contains("room") || type.contains("database")) {
+                return "The local offline database could not save the authorization. Restart the app and retry; saved records and pending edits were preserved.";
+            }
             if (msg.contains("encrypted offline cache is invalid") || msg.contains("encrypted offline cache is incomplete")) {
                 return "Existing encrypted offline data could not be verified. It was preserved; reconnect and sign in again without clearing the app data.";
             }
@@ -70,9 +79,15 @@ final class OfflineEnrollmentDiagnostics {
             current = current.getCause();
         }
         if (exception instanceof GeneralSecurityException) {
-            return "Android encrypted storage rejected the authorization. Unlock the phone, restart the app, and try again.";
+            return "Android encrypted storage rejected the authorization. Unlock the phone, restart the app, and try again; existing local records were preserved.";
         }
-        return "Android could not write the encrypted authorization. Unlock the phone, force-stop the app, reopen it while online, and retry.";
+        String diagnosticType = exception.getClass().getSimpleName();
+        Throwable cause = exception.getCause();
+        while (cause != null && cause.getClass().getSimpleName() != null) {
+            diagnosticType = cause.getClass().getSimpleName();
+            cause = cause.getCause();
+        }
+        return "Android could not write the encrypted authorization. Restart the phone, reopen the app while online, and retry; existing local records were preserved. Diagnostic: " + diagnosticType + ".";
     }
 
     static String messageForToast(String originalMessage, String diagnosticMessage) {
