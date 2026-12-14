@@ -837,6 +837,7 @@ export async function downloadMeritListPdf(options: {
   meanHeader?: string;
   levelHeader?: string;
   orientation?: "landscape" | "portrait";
+  compactPointsLayout?: boolean;
 }) {
   const { jsPDF } = await import("jspdf");
   const orientation = options.orientation ?? "landscape";
@@ -851,9 +852,11 @@ export async function downloadMeritListPdf(options: {
   let y = letterhead();
   const subjects = options.subjects;
   const left = 5;
-  const fixed = orientation === "portrait"
-    ? { pos: 7, roll: 7, adm: 17, name: 34, stream: 12, mean: 12, level: 11 }
-    : { pos: 10, roll: 9, adm: 20, name: 46, stream: 16, mean: 13, level: 11 };
+  const fixed = options.compactPointsLayout
+    ? { pos: 7, roll: 7, adm: 16, name: 37, stream: 13, mean: 13, level: 13 }
+    : orientation === "portrait"
+      ? { pos: 7, roll: 7, adm: 17, name: 34, stream: 12, mean: 12, level: 11 }
+      : { pos: 10, roll: 9, adm: 20, name: 46, stream: 16, mean: 13, level: 11 };
   const subjectW = Math.max(1, Math.min(16, (pageW - 10 - Object.values(fixed).reduce((a, b) => a + b, 0)) / Math.max(subjects.length, 1)));
   const widths = [fixed.pos, fixed.roll, fixed.adm, fixed.name, fixed.stream, ...subjects.map(() => subjectW), fixed.mean, fixed.level];
   const xs: number[] = [];
@@ -869,8 +872,8 @@ export async function downloadMeritListPdf(options: {
     doc.rect(left, y - 4.5, tableRight - left, 6.5, "F");
     doc.setTextColor(255, 255, 255);
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(orientation === "portrait" ? 5 : 6.5);
-    heads.forEach((head, i) => doc.text(String(head).slice(0, orientation === "portrait" ? 6 : 12), xs[i] + 0.5, y, { maxWidth: Math.max(1, widths[i] - 1) }));
+    doc.setFontSize(options.compactPointsLayout ? 5.2 : orientation === "portrait" ? 5 : 6.5);
+    heads.forEach((head, i) => doc.text(String(head).slice(0, options.compactPointsLayout ? 8 : orientation === "portrait" ? 6 : 12), xs[i] + 0.5, y, { maxWidth: Math.max(1, widths[i] - 1) }));
     doc.setTextColor(20, 20, 20);
     doc.setFont("helvetica", "normal");
   };
@@ -888,7 +891,7 @@ export async function downloadMeritListPdf(options: {
       doc.setFillColor(246, 244, 238);
       doc.rect(left, y - 3.8, tableRight - left, rowH, "F");
     }
-    doc.setFontSize(orientation === "portrait" ? 5 : 6.5);
+    doc.setFontSize(options.compactPointsLayout ? 5.2 : orientation === "portrait" ? 5 : 6.5);
     const cells = [row.position, String(row.roll), row.admission || "—", row.name, row.stream, ...row.scores, row.mean, row.level];
     cells.forEach((cell, i) => {
       doc.text(String(cell), xs[i] + 0.5, y, { maxWidth: Math.max(1, widths[i] - 1) });

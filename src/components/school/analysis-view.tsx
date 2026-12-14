@@ -18,6 +18,22 @@ function notifyDownloadReady() {
   window.dispatchEvent(new Event("mukuyu-download-ready"));
 }
 
+type PointsListOptions = { includeSubjectLevels: boolean; includeSubjectPoints: boolean };
+const pointsListOptionsKey = "mukuyu-analysis-points-list-options-v1";
+
+function readPointsListOptions(): PointsListOptions {
+  const defaults = { includeSubjectLevels: true, includeSubjectPoints: true };
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(pointsListOptionsKey) || "null") as Partial<PointsListOptions> | null;
+    return {
+      includeSubjectLevels: typeof saved?.includeSubjectLevels === "boolean" ? saved.includeSubjectLevels : defaults.includeSubjectLevels,
+      includeSubjectPoints: typeof saved?.includeSubjectPoints === "boolean" ? saved.includeSubjectPoints : defaults.includeSubjectPoints,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
 export function AnalysisView({ ws, flash }: Gate) {
   const canDownload = canActorAccess(ws.roleAccess, ws.me.role, "analysis", "download");
   const subjects = [...ws.subjects].sort((a, b) => a.sort - b.sort);
@@ -92,6 +108,9 @@ export function AnalysisView({ ws, flash }: Gate) {
   const [meritOrientation, setMeritOrientation] = useState<"landscape" | "portrait">("landscape");
   const [pdfBusy, setPdfBusy] = useState(false);
   const [includeUnmarked, setIncludeUnmarked] = useState(true);
+  const [pointsListOptions, setPointsListOptions] = useState<PointsListOptions>(readPointsListOptions);
+  const [pointsTab, setPointsTab] = useState<"options" | "preview">("options");
+  const [pointsOptionsSaved, setPointsOptionsSaved] = useState(false);
 
   function download() {
     if (!canDownload) return;
@@ -296,6 +315,24 @@ export function AnalysisView({ ws, flash }: Gate) {
     const leader = [...scored].sort((a, b) => (b.totalPoints ?? -1) - (a.totalPoints ?? -1))[0];
     return { name: stream.name, mean: mean ?? 0, meanLabel: fmt(mean, 0), learnerCount: group.length, topLearner: leader?.learner.fullName ?? "—" };
   }).filter((item) => item.learnerCount > 0);
+  const pointExportRows = downloadPointsRanked.map((row) => ({
+    position: pointsRankOf(row),
+    roll: row.learner.roll,
+    admission: row.learner.admissionNumber ?? "",
+    name: row.learner.fullName,
+    stream: ws.streams.find((item) => item.id === row.learner.streamId)?.name ?? "",
+    scores: subjects.map((subject) => {
+      const cell = row.cells.find((item) => item.subjectId === subject.id);
+      const score = currentMode === "avg" ? cell?.avg : cell?.byExam[currentMode];
+      if (score == null) return "—";
+      const parts = [String(Number(score.toFixed(0)))];
+      if (pointsListOptions.includeSubjectLevels) parts.push(cell?.level ?? "—");
+      if (pointsListOptions.includeSubjectPoints) parts.push(`${cell?.points ?? "—"}p`);
+      return parts.join("·");
+    }),
+    mean: row.totalPoints == null ? "—" : String(row.totalPoints),
+    level: `${row.level ?? "—"} · ${row.levelPoints ?? "—"} pts`,
+  }));
   const downloadPossibleMarks = downloadRows.length * subjects.length * exams.length;
   const downloadEnteredMarks = downloadRows.reduce((sum, row) => sum + row.cells.reduce((cellSum, cell) => cellSum + exams.filter((exam) => cell.byExam[exam.id] != null).length, 0), 0);
   const downloadCoverage = downloadPossibleMarks ? Math.round((downloadEnteredMarks / downloadPossibleMarks) * 100) : 0;
@@ -342,28 +379,21 @@ export function AnalysisView({ ws, flash }: Gate) {
     }
   }
 
+  function savePointsListOptions() {
+    try {
+      window.localStorage.setItem(pointsListOptionsKey, JSON.stringify(pointsListOptions));
+      setPointsOptionsSaved(true);
+    } catch {
+      setPointsOptionsSaved(false);
+      flash("Could not save points-list selections in this browser. Your current selections will still apply until you leave this page.", true);
+    }
+  }
+
   async function downloadPointsPdf() {
     if (!canDownload) return;
     if (!grade) return;
     setPdfBusy(true);
     try {
-      const pointRows = downloadPointsRanked.map((row) => ({
-        position: pointsRankOf(row),
-        roll: row.learner.roll,
-        admission: row.learner.admissionNumber ?? "",
-        name: row.learner.fullName,
-        stream: ws.streams.find((item) => item.id === row.learner.streamId)?.name ?? "",
-        scores: subjects.map((subject) => {
-          const cell = row.cells.find((item) => item.subjectId === subject.id);
-          const score = currentMode === "avg" ? cell?.avg : cell?.byExam[currentMode];
-          if (score == null) return "—";
-          return meritOrientation === "portrait"
-            ? `${Number(score.toFixed(0))}·${cell?.level ?? "—"}·${cell?.points ?? "—"}`
-            : `${Number(score.toFixed(0))} · ${cell?.level ?? "—"} (${cell?.points ?? "—"} pts)`;
-        }),
-        mean: row.totalPoints == null ? "—" : String(row.totalPoints),
-        level: `${row.level ?? "—"} · ${row.levelPoints ?? "—"} pts`,
-      }));
       await downloadMeritListPdf({
         fileName: `${grade.name}-${currentMode}-${meritOrientation}-points-merit-list.pdf`.replace(/[^a-zA-Z0-9._-]+/g, "_"),
         profile: ws.profile,
@@ -372,12 +402,12 @@ export function AnalysisView({ ws, flash }: Gate) {
         periodLabel: `${meritPeriod} · Rank by total subject points; level points shown`,
         subjects,
         orientation: meritOrientation,
-        rows: pointRows,
+        rows: pointExportRows,
         streamSummary: downloadPointsStreamSummary,
         meanHeader: "TOTAL POINTS",
         levelHeader: "LEVEL / PTS",
+        compactPointsLayout: true,
         analytics: pdfWithAnalytics ? buildPointsAnalytics() : null,
-
       });
       notifyDownloadReady();
       flash(`Points-based merit list PDF downloaded with ${downloadPointsRanked.length} learners, ${includeUnmarked ? "including" : "excluding"} those without marks.`);
@@ -496,6 +526,43 @@ export function AnalysisView({ ws, flash }: Gate) {
           </> : <span className="text-sm text-muted">Downloads and printing are disabled by the Super Admin for your role.</span>}
         </div>
       </header>
+      {canDownload ? <section className="no-print rounded-md border border-line bg-card p-4 space-y-3">
+        <div>
+          <h2 className="font-serif text-xl text-navy">Points merit list</h2>
+          <p className="text-sm text-muted">Choose which subject details to include, save your selections for this browser, and preview the learner rows before downloading.</p>
+        </div>
+        <div role="tablist" aria-label="Points merit list setup" className="flex gap-2 border-b border-line">
+          <button type="button" role="tab" aria-selected={pointsTab === "options"} className={`border-b-2 px-3 py-2 text-sm font-semibold ${pointsTab === "options" ? "border-navy text-navy" : "border-transparent text-muted"}`} onClick={() => setPointsTab("options")}>Options</button>
+          <button type="button" role="tab" aria-selected={pointsTab === "preview"} className={`border-b-2 px-3 py-2 text-sm font-semibold ${pointsTab === "preview" ? "border-navy text-navy" : "border-transparent text-muted"}`} onClick={() => setPointsTab("preview")}>Preview ({pointExportRows.length})</button>
+        </div>
+        {pointsTab === "options" ? <div role="tabpanel" className="flex flex-wrap items-center gap-4">
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={pointsListOptions.includeSubjectLevels} onChange={(event) => { setPointsListOptions((current) => ({ ...current, includeSubjectLevels: event.target.checked })); setPointsOptionsSaved(false); }} />Include subject levels</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={pointsListOptions.includeSubjectPoints} onChange={(event) => { setPointsListOptions((current) => ({ ...current, includeSubjectPoints: event.target.checked })); setPointsOptionsSaved(false); }} />Include subject points</label>
+          <button type="button" className={btnGhost} onClick={savePointsListOptions}>Save selections</button>
+          {pointsOptionsSaved ? <span role="status" className="text-sm text-emerald-700">Selections saved for this browser.</span> : null}
+          <p className="basis-full text-xs text-muted">Subject scores are always included. Each checked item adds its detail to the subject cell; total points and overall level remain in the final columns.</p>
+        </div> : <div role="tabpanel" className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            <p className="text-muted">{grade?.name ?? "Selected class"} · {pointExportRows.length} learners · {meritOrientation} layout · one learner per row</p>
+            <button type="button" disabled={pdfBusy || !pointExportRows.length} className="rounded-md border border-violet-800 bg-violet-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-60" onClick={downloadPointsPdf}>{pdfBusy ? "Preparing PDF…" : "Download points merit list (PDF)"}</button>
+          </div>
+          <div className="max-h-[32rem] overflow-auto rounded border border-line">
+            <table className="min-w-max w-full text-left text-xs">
+              <thead className="sticky top-0 bg-paper text-[10px] uppercase text-muted"><tr>
+                <th className="whitespace-nowrap px-2 py-2">Pos</th><th className="whitespace-nowrap px-2 py-2">No.</th><th className="whitespace-nowrap px-2 py-2">Admission</th><th className="whitespace-nowrap px-2 py-2">Learner</th><th className="whitespace-nowrap px-2 py-2">Stream</th>
+                {subjects.map((subject) => <th key={subject.id} className="whitespace-nowrap px-2 py-2">{subject.shortName}</th>)}
+                <th className="whitespace-nowrap px-2 py-2">Total points</th><th className="whitespace-nowrap px-2 py-2">Level / pts</th>
+              </tr></thead>
+              <tbody>{pointExportRows.map((row, index) => <tr key={`${row.position}-${row.roll}-${row.name}`} className={`border-t border-line ${index % 2 ? "bg-paper/60" : ""}`}>
+                <td className="whitespace-nowrap px-2 py-1.5">{row.position}</td><td className="whitespace-nowrap px-2 py-1.5">{row.roll}</td><td className="whitespace-nowrap px-2 py-1.5">{row.admission || "—"}</td><td className="whitespace-nowrap px-2 py-1.5 font-medium">{row.name}</td><td className="whitespace-nowrap px-2 py-1.5">{row.stream}</td>
+                {row.scores.map((score, subjectIndex) => <td key={`${subjectIndex}-${subjects[subjectIndex]?.id}`} className="whitespace-nowrap px-2 py-1.5">{score}</td>)}
+                <td className="whitespace-nowrap px-2 py-1.5 font-semibold">{row.mean}</td><td className="whitespace-nowrap px-2 py-1.5">{row.level}</td>
+              </tr>)}</tbody>
+            </table>
+          </div>
+          <p className="text-xs text-muted">Scroll horizontally to inspect every subject; scroll vertically to review the full roster. The PDF uses the same subject details and learner ordering.</p>
+        </div>}
+      </section> : null}
       <div className="no-print"><PeriodBar ws={ws} yearId={period.yearId} termId={period.termId} onYear={period.setYearId} onTerm={period.setTermId} /></div>
       <p id="analysis-unmarked-help" className="no-print -mt-3 text-xs text-muted">No marks means no score recorded for this year, term and active assessments. This option changes downloads only; the screen roster and counts remain unchanged.</p>
       <div className="grid gap-2 sm:grid-cols-3">
