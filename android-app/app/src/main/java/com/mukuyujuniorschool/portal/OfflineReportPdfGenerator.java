@@ -24,7 +24,12 @@ public final class OfflineReportPdfGenerator {
     private OfflineReportPdfGenerator() { }
 
     public static int write(File output, JSONObject snapshot) throws Exception {
+        return write(output, snapshot, OfflineReportScope.latest(snapshot));
+    }
+
+    public static int write(File output, JSONObject snapshot, OfflineReportScope scope) throws Exception {
         OfflineSnapshotValidator.validate(snapshot);
+        if (scope == null) throw new IOException("A report period is required.");
         JSONArray learners = snapshot.optJSONArray("learners");
         JSONArray subjects = snapshot.optJSONArray("subjects");
         JSONArray exams = snapshot.optJSONArray("exams");
@@ -41,7 +46,7 @@ public final class OfflineReportPdfGenerator {
         Map<String, Map<String, JSONObject>> marksByLearner = new HashMap<>();
         for (int i = 0; marks != null && i < marks.length(); i++) {
             JSONObject mark = marks.optJSONObject(i);
-            if (mark == null) continue;
+            if (mark == null || !scope.includes(mark)) continue;
             String learnerId = mark.optString("learnerId", "");
             String key = mark.optString("subjectId", "") + "\u0000" + mark.optString("examId", "");
             marksByLearner.computeIfAbsent(learnerId, ignored -> new HashMap<>()).put(key, mark);
@@ -53,11 +58,15 @@ public final class OfflineReportPdfGenerator {
             for (int learnerIndex = 0; learnerIndex < learners.length(); learnerIndex++) {
                 JSONObject learner = learners.optJSONObject(learnerIndex);
                 if (learner == null || !"active".equals(learner.optString("status"))) continue;
-                PdfDocument.Page page = document.startPage(new PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, ++pageCount).create());
-                drawPage(page.getCanvas(), learner, subjects, exams, subjectNames, examNames,
-                    gradesById.get(learner.optString("gradeId")), streamsById.get(learner.optString("streamId")),
-                    marksByLearner.getOrDefault(learner.optString("id", ""), new HashMap<>()));
-                document.finishPage(page);
+                int subjectPages = Math.max(1, (subjects.length() + 13) / 14);
+                for (int subjectPage = 0; subjectPage < subjectPages; subjectPage++) {
+                    PdfDocument.Page page = document.startPage(new PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, ++pageCount).create());
+                    drawPage(page.getCanvas(), learner, subjects, exams, subjectNames, examNames,
+                        gradesById.get(learner.optString("gradeId")), streamsById.get(learner.optString("streamId")),
+                        marksByLearner.getOrDefault(learner.optString("id", ""), new HashMap<>()), scope,
+                        subjectPage, subjectPages);
+                    document.finishPage(page);
+                }
             }
             if (pageCount == 0) throw new IOException("No active learner is available for a report PDF.");
             try (FileOutputStream stream = new FileOutputStream(output)) {
@@ -71,7 +80,8 @@ public final class OfflineReportPdfGenerator {
 
     private static void drawPage(Canvas canvas, JSONObject learner, JSONArray subjects, JSONArray exams,
                                  Map<String, String> subjectNames, Map<String, String> examNames,
-                                 JSONObject grade, JSONObject stream, Map<String, JSONObject> learnerMarks) {
+                                 JSONObject grade, JSONObject stream, Map<String, JSONObject> learnerMarks,
+                                 OfflineReportScope scope, int subjectPage, int subjectPages) {
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         paint.setColor(0xff0e2a4a);
         paint.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
@@ -79,7 +89,7 @@ public final class OfflineReportPdfGenerator {
         canvas.drawText("MUKUYU JUNIOR SCHOOL", LEFT, 42, paint);
         paint.setTypeface(android.graphics.Typeface.DEFAULT);
         paint.setTextSize(12);
-        canvas.drawText("Offline cached report card · generated on this phone", LEFT, 63, paint);
+        canvas.drawText("Offline cached report card · " + scope.yearName + " · " + scope.termName, LEFT, 63, paint);
         paint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         paint.setTextSize(16);
         canvas.drawText(learner.optString("fullName", "Learner"), LEFT, 96, paint);
@@ -88,6 +98,7 @@ public final class OfflineReportPdfGenerator {
         canvas.drawText("Admission: " + learner.optString("admissionNumber", "Not assigned"), LEFT, 116, paint);
         canvas.drawText("Grade: " + (grade == null ? "—" : grade.optString("name", grade.optString("level", "—"))), 310, 116, paint);
         canvas.drawText("Stream: " + (stream == null ? "—" : stream.optString("name", "—")), 520, 116, paint);
+        canvas.drawText("Page " + (subjectPage + 1) + " of " + subjectPages, RIGHT - 74, 96, paint);
 
         int tableTop = 145;
         int subjectWidth = 190;
@@ -108,10 +119,12 @@ public final class OfflineReportPdfGenerator {
         int y = tableTop + rowHeight;
         double total = 0;
         int totalCount = 0;
-        for (int subjectIndex = 0; subjectIndex < subjects.length(); subjectIndex++) {
+        int firstSubject = subjectPage * 14;
+        int lastSubject = Math.min(subjects.length(), firstSubject + 14);
+        for (int subjectIndex = firstSubject; subjectIndex < lastSubject; subjectIndex++) {
             JSONObject subject = subjects.optJSONObject(subjectIndex);
             if (subject == null) continue;
-            if ((subjectIndex & 1) == 0) { paint.setColor(0xfff3f7fc); canvas.drawRect(LEFT, y - 18, RIGHT, y + 6, paint); }
+            if (((subjectIndex - firstSubject) & 1) == 0) { paint.setColor(0xfff3f7fc); canvas.drawRect(LEFT, y - 18, RIGHT, y + 6, paint); }
             paint.setColor(0xff202020);
             String subjectId = subject.optString("id", "");
             canvas.drawText(fit(subjectNames.getOrDefault(subjectId, "Subject"), 30), LEFT + 6, y, paint);
@@ -131,15 +144,15 @@ public final class OfflineReportPdfGenerator {
             if (count > 0) { total += sum / count; totalCount++; }
             canvas.drawText(average, RIGHT - 42, y, paint);
             y += rowHeight;
-            if (y > PAGE_HEIGHT - 80) break;
         }
         paint.setColor(0xff0e2a4a);
         paint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         paint.setTextSize(12);
-        canvas.drawText("Cached average: " + (totalCount == 0 ? "—" : formatScore(total / totalCount)) + " / 100", LEFT, PAGE_HEIGHT - 48, paint);
+        canvas.drawText("Period average: " + (totalCount == 0 ? "—" : formatScore(total / totalCount)) + " / 100", LEFT, PAGE_HEIGHT - 48, paint);
         paint.setTypeface(android.graphics.Typeface.DEFAULT);
         paint.setTextSize(10);
-        canvas.drawText("This PDF uses only records saved on this phone. Reconnect to refresh data and confirm pending edits.", LEFT, PAGE_HEIGHT - 27, paint);
+        canvas.drawText("Attendance is not cached in this report; reconnect to confirm the complete school report.", LEFT, PAGE_HEIGHT - 35, paint);
+        canvas.drawText("Only records saved on this phone are shown. Pending edits are not server-approved.", LEFT, PAGE_HEIGHT - 20, paint);
     }
 
     private static Map<String, String> namesById(JSONArray rows, String labelField) {
