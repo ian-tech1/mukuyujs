@@ -68,6 +68,25 @@ test("mark-list matrix exports as an Excel workbook with requested orientation a
   assert.match(xml, /87\.5/);
 });
 
+test("merit-list workbook applies separate styles to marks, points, and levels", () => {
+  const bytes = writeXlsxFromMatrix([
+    ["Marks", "Points", "Level"],
+    [82, 4, "ME1"],
+  ], { headerRow: 1, semanticColumns: { 0: "marks", 1: "points", 2: "levels" } });
+  const files = unzipSync(bytes);
+  const worksheet = strFromU8(files["xl/worksheets/sheet1.xml"]);
+  const styles = strFromU8(files["xl/styles.xml"]);
+  assert.match(worksheet, /r="A1" s="6"/);
+  assert.match(worksheet, /r="B1" s="7"/);
+  assert.match(worksheet, /r="C1" s="8"/);
+  assert.match(worksheet, /r="A2" s="3"/);
+  assert.match(worksheet, /r="B2" s="4"/);
+  assert.match(worksheet, /r="C2" s="5"/);
+  assert.match(styles, /FF1D4ED8/);
+  assert.match(styles, /FF7E22CE/);
+  assert.match(styles, /FFB45309/);
+});
+
 test("generated XLSX reopens through the worksheet reader", async () => {
   const bytes = writeXlsxFromMatrix([["School & Trust"], ["Roll", "Learner"], [1, "A <Learner> & Co."]], { headerRow: 2 });
   const matrix = await readXlsxMatrix(bytes);
@@ -87,7 +106,7 @@ test("XLSX logo packaging detects JPEG bytes, enlarges the logo and title slight
   assert.match(worksheet, /ySplit="6"/);
   assert.match(worksheet, /autoFilter ref="A6:B7"/);
   assert.match(worksheet, /r="A5" s="2"/);
-  assert.match(strFromU8(files["xl/styles.xml"]), /<fonts count="3">[\s\S]*<sz val="13"\/>/);
+  assert.match(strFromU8(files["xl/styles.xml"]), /<fonts count="6">[\s\S]*<sz val="13"\/>/);
   const drawing = strFromU8(files["xl/drawings/drawing1.xml"]);
   assert.match(drawing, /<xdr:ext cx="1190000" cy="892500"\/>/);
   const matrix = await readXlsxMatrix(bytes);
