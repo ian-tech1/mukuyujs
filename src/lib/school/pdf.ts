@@ -1018,9 +1018,11 @@ export async function downloadMeritListPdf(options: {
     const total = Math.max(1, a.scoreBands.reduce((sum, band) => sum + band.count, 0));
     bars("Score distribution (learners per mean-score band)", a.scoreBands.map((band) => ({ label: band.label, value: band.count, text: `${band.count} (${Math.round((band.count / total) * 100)}%)` })), total, [180, 100, 20]);
 
+    doc.addPage();
+    y = letterhead();
     heading("Advanced learner analytics");
     const subjectColumnX = pageW - 88;
-    let subjectColumnBottom = drawSubjectPositionColumn(doc, a.subjectPositions ?? [], a.levelDistribution ?? [], subjectColumnX, y - 5, pageH);
+    let subjectTableBottom: number | null = drawSubjectPositionColumn(doc, a.subjectPositions ?? [], a.levelDistribution ?? [], subjectColumnX, y - 5, pageH);
     doc.setFontSize(7.5);
     const detailWidth = Math.max(10, subjectColumnX - left - 89);
     const insightLineHeight = 3.5;
@@ -1034,7 +1036,7 @@ export async function downloadMeritListPdf(options: {
         const availableLines = Math.floor((pageH - 10 - y - 2) / insightLineHeight);
         if (availableLines < 1) {
           addAnalyticsContinuation("Advanced learner analytics");
-          subjectColumnBottom = drawSubjectPositionColumn(doc, a.subjectPositions ?? [], a.levelDistribution ?? [], subjectColumnX, y - 5, pageH, "SUBJECT POSITIONS (continued)");
+          subjectTableBottom = null;
           continue;
         }
         const lineCount = Math.min(availableLines, totalLines - offset);
@@ -1049,12 +1051,12 @@ export async function downloadMeritListPdf(options: {
         doc.setFont("helvetica", "normal");
         if (detailChunk.length) doc.text(detailChunk, left + 85, y);
         doc.setDrawColor(230, 226, 214);
-        doc.line(left, y + needed - 3.2, subjectColumnX - 4, y + needed - 3.2);
+        doc.line(left, y + needed - 3.2, subjectTableBottom == null ? pageW - 5 : subjectColumnX - 4, y + needed - 3.2);
         y += needed;
         offset += lineCount;
       }
     }
-    y = Math.max(y + 3, subjectColumnBottom + 3);
+    y = Math.max(y + 3, (subjectTableBottom ?? y) + 3);
     heading("Term trend");
     const drawFullWidthText = (text: string, continuationTitle: string) => {
       const lines = doc.splitTextToSize(text, pageW - 10) as string[];
@@ -1312,6 +1314,7 @@ function drawMeritAnalyticsPages(doc: import("jspdf").jsPDF, analytics: MeritPdf
   const total = Math.max(1, analytics.scoreBands.reduce((sum, item) => sum + item.count, 0));
   bars("Score distribution (learners per mean-score band)", analytics.scoreBands.map((item) => ({ label: item.label, value: item.count, text: `${item.count} (${Math.round(item.count / total * 100)}%)` })), total, [180, 100, 20]);
 
+  addPage();
   const subjectColumnX = pageW - 88;
   const labelWidth = pageW < 250 ? 32 : 46;
   const valueWidth = pageW < 250 ? 27 : 30;
@@ -1349,15 +1352,10 @@ function drawMeritAnalyticsPages(doc: import("jspdf").jsPDF, analytics: MeritPdf
   pages.forEach((pageItems, pageIndex) => {
     if (pageIndex > 0) addPage();
     heading(pageIndex ? "Advanced learner analytics (continued)" : "Advanced learner analytics");
-    const subjectColumnBottom = drawSubjectPositionColumn(
-      doc,
-      analytics.subjectPositions ?? [],
-      analytics.levelDistribution ?? [],
-      subjectColumnX,
-      y - 5,
-      pageH,
-      pageIndex ? "SUBJECT POSITIONS (continued)" : "SUBJECT POSITIONS",
-    );
+    const hasSideTables = pageIndex === 0;
+    const subjectColumnBottom = hasSideTables
+      ? drawSubjectPositionColumn(doc, analytics.subjectPositions ?? [], analytics.levelDistribution ?? [], subjectColumnX, y - 5, pageH)
+      : y;
     if (!pageItems.length) {
       doc.setFont("helvetica", "normal");
       doc.setFontSize(7);
@@ -1375,10 +1373,10 @@ function drawMeritAnalyticsPages(doc: import("jspdf").jsPDF, analytics: MeritPdf
       doc.setTextColor(40, 40, 40);
       doc.text(entry.detailLines, detailX, y);
       doc.setDrawColor(230, 226, 214);
-      doc.line(left, y + entry.height - 2.5, subjectColumnX - 4, y + entry.height - 2.5);
+      doc.line(left, y + entry.height - 2.5, hasSideTables ? subjectColumnX - 4 : pageW - 5, y + entry.height - 2.5);
       y += entry.height;
     }
-    y = Math.max(y + 3, subjectColumnBottom + 3);
+    y = hasSideTables ? Math.max(y + 3, subjectColumnBottom + 3) : y + 3;
   });
 
   const drawWideSection = (title: string, content: string, fallback: string) => {

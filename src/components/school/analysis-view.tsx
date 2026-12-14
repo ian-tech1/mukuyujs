@@ -191,6 +191,7 @@ export function AnalysisView({ ws, flash }: Gate) {
     return { subject, rows: high == null ? [] : candidates.filter((item) => item.score === high).map((item) => item.row), score: high };
   });
   const names = (rows: Decorated[]) => rows.map((row) => row.learner.fullName).join(", ") || "—";
+  const leaderScoreDetail = (rows: Decorated[]) => rows.length ? `Score ${fmt(valueOf(rows[0]))}` : "No recorded score";
   const buildCompleteAnalytics = (): MeritPdfAnalytics => {
     const scopedScores = downloadRows.map((row) => row.avgMean).filter((value): value is number => value != null);
     const scopedPassCount = scopedScores.filter((score) => score >= 50).length;
@@ -240,14 +241,14 @@ export function AnalysisView({ ws, flash }: Gate) {
         { label: "Subject marks coverage", value: `${scopedSubjectCoverage}%`, detail: "Share of learners with a mean recorded for each subject" },
         { label: "Subject mean spread", value: fmt(subjectMeanSpread), detail: "Difference between strongest and lowest scored subject means" },
         { label: "Best assessment", value: bestExam?.name ?? "—", detail: bestExam ? `Class mean ${fmt(bestExam.mean)}` : "No scored assessments" },
-        { label: "Best boy — North", value: names(bestBoyNorth), detail: "All tied leaders are included" },
-        { label: "Best boy — South", value: names(bestBoySouth), detail: "All tied leaders are included" },
-        { label: "Best boy overall", value: names(bestBoysOverall), detail: "All tied leaders are included" },
-        { label: "Best girl — North", value: names(bestGirlNorth), detail: "All tied leaders are included" },
-        { label: "Best girl — South", value: names(bestGirlSouth), detail: "All tied leaders are included" },
-        { label: "Best girl overall", value: names(bestGirlsOverall), detail: "All tied leaders are included" },
-        { label: "Best student overall", value: names(bestOverall), detail: "All tied leaders are included" },
-        ...bestBySubject.map((item) => ({ label: `Best ${item.subject.name}`, value: names(item.rows), detail: item.score == null ? "No recorded subject scores" : `Score ${fmt(item.score)}; all ties included` })),
+        { label: "Best boy — North", value: names(bestBoyNorth), detail: leaderScoreDetail(bestBoyNorth) },
+        { label: "Best boy — South", value: names(bestBoySouth), detail: leaderScoreDetail(bestBoySouth) },
+        { label: "Best boy overall", value: names(bestBoysOverall), detail: leaderScoreDetail(bestBoysOverall) },
+        { label: "Best girl — North", value: names(bestGirlNorth), detail: leaderScoreDetail(bestGirlNorth) },
+        { label: "Best girl — South", value: names(bestGirlSouth), detail: leaderScoreDetail(bestGirlSouth) },
+        { label: "Best girl overall", value: names(bestGirlsOverall), detail: leaderScoreDetail(bestGirlsOverall) },
+        { label: "Best student overall", value: names(bestOverall), detail: leaderScoreDetail(bestOverall) },
+        ...bestBySubject.map((item) => ({ label: `Best ${item.subject.name}`, value: names(item.rows), detail: item.score == null ? "No recorded subject scores" : `Score ${fmt(item.score)}` })),
         { label: "Class average", value: fmt(classMean), detail: `${downloadRows.length} learners in the selected grade/stream export roster` },
       ],
       trend,
@@ -268,9 +269,17 @@ export function AnalysisView({ ws, flash }: Gate) {
       });
       return { name: subject.shortName, mean: meanOf(values) ?? 0 };
     });
+    const pointSubjectPositions = rankSubjectsByMean(subjects.map((subject) => {
+      const values = downloadPointsRanked.flatMap((row) => {
+        const points = row.cells.find((cell) => cell.subjectId === subject.id)?.points;
+        return points == null ? [] : [points];
+      });
+      return { name: subject.shortName, mean: meanOf(values) };
+    }));
     return {
       ...analytics,
       subjectMeans: pointSubjectMeans,
+      subjectPositions: pointSubjectPositions,
       subjectMeanMax: Math.max(1, ...pointSubjectMeans.map((item) => item.mean)),
       streamMeans: downloadPointsStreamSummary,
       streamMeanMax: Math.max(1, ...downloadPointsStreamSummary.map((item) => item.mean)),
@@ -283,7 +292,7 @@ export function AnalysisView({ ws, flash }: Gate) {
       insights: [
         ...analytics.insights,
         { label: "Average total points", value: averagePoints == null ? "—" : fmt(averagePoints, 0), detail: "Total of the points awarded for each recorded subject level" },
-        { label: "Top points learner", value: names(topPointRows), detail: "All learners tied for the highest total subject points are included" },
+        { label: "Top points learner", value: names(topPointRows), detail: topPoints == null ? "No recorded points" : `Total points ${topPoints}` },
         { label: "Highest level points", value: topPointRows[0]?.levelPoints == null ? "—" : String(topPointRows[0].levelPoints), detail: "Overall band points for the highest points learner" },
         { label: "Learners without points", value: String(withoutPoints.length), detail: "No recorded subject levels available for points ranking" },
         { label: "Points range", value: lowestPoints == null || topPoints == null ? "—" : `${lowestPoints}–${topPoints}`, detail: "Lowest to highest recorded total points" },
