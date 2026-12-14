@@ -5,6 +5,7 @@ import { remarkBody, reportFootnote } from "@/lib/school/extras";
 import { chunkMarklistRows } from "@/lib/school/marklist.ts";
 import { meritPdfLetterheadLayout, paginateMeritAnalyticsItems, paginateMeritTextLines, paginateSubjectLevelRows, shouldStartMeritPdfSectionOnNewPage, subjectLevelSubjectColumnWidth, subjectLevelSubjectSections, SUBJECT_LEVEL_ROW_HEIGHT_MM, type MeritPdfLetterheadLineCounts } from "@/lib/school/merit-pdf-layout.ts";
 import { REPORT_CARD_TEACHER_INITIALS_COLUMN_WIDTH_MM } from "@/lib/school/report-card-pdf-layout.ts";
+import { reportMarkSegments } from "@/lib/school/report-card-presentation";
 
 type DrawInput = {
   profile: Profile;
@@ -30,14 +31,6 @@ function hexRgb(hex: string | undefined, fallback: [number, number, number]): [n
   const value = (hex || "").replace(/^#/, "");
   if (!/^[0-9a-fA-F]{6}$/.test(value)) return fallback;
   return [parseInt(value.slice(0, 2), 16), parseInt(value.slice(2, 4), 16), parseInt(value.slice(4, 6), 16)];
-}
-
-function tone(level: string | null): [number, number, number] {
-  if (!level) return [90, 90, 90];
-  if (level.startsWith("EE")) return [31, 122, 77];
-  if (level.startsWith("ME")) return [29, 78, 137];
-  if (level.startsWith("AE")) return [180, 100, 20];
-  return [150, 45, 45];
 }
 
 type MeritColumnKind = "marks" | "points" | "levels";
@@ -83,6 +76,26 @@ function drawMeritSemanticText(
     cursor += doc.getTextWidth(part.text);
   });
   doc.setFont("helvetica", "normal");
+  doc.setTextColor(20, 20, 20);
+}
+
+function drawReportMarkSegments(doc: import("jspdf").jsPDF, value: string, x: number, y: number, width: number, fontSize: number) {
+  const parts = reportMarkSegments(value);
+  let size = fontSize;
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(size);
+  const totalWidth = () => parts.reduce((sum, part) => sum + doc.getTextWidth(part.text), 0);
+  while (size > 3.8 && totalWidth() > width) {
+    size -= 0.2;
+    doc.setFontSize(size);
+  }
+  let cursor = x + 1.2;
+  parts.forEach((part) => {
+    const color = part.kind === "marks" ? meritColors.marks.text : part.kind === "points" ? meritColors.points.text : part.kind === "levels" ? meritColors.levels.text : [85, 85, 85] as [number, number, number];
+    doc.setTextColor(...color);
+    doc.text(part.text, cursor, y, { maxWidth: Math.max(1, x + width - cursor - 0.5) });
+    cursor += doc.getTextWidth(part.text);
+  });
   doc.setTextColor(20, 20, 20);
 }
 
@@ -263,8 +276,20 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   const starts: number[] = [8];
   widths.forEach((width) => starts.push(starts[starts.length - 1] + width));
   const headers = ["SUBJECT", ...exams.map((exam) => exam.name), "AVG", "POINTS", "LEVEL", ...(showRank ? ["POS"] : []), "REMARKS", ...(showInitials ? ["TEACHER INITIALS"] : [])];
+  const reportMetricAt = (index: number): MeritColumnKind | null => {
+    if ((index >= 1 && index <= exams.length) || headers[index] === "AVG") return "marks";
+    if (headers[index] === "POINTS") return "points";
+    if (headers[index] === "LEVEL") return "levels";
+    return null;
+  };
   doc.setFillColor(...termColor);
   doc.rect(8, tableY, tableWidth, 6, "F");
+  headers.forEach((_, index) => {
+    const kind = reportMetricAt(index);
+    if (!kind) return;
+    doc.setFillColor(...meritColors[kind].text);
+    doc.rect(starts[index], tableY, widths[index], 6, "F");
+  });
   doc.setTextColor(255, 252, 247);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(exams.length > 8 ? 4.8 : exams.length > 4 ? 5.6 : 6.5);
@@ -298,8 +323,19 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
     ];
     doc.setFontSize(6.5);
     values.forEach((value, i) => {
-      const color = headers[i] === "LEVEL" ? tone(cell?.level ?? null) : ([20, 20, 20] as [number, number, number]);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(6.5);
+      const kind = reportMetricAt(i);
+      if (kind) {
+        doc.setFillColor(...meritColors[kind].fill);
+        doc.rect(starts[i], y, widths[i], 6.3, "F");
+      }
+      const color = kind ? meritColors[kind].text : ([20, 20, 20] as [number, number, number]);
       doc.setTextColor(...color);
+      if (kind === "marks" && i >= 1 && i <= exams.length) {
+        drawReportMarkSegments(doc, String(value), starts[i], y + 4.2, widths[i] - 1.2, 6.5);
+        return;
+      }
       if (headers[i] === "REMARKS" && initials && !showInitials) {
         doc.setFont("helvetica", "bold");
         const sig = initials.slice(0, 18);
@@ -354,8 +390,18 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   });
   const pathwayY = foot + 5 + exams.length * 4;
   const summaryY = pathwayY;
-  drawEmphasizedPdfText(doc, `AVERAGE TOTAL: ${fmt(row.avgTotal)}   MEAN: ${fmt(row.avgMean)}`, 78, summaryY, 7.5);
-  drawEmphasizedPdfText(doc, `OVERALL POSITION: ${row.overall.position ?? "—"} / ${row.overall.outOf}   TOTAL POINTS: ${row.totalPoints ?? "—"}`, 78, summaryY + 5, 7.5);
+  drawEmphasizedPdfText(doc, `AVERAGE TOTAL: ${fmt(row.avgTotal)}   MEAN: ${fmt(row.avgMean)}`, 78, summaryY, 7.5, meritColors.marks.text);
+  const pointsSummaryLabel = `OVERALL POSITION: ${row.overall.position ?? "—"} / ${row.overall.outOf}   TOTAL POINTS: `;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(7.5);
+  doc.setTextColor(...navy);
+  doc.text(pointsSummaryLabel, 78, summaryY + 5);
+  underlineNumericPdfParts(doc, pointsSummaryLabel, 78, summaryY + 5);
+  doc.setTextColor(...meritColors.points.text);
+  const pointsSummaryValue = String(row.totalPoints ?? "—");
+  const pointsSummaryValueX = 78 + doc.getTextWidth(pointsSummaryLabel);
+  doc.text(pointsSummaryValue, pointsSummaryValueX, summaryY + 5);
+  underlineNumericPdfParts(doc, pointsSummaryValue, pointsSummaryValueX, summaryY + 5);
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(7);
@@ -398,16 +444,16 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
     doc.setTextColor(...navy);
     doc.text(pair[0], 229, y);
     doc.setFont("helvetica", pair[0] === "POSITION" || pair[0] === "POINTS" ? "bold" : "normal");
-    doc.setTextColor(...(pair[0] === "LEVEL" ? tone(row.level) : ([20, 20, 20] as [number, number, number])));
+    doc.setTextColor(...(pair[0] === "POINTS" ? meritColors.points.text : pair[0] === "LEVEL" ? meritColors.levels.text : ([20, 20, 20] as [number, number, number])));
     drawFittedPdfText(doc, pair[1], 248, y, 36, pair[0] === "POSITION" || pair[0] === "POINTS" ? 7.5 : 7, 2.6);
     if (pair[0] === "POSITION" || pair[0] === "POINTS") underlineNumericPdfParts(doc, pair[1], 248, y);
   });
 }
 
-function drawEmphasizedPdfText(doc: import("jspdf").jsPDF, text: string, x: number, y: number, fontSize = 7.2) {
+function drawEmphasizedPdfText(doc: import("jspdf").jsPDF, text: string, x: number, y: number, fontSize = 7.2, color: [number, number, number] = [20, 20, 20]) {
   doc.setFont("helvetica", "bold");
   doc.setFontSize(fontSize);
-  doc.setTextColor(20, 20, 20);
+  doc.setTextColor(...color);
   doc.text(text, x, y);
   underlineNumericPdfParts(doc, text, x, y);
 }

@@ -4,6 +4,7 @@ import { liveReportLink } from "@/lib/school/brand";
 import type { Band, Decorated, Exam, Grade, Profile, ReportExtras, Stream, Subject } from "@/lib/school/model";
 import { fmt, formatReportMark } from "@/lib/school/model";
 import { remarkBody, reportFootnote } from "@/lib/school/extras";
+import { reportMarkSegments } from "@/lib/school/report-card-presentation";
 
 export function ReportSheet({
   profile,
@@ -49,6 +50,7 @@ export function ReportSheet({
   const heading = title || grade.reportTitle || profile.reportTitle;
   const footnote = reportFootnote(profile, row, subjects, extras);
   const showRank = Boolean(profile.showSubjectRank);
+  const tableHeadings = ["SUBJECT", ...exams.map((exam) => exam.name), "AVG", "POINTS", "LEVEL", ...(showRank ? ["POS"] : []), "REMARKS", ...(profile.showSubjectTeacherInitials ? ["TEACHER INITIALS"] : [])];
   return (
     <div>
     {onMarkOptionsChange ? <div className="mb-2 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-md border border-line bg-card px-3 py-2 text-xs print:hidden" role="group" aria-label="Report card mark display settings">
@@ -92,13 +94,21 @@ export function ReportSheet({
           </div>
           {profile.showChart ? <MiniChart subjects={subjects} exams={exams} row={row} /> : null}
         </div>
-        <div className="mt-4 overflow-x-auto">
+        <div aria-label="Report-card color key" className="mt-3 flex flex-wrap gap-2 text-[10px] font-semibold"><span className="rounded bg-blue-50 px-2 py-1 text-blue-800 ring-1 ring-blue-200">CAT marks · blue</span><span className="rounded bg-purple-50 px-2 py-1 text-purple-800 ring-1 ring-purple-200">Points · purple</span><span className="rounded bg-orange-50 px-2 py-1 text-orange-800 ring-1 ring-orange-200">Levels · orange</span></div>
+        <div className="mt-2 overflow-x-auto">
           <table className="w-full min-w-[40rem] border-collapse text-left text-xs sm:text-sm">
-            <thead className="bg-info text-paper">
+            <thead className="text-paper">
               <tr>
-                {["SUBJECT", ...exams.map((exam) => exam.name), "AVG", "POINTS", "LEVEL", ...(showRank ? ["POS"] : []), "REMARKS", ...(profile.showSubjectTeacherInitials ? ["TEACHER INITIALS"] : [])].map((heading) => (
-                  <th key={heading} className="px-2 py-2 font-semibold">{heading}</th>
-                ))}
+                {tableHeadings.map((heading, index) => {
+                  const color = ((index > 0 && index <= exams.length) || heading === "AVG")
+                    ? "bg-blue-700"
+                    : heading === "POINTS"
+                      ? "bg-purple-700"
+                      : heading === "LEVEL"
+                        ? "bg-orange-600"
+                        : "bg-info";
+                  return <th key={`${index}-${heading}`} className={`${color} px-2 py-2 font-semibold`}>{heading}</th>;
+                })}
               </tr>
             </thead>
             <tbody>
@@ -107,10 +117,10 @@ export function ReportSheet({
                 return (
                   <tr key={subject.id} className="border-b border-line">
                     <td className="px-2 py-1.5">{subject.name}</td>
-                    {exams.map((exam) => <td key={exam.id} className="px-2 py-1.5">{formatReportMark(cell?.byExam[exam.id], bands, visibleMarkOptions.showMarkLevels, visibleMarkOptions.showMarkPoints)}</td>)}
-                    <td className="px-2 py-1.5">{cell?.avg == null ? "—" : fmt(cell.avg)}</td>
-                    <td className="px-2 py-1.5">{cell?.points ?? "—"}</td>
-                    <td className="px-2 py-1.5 font-semibold">{cell?.level ?? "—"}</td>
+                    {exams.map((exam) => <td key={exam.id} className="bg-blue-50/70 px-2 py-1.5"><ReportMarkValue value={formatReportMark(cell?.byExam[exam.id], bands, visibleMarkOptions.showMarkLevels, visibleMarkOptions.showMarkPoints)} /></td>)}
+                    <td className="bg-blue-50 px-2 py-1.5 font-medium text-blue-800">{cell?.avg == null ? "—" : fmt(cell.avg)}</td>
+                    <td className="bg-purple-50 px-2 py-1.5 font-semibold text-purple-800">{cell?.points ?? "—"}</td>
+                    <td className="bg-orange-50 px-2 py-1.5 font-semibold text-orange-800">{cell?.level ?? "—"}</td>
                     {showRank ? <td className="px-2 py-1.5">{rankText(row.subjectRanks?.[cell?.subjectId ?? ""])}</td> : null}
                     <td className="px-2 py-1.5">{remarkBody(profile, cell?.remark, extras?.customRemarks[subject.id])}</td>
                     {profile.showSubjectTeacherInitials ? <td className="px-2 py-1.5 text-center font-semibold tracking-wide">{extras?.initials[subject.id] || "—"}</td> : null}
@@ -155,12 +165,12 @@ export function ReportSheet({
               </div>
             ) : null}
             <div className="mt-3 grid grid-cols-2 gap-x-6 gap-y-1 sm:grid-cols-4">
-              {exams.map((exam) => <Stat key={exam.id + "-total"} label={`${exam.name} total`} value={String(row.totals[exam.id] ?? "—")} emphasized />)}
-              <Stat label="Average total" value={fmt(row.avgTotal)} />
-              <Stat label="Mean" value={fmt(row.avgMean)} />
+              {exams.map((exam) => <Stat key={exam.id + "-total"} label={`${exam.name} total`} value={String(row.totals[exam.id] ?? "—")} emphasized metric="marks" />)}
+              <Stat label="Average total" value={fmt(row.avgTotal)} metric="marks" />
+              <Stat label="Mean" value={fmt(row.avgMean)} metric="marks" />
               {exams.map((exam) => <Stat key={exam.id + "-position"} label={`${exam.name} position`} value={String(row.byExam[exam.id]?.position ?? "—")} emphasized />)}
               <Stat label="Out of" value={String(row.overall.outOf)} />
-              <Stat label="Total points" value={String(row.totalPoints ?? "—")} />
+              <Stat label="Total points" value={String(row.totalPoints ?? "—")} metric="points" />
             </div>
             {profile.showRemarks ? <p className="mt-3 text-xs"><span className="font-semibold">HEADTEACHER / DEPUTY: </span>{row.headRemark}</p> : null}
             <p className="mt-1 text-xs"><span className="font-semibold">CLASS TEACHER: </span>{stream?.classTeacherLabel || "—"}</p>
@@ -173,8 +183,8 @@ export function ReportSheet({
           </div>
           <aside className="border border-navy p-3 text-sm">
             <Row k="POSITION" v={String(row.overall.position ?? "—")} />
-            <Row k="POINTS" v={String(row.levelPoints ?? "—")} />
-            <Row k="LEVEL" v={row.level ?? "—"} />
+            <Row k="POINTS" v={String(row.levelPoints ?? "—")} metric="points" />
+            <Row k="LEVEL" v={row.level ?? "—"} metric="levels" />
             <Row k="REMARKS" v={profile.showRemarks ? row.headRemark ?? "—" : "—"} />
           </aside>
         </div>
@@ -184,22 +194,29 @@ export function ReportSheet({
   );
 }
 
-function Stat({ label, value, emphasized = false }: { label: string; value: string; emphasized?: boolean }) {
+function Stat({ label, value, emphasized = false, metric }: { label: string; value: string; emphasized?: boolean; metric?: "marks" | "points" | "levels" }) {
+  const metricColor = metric === "points" ? "text-purple-800" : metric === "levels" ? "text-orange-800" : metric === "marks" ? "text-blue-800" : "";
   return (
     <p>
       <span className="block text-xs text-muted">{label}</span>
-      <span className={emphasized ? "font-bold underline underline-offset-2" : "font-semibold"}>{value}</span>
+      <span className={`${emphasized ? "font-bold underline underline-offset-2" : "font-semibold"} ${metricColor}`}>{value}</span>
     </p>
   );
 }
 
-function Row({ k, v }: { k: string; v: string }) {
+function Row({ k, v, metric }: { k: string; v: string; metric?: "points" | "levels" }) {
+  const metricColor = metric === "points" ? "text-purple-800" : metric === "levels" ? "text-orange-800" : "";
   return (
     <p className="flex justify-between gap-3 border-b border-line py-1.5 last:border-0">
-      <span className="text-xs font-semibold text-navy">{k}</span>
-      <span className="text-right text-xs">{v}</span>
+      <span className={`text-xs font-semibold ${metricColor || "text-navy"}`}>{k}</span>
+      <span className={`text-right text-xs ${metricColor}`}>{v}</span>
     </p>
   );
+}
+
+function ReportMarkValue({ value }: { value: string }) {
+  const classes = { marks: "text-blue-800", points: "text-purple-800", levels: "text-orange-800", neutral: "text-muted" };
+  return <span className="font-medium">{reportMarkSegments(value).map((part, index) => <span key={`${index}-${part.text}`} className={classes[part.kind]}>{part.text}</span>)}</span>;
 }
 
 function PathwayScore({ label, value }: { label: string; value: number | null }) {
