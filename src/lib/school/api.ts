@@ -20,6 +20,7 @@ import { normalizeReportCode, resolveReportCode } from "@/lib/school/report-code
 import { buildReportExamChoices, filterReportMarksToGrade, remapMarksForReport, reportExamLabel, validateReportExamSelection } from "@/lib/school/report-period";
 import { isValidParentEmail, matchLearnerName, normalizeLearnerName, normalizeParentEmail } from "@/lib/school/parent-access";
 import { resolveSubjectHeader } from "@/lib/school/subject-header";
+import { reportCardColors } from "@/lib/school/report-card-presentation";
 import { sendSchoolBackupEmail } from "@/lib/school/backup-email";
 import { MAX_EXPANDED_BACKUP_JSON_BYTES, MAX_GZIPPED_BACKUP_BASE64_CHARS, MAX_GZIPPED_BACKUP_BYTES, MAX_WEB_BACKUP_JSON_BYTES } from "@/lib/school/backup-format";
 import { isValidSchoolAppIconDataUrl } from "@/lib/school/app-icon";
@@ -801,6 +802,9 @@ export const getWorkspace = createServerFn({ method: "GET" }).handler(async (): 
       show_subject_spotlight as "showSubjectSpotlight", show_previous_term as "showPreviousTerm",
       show_attendance as "showAttendance", show_custom_remarks as "showCustomRemarks",
       color_t1 as "term1Color", color_t2 as "term2Color", color_t3 as "term3Color",
+      report_marks_color as "reportMarksColor", report_total_marks_color as "reportTotalMarksColor",
+      report_points_color as "reportPointsColor",
+      report_levels_color as "reportLevelsColor", report_position_color as "reportPositionColor",
       whatsapp_group_enabled as "whatsappGroupEnabled", whatsapp_group_url as "whatsappGroupUrl", whatsapp_group_label as "whatsappGroupLabel"
     from school_profile where id = 1`;
   const profile = profileRows[0];
@@ -1995,7 +1999,7 @@ export const restoreSchoolBackup = createServerFn({ method: "POST" })
     for (const row of t.exams ?? []) { await sql`insert into exams (id, name, code, sort) values (${text(row,"id")}, ${text(row,"name")}, ${text(row,"code")}, ${num(row,"sort")}) on conflict (id) do update set name = excluded.name, code = excluded.code, sort = excluded.sort`; restored.exams++; }
     for (const row of t.grading_bands ?? []) { await sql`insert into grading_bands (min_score, code, points, subject_remark, head_remark, class_remark) values (${num(row,"min_score")}, ${text(row,"code")}, ${num(row,"points")}, ${text(row,"subject_remark")}, ${text(row,"head_remark")}, ${text(row,"class_remark")}) on conflict (min_score) do update set code = excluded.code, points = excluded.points, subject_remark = excluded.subject_remark, head_remark = excluded.head_remark, class_remark = excluded.class_remark`; }
     const profile = (t.school_profile ?? [])[0];
-    if (profile) await sql`update school_profile set name=${text(profile,"name")}, po_box=${text(profile,"po_box")}, mission=${text(profile,"mission")}, vision=${text(profile,"vision")}, motto=${text(profile,"motto")}, head_teacher=${text(profile,"head_teacher")}, dos=${text(profile,"dos")}, location=${text(profile,"location")}, contact=${text(profile,"contact")}, email=${text(profile,"email")}, academic_year=${text(profile,"academic_year")}, term_name=${text(profile,"term_name")}, report_title=${text(profile,"report_title")}, closing_date=${text(profile,"closing_date")}, resumption_date=${text(profile,"resumption_date")}, cat_note=${text(profile,"cat_note")}, requirements=${text(profile,"requirements")}, greeting=${text(profile,"greeting")}, home_note=${text(profile,"home_note")}, public_base_url=${text(profile,"public_base_url")}, logo_data=${text(profile,"logo_data")}, active_year_id=${text(profile,"active_year_id")}, active_term_id=${text(profile,"active_term_id")}, show_qr=${bool(profile,"show_qr",true)}, show_chart=${bool(profile,"show_chart",true)}, show_remarks=${bool(profile,"show_remarks",true)}, show_positions=${bool(profile,"show_positions",true)}, report_exam_count=${num(profile,"report_exam_count",2)}, show_teacher_initials=${bool(profile,"show_teacher_initials")}, show_subject_teacher_initials=${bool(profile,"show_subject_teacher_initials")}, show_subject_rank=${bool(profile,"show_subject_rank")}, show_subject_spotlight=${bool(profile,"show_subject_spotlight")}, show_previous_term=${bool(profile,"show_previous_term")}, show_attendance=${bool(profile,"show_attendance")}, show_custom_remarks=${bool(profile,"show_custom_remarks")}, color_t1=${text(profile,"color_t1","#1d4e89")}, color_t2=${text(profile,"color_t2","#9a7430")}, color_t3=${text(profile,"color_t3","#1f7a4d")}, whatsapp_group_enabled=${bool(profile,"whatsapp_group_enabled")}, whatsapp_group_url=${text(profile,"whatsapp_group_url")}, whatsapp_group_label=${text(profile,"whatsapp_group_label")} where id=1`;
+    if (profile) await sql`update school_profile set name=${text(profile,"name")}, po_box=${text(profile,"po_box")}, mission=${text(profile,"mission")}, vision=${text(profile,"vision")}, motto=${text(profile,"motto")}, head_teacher=${text(profile,"head_teacher")}, dos=${text(profile,"dos")}, location=${text(profile,"location")}, contact=${text(profile,"contact")}, email=${text(profile,"email")}, academic_year=${text(profile,"academic_year")}, term_name=${text(profile,"term_name")}, report_title=${text(profile,"report_title")}, closing_date=${text(profile,"closing_date")}, resumption_date=${text(profile,"resumption_date")}, cat_note=${text(profile,"cat_note")}, requirements=${text(profile,"requirements")}, greeting=${text(profile,"greeting")}, home_note=${text(profile,"home_note")}, public_base_url=${text(profile,"public_base_url")}, logo_data=${text(profile,"logo_data")}, active_year_id=${text(profile,"active_year_id")}, active_term_id=${text(profile,"active_term_id")}, show_qr=${bool(profile,"show_qr",true)}, show_chart=${bool(profile,"show_chart",true)}, show_remarks=${bool(profile,"show_remarks",true)}, show_positions=${bool(profile,"show_positions",true)}, report_exam_count=${num(profile,"report_exam_count",2)}, show_teacher_initials=${bool(profile,"show_teacher_initials")}, show_subject_teacher_initials=${bool(profile,"show_subject_teacher_initials")}, show_subject_rank=${bool(profile,"show_subject_rank")}, show_subject_spotlight=${bool(profile,"show_subject_spotlight")}, show_previous_term=${bool(profile,"show_previous_term")}, show_attendance=${bool(profile,"show_attendance")}, show_custom_remarks=${bool(profile,"show_custom_remarks")}, color_t1=${text(profile,"color_t1","#1d4e89")}, color_t2=${text(profile,"color_t2","#9a7430")}, color_t3=${text(profile,"color_t3","#1f7a4d")}, report_marks_color=${text(profile,"report_marks_color","#1d4ed8")}, report_total_marks_color=${text(profile,"report_total_marks_color","#0e7490")}, report_points_color=${text(profile,"report_points_color","#7e22ce")}, report_levels_color=${text(profile,"report_levels_color","#b45309")}, report_position_color=${text(profile,"report_position_color","#0e2a4a")}, whatsapp_group_enabled=${bool(profile,"whatsapp_group_enabled")}, whatsapp_group_url=${text(profile,"whatsapp_group_url")}, whatsapp_group_label=${text(profile,"whatsapp_group_label")} where id=1`;
     const welcome = (t.welcome_page ?? [])[0];
     if (welcome) await sql`update welcome_page set title=${text(welcome,"title","Mukuyu Junior School")}, subtitle=${text(welcome,"subtitle","Learner Progress Portal")}, announcement=${text(welcome,"announcement")}, contact=${text(welcome,"contact")}, show_logo=${bool(welcome,"show_logo",true)}, logo_data=${text(welcome,"logo_data")}, background_start=${text(welcome,"background_start","#0e2a4a")}, background_end=${text(welcome,"background_end","#245b82")}, title_size=${num(welcome,"title_size",48)}, animated=${bool(welcome,"animated",true)}, music_enabled=${bool(welcome,"music_enabled")}, music_url=${text(welcome,"music_url")}, highlights=${text(welcome,"highlights")}, certification=${text(welcome,"certification","© 2026 Certified")}, footer_text=${text(welcome,"footer_text")}, appearance_json=${text(welcome,"appearance_json","{}")}, font_family=${text(welcome,"font_family","serif")}, animation_style=${text(welcome,"animation_style","aurora")}, splash_duration_seconds=${Math.max(5,Math.min(30,Math.round(num(welcome,"splash_duration_seconds",10))))} where id=1`;
     for (const row of t.timetable_rooms ?? []) { await sql`insert into timetable_rooms (id, name, capacity, room_type, features, active) values (${text(row,"id")}, ${text(row,"name")}, ${num(row,"capacity")}, ${text(row,"room_type")}, ${text(row,"features")}, ${bool(row,"active",true)}) on conflict (id) do update set name=excluded.name, capacity=excluded.capacity, room_type=excluded.room_type, features=excluded.features, active=excluded.active`; restored.timetableRooms++; }
@@ -2132,6 +2136,7 @@ export const getPublicReport = createServerFn({ method: "GET" })
       showMarkLevels: boolean; showMarkPoints: boolean;
       showPreviousTerm: boolean; showAttendance: boolean; showCustomRemarks: boolean;
       term1Color: string; term2Color: string; term3Color: string; whatsappGroupEnabled: boolean; whatsappGroupUrl: string; whatsappGroupLabel: string;
+      reportMarksColor: string; reportTotalMarksColor: string; reportPointsColor: string; reportLevelsColor: string; reportPositionColor: string;
     }>`
       select name, po_box as "poBox", mission, vision, motto, head_teacher as "headTeacher", dos,
         location, contact, email, academic_year as "academicYear", term_name as "termName",
@@ -2145,7 +2150,11 @@ export const getPublicReport = createServerFn({ method: "GET" })
       show_mark_levels as "showMarkLevels", show_mark_points as "showMarkPoints",
       show_subject_spotlight as "showSubjectSpotlight", show_previous_term as "showPreviousTerm",
       show_attendance as "showAttendance", show_custom_remarks as "showCustomRemarks",
-        color_t1 as "term1Color", color_t2 as "term2Color", color_t3 as "term3Color", whatsapp_group_enabled as "whatsappGroupEnabled", whatsapp_group_url as "whatsappGroupUrl", whatsapp_group_label as "whatsappGroupLabel"
+        color_t1 as "term1Color", color_t2 as "term2Color", color_t3 as "term3Color",
+        report_marks_color as "reportMarksColor", report_total_marks_color as "reportTotalMarksColor",
+        report_points_color as "reportPointsColor",
+        report_levels_color as "reportLevelsColor", report_position_color as "reportPositionColor",
+        whatsapp_group_enabled as "whatsappGroupEnabled", whatsapp_group_url as "whatsappGroupUrl", whatsapp_group_label as "whatsappGroupLabel"
       from school_profile where id = 1`;
     const profile = profileRows[0];
     if (!profile) return null;
@@ -2462,6 +2471,11 @@ export const saveReportOptions = createServerFn({ method: "POST" })
     showSubjectRank?: boolean;
     showMarkLevels?: boolean;
     showMarkPoints?: boolean;
+    reportMarksColor?: string;
+    reportTotalMarksColor?: string;
+    reportPointsColor?: string;
+    reportLevelsColor?: string;
+    reportPositionColor?: string;
     showSubjectSpotlight?: boolean;
     showPreviousTerm?: boolean;
     showAttendance?: boolean;
@@ -2474,6 +2488,7 @@ export const saveReportOptions = createServerFn({ method: "POST" })
     const sql = await getSql();
     const total = await sql<{ n: number }>`select count(*)::int as n from exams`;
     if (count > (total[0]?.n ?? 0)) throw new Error(`Add at least ${count} CAT/exam entries first in Settings → Exams.`);
+    const colors = reportCardColors(data);
     await sql`update school_profile set
       report_exam_count = ${count},
       show_teacher_initials = ${Boolean(data.showTeacherInitials)},
@@ -2481,6 +2496,11 @@ export const saveReportOptions = createServerFn({ method: "POST" })
       show_subject_rank = ${Boolean(data.showSubjectRank)},
       show_mark_levels = ${data.showMarkLevels !== false},
       show_mark_points = ${Boolean(data.showMarkPoints)},
+      report_marks_color = ${colors.marks},
+      report_total_marks_color = ${colors.totalMarks},
+      report_points_color = ${colors.points},
+      report_levels_color = ${colors.levels},
+      report_position_color = ${colors.positions},
       show_subject_spotlight = ${Boolean(data.showSubjectSpotlight)},
       show_previous_term = ${Boolean(data.showPreviousTerm)},
       show_attendance = ${Boolean(data.showAttendance)},

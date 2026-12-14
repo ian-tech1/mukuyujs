@@ -17,6 +17,7 @@ import { getAdmissionNumberSettings, saveAdmissionNumberSettings } from "@/lib/s
 import { MAX_GZIPPED_BACKUP_BYTES, MAX_WEB_BACKUP_JSON_BYTES } from "@/lib/school/backup-format";
 import { isValidSchoolAppIconDataUrl, MAX_SCHOOL_APP_ICON_BYTES } from "@/lib/school/app-icon";
 import { isNativeAndroidApp } from "@/lib/pwa-install";
+import { DEFAULT_REPORT_CARD_COLORS, reportCardColors } from "@/lib/school/report-card-presentation";
 
 export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChange }: Gate) {
   const canDownloadParentDetails = canActorAccess(ws.roleAccess, ws.me.role, "parentDetails", "download");
@@ -943,6 +944,13 @@ function ReportOptionsCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "
   const [showPrevious, setShowPrevious] = useState(Boolean(ws.profile.showPreviousTerm));
   const [showAttendance, setShowAttendance] = useState(Boolean(ws.profile.showAttendance));
   const [showCustom, setShowCustom] = useState(Boolean(ws.profile.showCustomRemarks));
+  const [reportTab, setReportTab] = useState<"layout" | "colors">("layout");
+  const savedColors = reportCardColors(ws.profile);
+  const [reportMarksColor, setReportMarksColor] = useState(savedColors.marks);
+  const [reportTotalMarksColor, setReportTotalMarksColor] = useState(savedColors.totalMarks);
+  const [reportPointsColor, setReportPointsColor] = useState(savedColors.points);
+  const [reportLevelsColor, setReportLevelsColor] = useState(savedColors.levels);
+  const [reportPositionColor, setReportPositionColor] = useState(savedColors.positions);
   const missingInitials = [...new Map(ws.assignments
     .filter((assignment) => (assignment.kind === "subject_teacher" || assignment.kind === "hod") && assignment.subjectId)
     .map((assignment) => {
@@ -960,15 +968,25 @@ function ReportOptionsCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "
         showSubjectRank: showRank,
         showMarkLevels,
         showMarkPoints,
+        reportMarksColor,
+        reportTotalMarksColor,
+        reportPointsColor,
+        reportLevelsColor,
+        reportPositionColor,
         showSubjectSpotlight: showSpotlight,
         showPreviousTerm: showPrevious,
         showAttendance,
         showCustomRemarks: showCustom,
       } });
-      flash("Report layout saved."); await refresh();
+      flash(reportTab === "colors" ? "Report-card colours saved." : "Report layout saved."); await refresh();
     } catch (error) { flash(errText(error), true); }
   }}>
     <h2 className="font-serif text-xl text-navy">Advanced report layout</h2>
+    <div role="tablist" aria-label="Report layout settings" className="flex flex-wrap gap-2 border-b border-line pb-2">
+      <button id="report-layout-tab" type="button" role="tab" aria-selected={reportTab === "layout"} className={reportTab === "layout" ? btnClass : btnGhost} onClick={() => setReportTab("layout")}>Layout</button>
+      <button id="report-colours-tab" type="button" role="tab" aria-selected={reportTab === "colors"} className={reportTab === "colors" ? btnClass : btnGhost} onClick={() => setReportTab("colors")}>Colours</button>
+    </div>
+    {reportTab === "layout" ? <>
     <p className="text-sm text-muted">Super admin and deputy super admins can control report-card columns and details. Add CAT entries under Exams first. CAT mark levels are shown by default; CAT mark points and other optional details stay hidden unless enabled.</p>
     <label className="block text-sm font-medium">Number of CATs/exams to show on report cards
       <select className={inputClass + " mt-1 block w-full max-w-xs"} value={count} onChange={(event) => setCount(event.target.value)}>
@@ -986,8 +1004,30 @@ function ReportOptionsCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showAttendance} onChange={(event) => setShowAttendance(event.target.checked)} /> Show attendance, conduct and the class-teacher comment</label>
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showCustom} onChange={(event) => setShowCustom(event.target.checked)} /> Use a teacher's own subject remark when one has been written</label>
     {missingInitials.length ? <p className="text-sm text-warn">These subject teachers have no initials yet, so nothing will appear after their subject remarks: {missingInitials.join(", ")}.</p> : null}
-    <button className={btnClass} type="submit">Save report layout</button>
+    </> : <section id="report-colours-panel" role="tabpanel" aria-labelledby="report-colours-tab" className="space-y-4">
+      <div><p className="text-sm text-muted">Choose colors for CAT marks, total marks, points, levels, and positions. The same saved colors are used on report-card previews, printouts, and downloaded PDFs.</p></div>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <ReportColorField label="CAT marks" value={reportMarksColor} onChange={setReportMarksColor} />
+        <ReportColorField label="Total marks and averages" value={reportTotalMarksColor} onChange={setReportTotalMarksColor} />
+        <ReportColorField label="Subject and total points" value={reportPointsColor} onChange={setReportPointsColor} />
+        <ReportColorField label="Subject and summary levels" value={reportLevelsColor} onChange={setReportLevelsColor} />
+        <ReportColorField label="Subject and overall positions" value={reportPositionColor} onChange={setReportPositionColor} />
+      </div>
+      <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-paper/50 p-3" aria-label="Color preview">
+        <span className="text-xs font-semibold text-muted">Preview:</span>
+        {[["CAT marks", reportMarksColor], ["Total marks", reportTotalMarksColor], ["Points", reportPointsColor], ["Levels", reportLevelsColor], ["Positions", reportPositionColor]].map(([label, color]) => <span key={label} className="rounded border border-white px-2 py-1 text-xs font-bold" style={{ color, backgroundColor: `color-mix(in srgb, ${color} 12%, white)` }}>{label}</span>)}
+      </div>
+      <button className={btnGhost} type="button" onClick={() => { setReportMarksColor(DEFAULT_REPORT_CARD_COLORS.marks); setReportTotalMarksColor(DEFAULT_REPORT_CARD_COLORS.totalMarks); setReportPointsColor(DEFAULT_REPORT_CARD_COLORS.points); setReportLevelsColor(DEFAULT_REPORT_CARD_COLORS.levels); setReportPositionColor(DEFAULT_REPORT_CARD_COLORS.positions); }}>Restore default colours</button>
+    </section>}
+    <button className={btnClass} type="submit">{reportTab === "colors" ? "Save report colours" : "Save report layout"}</button>
   </form>;
+}
+
+function ReportColorField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  return <label className="flex items-center justify-between gap-3 rounded-md border border-line bg-paper/50 p-3 text-sm font-medium">
+    <span>{label}</span>
+    <span className="flex items-center gap-2"><input type="color" aria-label={`${label} colour`} value={value} onChange={(event) => onChange(event.target.value)} className="h-10 w-12 cursor-pointer rounded border border-line bg-white p-1" /><code className="text-xs uppercase text-muted">{value}</code></span>
+  </label>;
 }
 
 function CalendarCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "refresh">) {
