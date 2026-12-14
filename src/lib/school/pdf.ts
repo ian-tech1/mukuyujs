@@ -4,6 +4,7 @@ import { fmt, formatReportMark } from "@/lib/school/model";
 import { remarkBody, reportFootnote } from "@/lib/school/extras";
 import { chunkMarklistRows } from "@/lib/school/marklist.ts";
 import { meritPdfLetterheadLayout, paginateMeritAnalyticsItems, paginateMeritTextLines, paginateSubjectLevelRows, subjectLevelBandCode, subjectLevelSubjectColumnWidth, subjectLevelSubjectSections, SUBJECT_LEVEL_ROW_HEIGHT_MM, type MeritPdfLetterheadLineCounts } from "@/lib/school/merit-pdf-layout.ts";
+import { REPORT_CARD_TEACHER_INITIALS_COLUMN_WIDTH_MM } from "@/lib/school/report-card-pdf-layout.ts";
 
 type DrawInput = {
   profile: Profile;
@@ -208,7 +209,7 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   const tableWidth = 281;
   const showRank = Boolean(profile.showSubjectRank);
   const showInitials = Boolean(profile.showSubjectTeacherInitials);
-  const fixedWidths = { subject: showRank ? 52 : 58, avg: 14, points: 14, level: 15, remarks: showRank ? 34 : 40, pos: showRank ? 12 : 0, initials: showInitials ? 19 : 0 };
+  const fixedWidths = { subject: showRank ? 52 : 58, avg: 14, points: 14, level: 15, remarks: showRank ? 34 : 40, pos: showRank ? 12 : 0, initials: showInitials ? REPORT_CARD_TEACHER_INITIALS_COLUMN_WIDTH_MM : 0 };
   const fixedColumnWidth = fixedWidths.subject + fixedWidths.avg + fixedWidths.points + fixedWidths.level + fixedWidths.pos + fixedWidths.initials;
   const catWidth = Math.min(30, Math.max(4, (tableWidth - fixedColumnWidth - 14) / Math.max(1, exams.length)));
   const remarksWidth = Math.max(14, tableWidth - fixedColumnWidth - catWidth * exams.length);
