@@ -10,6 +10,7 @@ import { rankMeritRows, selectMeritExportRows } from "@/lib/school/analysis-meri
 import { summarizeLearnersByLevel } from "@/lib/school/analysis-level-distribution";
 import { PeriodBar } from "@/components/school/period-bar";
 import { useSchoolPeriod } from "@/components/school/use-school-period";
+import { ANALYSIS_EXPORT_SETTINGS_KEY, DEFAULT_ANALYSIS_EXPORT_SETTINGS, LEGACY_POINTS_OPTIONS_KEY, normalizeAnalysisExportSettings, type AnalysisExportFormat, type AnalysisExportSettings } from "@/lib/school/analysis-export-settings";
 import { canActorAccess } from "@/lib/school/role-access";
 import { bandFor, buildBoards, decorate, fmt, meanOf, periodMarks, sortByPerformance, type Decorated, learnersForYear } from "@/lib/school/model";
 import { rankSubjectsByMean } from "@/lib/school/subject-position";
@@ -18,21 +19,23 @@ function notifyDownloadReady() {
   window.dispatchEvent(new Event("mukuyu-download-ready"));
 }
 
-type PointsListOptions = { includeSubjectLevels: boolean; includeSubjectPoints: boolean };
-const pointsListOptionsKey = "mukuyu-analysis-points-list-options-v1";
-
-function readPointsListOptions(): PointsListOptions {
-  const defaults = { includeSubjectLevels: true, includeSubjectPoints: true };
+function readAnalysisExportSettings(): AnalysisExportSettings {
   try {
-    const saved = JSON.parse(window.localStorage.getItem(pointsListOptionsKey) || "null") as Partial<PointsListOptions> | null;
-    return {
-      includeSubjectLevels: typeof saved?.includeSubjectLevels === "boolean" ? saved.includeSubjectLevels : defaults.includeSubjectLevels,
-      includeSubjectPoints: typeof saved?.includeSubjectPoints === "boolean" ? saved.includeSubjectPoints : defaults.includeSubjectPoints,
-    };
-  } catch {
-    return defaults;
-  }
+    const saved = window.localStorage.getItem(ANALYSIS_EXPORT_SETTINGS_KEY);
+    if (saved) return normalizeAnalysisExportSettings(JSON.parse(saved));
+    const legacy = window.localStorage.getItem(LEGACY_POINTS_OPTIONS_KEY);
+    if (legacy) return normalizeAnalysisExportSettings({ ...DEFAULT_ANALYSIS_EXPORT_SETTINGS, ...JSON.parse(legacy) });
+  } catch { /* Use safe defaults when saved browser data is missing or malformed. */ }
+  return { ...DEFAULT_ANALYSIS_EXPORT_SETTINGS };
 }
+
+const ANALYSIS_EXPORT_FORMATS: Array<{ value: AnalysisExportFormat; label: string }> = [
+  { value: "points-pdf", label: "Points merit list · PDF" },
+  { value: "merit-pdf", label: "Merit list · PDF" },
+  { value: "subject-levels-pdf", label: "Subject levels · PDF" },
+  { value: "merit-excel", label: "Merit list · Excel" },
+  { value: "merit-csv", label: "Merit list · CSV" },
+];
 
 export function AnalysisView({ ws, flash }: Gate) {
   const canDownload = canActorAccess(ws.roleAccess, ws.me.role, "analysis", "download");
@@ -104,13 +107,11 @@ export function AnalysisView({ ws, flash }: Gate) {
 
   const meritTitle = `CLASS ANALYSIS / MERIT LIST — ${grade?.name ?? "Class"}${streamId ? ` · ${ws.streams.find((item) => item.id === streamId)?.name ?? ""}` : " · All streams"}`;
   const meritPeriod = `${ws.terms.find((item) => item.id === period.termId)?.name ?? ws.profile.termName} · ${ws.years.find((item) => item.id === period.yearId)?.name ?? ws.profile.academicYear}`;
-  const [pdfWithAnalytics, setPdfWithAnalytics] = useState(true);
-  const [meritOrientation, setMeritOrientation] = useState<"landscape" | "portrait">("landscape");
   const [pdfBusy, setPdfBusy] = useState(false);
-  const [includeUnmarked, setIncludeUnmarked] = useState(true);
-  const [pointsListOptions, setPointsListOptions] = useState<PointsListOptions>(readPointsListOptions);
-  const [pointsTab, setPointsTab] = useState<"options" | "preview">("options");
-  const [pointsOptionsSaved, setPointsOptionsSaved] = useState(false);
+  const [exportSettingsDraft, setExportSettingsDraft] = useState<AnalysisExportSettings>(readAnalysisExportSettings);
+  const [exportSettings, setExportSettings] = useState<AnalysisExportSettings>(readAnalysisExportSettings);
+  const [exportSettingsSaved, setExportSettingsSaved] = useState(false);
+  const [exportTab, setExportTab] = useState<"selections" | "preview">("selections");
 
   function download() {
     if (!canDownload) return;
@@ -135,7 +136,7 @@ export function AnalysisView({ ws, flash }: Gate) {
     link.click();
     notifyDownloadReady();
     URL.revokeObjectURL(link.href);
-    flash(`Analysis merit list downloaded with ${downloadRows.length} learners, ${includeUnmarked ? "including" : "excluding"} those without marks.`);
+    flash(`Analysis merit list downloaded with ${downloadRows.length} learners, ${exportSettings.includeUnmarked ? "including" : "excluding"} those without marks.`);
   }
 
   const termBook = ws.terms.map((term) => {
@@ -192,6 +193,26 @@ export function AnalysisView({ ws, flash }: Gate) {
   });
   const names = (rows: Decorated[]) => rows.map((row) => row.learner.fullName).join(", ") || "—";
   const leaderScoreDetail = (rows: Decorated[]) => rows.length ? `Score ${fmt(valueOf(rows[0]))}` : "No recorded score";
+  const advancedInsights = [
+    { label: "Marks coverage", value: `${coverage}%`, detail: `${enteredMarks} of ${possibleMarks} expected score cells entered` },
+    { label: "Learners at risk", value: String(atRisk.length), detail: "Mean below 50; review support needs" },
+    { label: "High achievers", value: String(highAchievers.length), detail: "Mean of 80 or above" },
+    { label: "No recorded marks", value: String(unscored.length), detail: "No scored subjects in this period" },
+    { label: "Strongest subject", value: strongestSubject?.name ?? "—", detail: strongestSubject ? `Mean ${fmt(strongestSubject.mean)}` : "No scores yet" },
+    { label: "Priority subject", value: supportSubject?.name ?? "—", detail: supportSubject ? `Mean ${fmt(supportSubject.mean)}; consider intervention` : "No scores yet" },
+    { label: "Score spread", value: fmt(scoreSpread), detail: "Difference between highest and lowest learner mean" },
+    { label: "Stream performance gap", value: fmt(streamGap), detail: "Difference between highest and lowest stream means" },
+    { label: "CAT improvement", value: catDelta == null ? "—" : `${catDelta > 0 ? "+" : ""}${fmt(catDelta)}`, detail: examMeans.length > 1 ? `${examMeans[0].name} compared with ${examMeans[1].name}` : "Add another CAT to compare" },
+    { label: "Female / male mean", value: `${fmt(girls)} / ${fmt(boys)}`, detail: girls != null && boys != null ? `Difference ${fmt(girls - boys)}` : "Not enough gender-separated scores" },
+    { label: "Class average", value: fmt(classMean), detail: `${rankedAll.length} learners in the selected grade/stream` },
+    { label: "Top learner", value: topScoringLearner?.learner.fullName ?? "—", detail: topScoringLearner ? `Mean ${fmt(valueOf(topScoringLearner))}` : "No recorded marks" },
+    { label: "Median learner score", value: fmt(medianScore), detail: "Middle score after ordering learner averages" },
+    { label: "Pass rate", value: passRate == null ? "—" : `${passRate}%`, detail: `${passCount} of ${scoreValues.length} scored learners at 50 or above` },
+    { label: "Subject mark coverage", value: `${subjectCoverage}%`, detail: "Learner-subject averages recorded in the selected class" },
+    { label: "Subject mean spread", value: fmt(subjectMeanSpread), detail: "Difference between strongest and weakest subject means" },
+    { label: "Below class mean", value: String(learnersBelowClassMean), detail: "Learners whose average is below the class mean" },
+    { label: "Strongest assessment", value: bestExam?.name ?? "—", detail: bestExam ? `Mean ${fmt(bestExam.mean)}` : "No assessment means available" },
+  ];
   const buildCompleteAnalytics = (): MeritPdfAnalytics => {
     const scopedScores = downloadRows.map((row) => row.avgMean).filter((value): value is number => value != null);
     const scopedPassCount = scopedScores.filter((score) => score >= 50).length;
@@ -303,7 +324,7 @@ export function AnalysisView({ ws, flash }: Gate) {
       ].join(" · "),
     };
   };
-  const downloadRows = selectMeritExportRows(rankedAll, includeUnmarked);
+  const downloadRows = selectMeritExportRows(rankedAll, exportSettings.includeUnmarked);
   const downloadLevelDistribution = summarizeLearnersByLevel(downloadRows.map((row) => ({ level: row.level, gender: row.learner.gender })));
   const downloadRankOf = (row: Decorated) => {
     const score = valueOf(row);
@@ -315,7 +336,7 @@ export function AnalysisView({ ws, flash }: Gate) {
     const leader = [...group].filter((row) => valueOf(row) != null).sort((a, b) => (valueOf(b) ?? -1) - (valueOf(a) ?? -1))[0];
     return { name: stream.name, meanLabel: fmt(mean), mean: mean ?? 0, learnerCount: group.length, topLearner: leader ? names([leader]) : "—" };
   }).filter((item) => item.learnerCount > 0);
-  const downloadPointsRanked = selectMeritExportRows(pointsRanked, includeUnmarked);
+  const downloadPointsRanked = selectMeritExportRows(pointsRanked, exportSettings.includeUnmarked);
   const downloadScoredPointsRanked = downloadPointsRanked.filter((row) => row.totalPoints != null);
   const downloadPointsStreamSummary = streams.map((stream) => {
     const group = downloadPointsRanked.filter((row) => row.learner.streamId === stream.id);
@@ -335,8 +356,8 @@ export function AnalysisView({ ws, flash }: Gate) {
       const score = currentMode === "avg" ? cell?.avg : cell?.byExam[currentMode];
       if (score == null) return "—";
       const parts = [String(Number(score.toFixed(0)))];
-      if (pointsListOptions.includeSubjectLevels) parts.push(cell?.level ?? "—");
-      if (pointsListOptions.includeSubjectPoints) parts.push(`${cell?.points ?? "—"}p`);
+      if (exportSettings.includeSubjectLevels) parts.push(cell?.level ?? "—");
+      if (exportSettings.includeSubjectPoints) parts.push(`${cell?.points ?? "—"}p`);
       return parts.join("·");
     }),
     mean: row.totalPoints == null ? "—" : String(row.totalPoints),
@@ -348,6 +369,26 @@ export function AnalysisView({ ws, flash }: Gate) {
   const downloadAtRisk = downloadRows.filter((row) => row.avgMean != null && row.avgMean < 50);
   const downloadUnscored = downloadRows.filter((row) => row.avgMean == null);
   const downloadHighAchievers = downloadRows.filter((row) => row.avgMean != null && row.avgMean >= 80);
+  const analysisPreviewRows = downloadRows.map((row) => ({
+    position: downloadRankOf(row),
+    roll: row.learner.roll,
+    admission: row.learner.admissionNumber ?? "",
+    name: row.learner.fullName,
+    stream: ws.streams.find((item) => item.id === row.learner.streamId)?.name ?? "",
+    scores: subjects.map((subject) => {
+      const cell = row.cells.find((item) => item.subjectId === subject.id);
+      const score = currentMode === "avg" ? cell?.avg : cell?.byExam[currentMode];
+      if (score == null) return "—";
+      const scoreLabel = currentMode === "avg" ? score.toFixed(0) : String(score);
+      return exportSettings.format === "subject-levels-pdf" ? `${scoreLabel} · ${bandFor(score, ws.bands)?.code ?? "—"}` : scoreLabel;
+    }),
+    mean: fmt(valueOf(row)),
+    level: row.level ?? "—",
+  }));
+  const previewIsPoints = exportSettings.format === "points-pdf";
+  const previewRows = previewIsPoints ? pointExportRows : analysisPreviewRows;
+  const exportFormatLabel = ANALYSIS_EXPORT_FORMATS.find((item) => item.value === exportSettings.format)?.label ?? "Analysis report";
+  const exportSettingsDirty = JSON.stringify(exportSettingsDraft) !== JSON.stringify(exportSettings);
 
   async function downloadPdf() {
     if (!canDownload) return;
@@ -355,13 +396,13 @@ export function AnalysisView({ ws, flash }: Gate) {
     try {
       const modeName = currentMode === "avg" ? "average" : exams.find((exam) => exam.id === currentMode)?.name ?? currentMode;
       await downloadMeritListPdf({
-        fileName: `${grade?.name ?? "class"}-${modeName}-${meritOrientation}-merit-list.pdf`.replace(/[^a-zA-Z0-9._-]+/g, "_"),
+        fileName: `${grade?.name ?? "class"}-${modeName}-${exportSettings.orientation}-merit-list.pdf`.replace(/[^a-zA-Z0-9._-]+/g, "_"),
         profile: ws.profile,
         logo: await logoDataUrl(ws.profile.logoData),
         title: `${meritTitle} (${modeName})`,
         periodLabel: meritPeriod,
         subjects,
-        orientation: meritOrientation,
+        orientation: exportSettings.orientation,
         rows: downloadRows.map((row) => ({
           position: downloadRankOf(row),
           roll: row.learner.roll,
@@ -377,10 +418,10 @@ export function AnalysisView({ ws, flash }: Gate) {
           level: row.level ?? "—",
         })),
         streamSummary: downloadStreamSummary,
-        analytics: pdfWithAnalytics ? buildCompleteAnalytics() : null,
+        analytics: exportSettings.includeAnalytics ? buildCompleteAnalytics() : null,
       });
       notifyDownloadReady();
-      flash(`Merit list PDF downloaded with ${downloadRows.length} learners, ${includeUnmarked ? "including" : "excluding"} those without marks.`);
+      flash(`Merit list PDF downloaded with ${downloadRows.length} learners, ${exportSettings.includeUnmarked ? "including" : "excluding"} those without marks.`);
     } catch (error) {
       flash(errText(error), true);
     } finally {
@@ -388,13 +429,27 @@ export function AnalysisView({ ws, flash }: Gate) {
     }
   }
 
-  function savePointsListOptions() {
+  function applyAndSaveExportSettings() {
+    setExportSettings(exportSettingsDraft);
+    setExportTab("preview");
     try {
-      window.localStorage.setItem(pointsListOptionsKey, JSON.stringify(pointsListOptions));
-      setPointsOptionsSaved(true);
+      window.localStorage.setItem(ANALYSIS_EXPORT_SETTINGS_KEY, JSON.stringify(exportSettingsDraft));
+      setExportSettingsSaved(true);
+      flash("Analysis download settings applied and saved for this browser.");
     } catch {
-      setPointsOptionsSaved(false);
-      flash("Could not save points-list selections in this browser. Your current selections will still apply until you leave this page.", true);
+      setExportSettingsSaved(false);
+      flash("Settings were applied for this page, but this browser could not save them for next time.", true);
+    }
+  }
+
+  async function downloadSelectedAnalysis() {
+    if (!canDownload) return;
+    switch (exportSettings.format) {
+      case "points-pdf": await downloadPointsPdf(); break;
+      case "merit-pdf": await downloadPdf(); break;
+      case "subject-levels-pdf": await downloadSubjectLevelsPdf(); break;
+      case "merit-excel": await downloadExcel(); break;
+      case "merit-csv": download(); break;
     }
   }
 
@@ -404,22 +459,22 @@ export function AnalysisView({ ws, flash }: Gate) {
     setPdfBusy(true);
     try {
       await downloadMeritListPdf({
-        fileName: `${grade.name}-${currentMode}-${meritOrientation}-points-merit-list.pdf`.replace(/[^a-zA-Z0-9._-]+/g, "_"),
+        fileName: `${grade.name}-${currentMode}-${exportSettings.orientation}-points-merit-list.pdf`.replace(/[^a-zA-Z0-9._-]+/g, "_"),
         profile: ws.profile,
         logo: await logoDataUrl(ws.profile.logoData),
         title: `POINTS-BASED MERIT LIST — ${grade.name}${streamId ? ` · ${ws.streams.find((item) => item.id === streamId)?.name ?? ""}` : " · All streams"}`,
         periodLabel: `${meritPeriod} · Rank by total subject points; level points shown`,
         subjects,
-        orientation: meritOrientation,
+        orientation: exportSettings.orientation,
         rows: pointExportRows,
         streamSummary: downloadPointsStreamSummary,
         meanHeader: "TOTAL POINTS",
         levelHeader: "LEVEL / PTS",
         compactPointsLayout: true,
-        analytics: pdfWithAnalytics ? buildPointsAnalytics() : null,
+        analytics: exportSettings.includeAnalytics ? buildPointsAnalytics() : null,
       });
       notifyDownloadReady();
-      flash(`Points-based merit list PDF downloaded with ${downloadPointsRanked.length} learners, ${includeUnmarked ? "including" : "excluding"} those without marks.`);
+      flash(`Points-based merit list PDF downloaded with ${downloadPointsRanked.length} learners, ${exportSettings.includeUnmarked ? "including" : "excluding"} those without marks.`);
     } catch (error) {
       flash(errText(error), true);
     } finally {
@@ -453,10 +508,10 @@ export function AnalysisView({ ws, flash }: Gate) {
       ["Stream", "Learners", "Mean", "Top learner"],
       ...downloadStreamSummary.map((item) => [item.name, item.learnerCount, item.meanLabel, item.topLearner]),
     ];
-    const bytes = writeXlsxFromMatrix(quoteRows, { sheetName: "Merit list", headerRow: 9, orientation: meritOrientation, logo: await logoDataUrl(ws.profile.logoData) });
+    const bytes = writeXlsxFromMatrix(quoteRows, { sheetName: "Merit list", headerRow: 9, orientation: exportSettings.orientation, logo: await logoDataUrl(ws.profile.logoData) });
     const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
-    const link = document.createElement("a"); link.href = url; link.download = `${grade?.name ?? "class"}-${currentMode}-${meritOrientation}-merit-list.xlsx`.replace(/[^a-zA-Z0-9._-]+/g, "_"); link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 0); notifyDownloadReady();
-    flash(`Merit list Excel workbook downloaded with ${downloadRows.length} learners, ${includeUnmarked ? "including" : "excluding"} those without marks.`);
+    const link = document.createElement("a"); link.href = url; link.download = `${grade?.name ?? "class"}-${currentMode}-${exportSettings.orientation}-merit-list.xlsx`.replace(/[^a-zA-Z0-9._-]+/g, "_"); link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 0); notifyDownloadReady();
+    flash(`Merit list Excel workbook downloaded with ${downloadRows.length} learners, ${exportSettings.includeUnmarked ? "including" : "excluding"} those without marks.`);
   }
   async function downloadSubjectLevelsPdf() {
     if (!canDownload) return;
@@ -465,13 +520,13 @@ export function AnalysisView({ ws, flash }: Gate) {
     try {
       const modeName = currentMode === "avg" ? "average" : exams.find((exam) => exam.id === currentMode)?.name ?? currentMode;
       await downloadSubjectLevelMeritListPdf({
-        fileName: `${grade.name}-${modeName}-${meritOrientation}-subject-level-merit-list.pdf`.replace(/[^a-zA-Z0-9._-]+/g, "_"),
+        fileName: `${grade.name}-${modeName}-${exportSettings.orientation}-subject-level-merit-list.pdf`.replace(/[^a-zA-Z0-9._-]+/g, "_"),
         profile: ws.profile,
         logo: await logoDataUrl(ws.profile.logoData),
         title: `SUBJECT LEVEL MERIT LIST — ${grade.name}${streamId ? ` · ${ws.streams.find((item) => item.id === streamId)?.name ?? ""}` : " · All streams"}`,
         periodLabel: `${meritPeriod} · Merit positions, subject scores, and levels follow ${currentMode === "avg" ? "the average across active assessments" : modeName}`,
-        orientation: meritOrientation,
-        analytics: pdfWithAnalytics ? buildCompleteAnalytics() : null,
+        orientation: exportSettings.orientation,
+        analytics: exportSettings.includeAnalytics ? buildCompleteAnalytics() : null,
         subjects: subjects.map(({ id, shortName, name }) => ({ id, shortName, name })),
         rows: downloadRows.map((row) => ({
           position: downloadRankOf(row),
@@ -485,7 +540,7 @@ export function AnalysisView({ ws, flash }: Gate) {
         })),
       });
       notifyDownloadReady();
-      flash(`Subject-level merit list downloaded with ${downloadRows.length} learners, ${includeUnmarked ? "including" : "excluding"} those without marks.`);
+      flash(`Subject-level merit list downloaded with ${downloadRows.length} learners, ${exportSettings.includeUnmarked ? "including" : "excluding"} those without marks.`);
     } catch (error) {
       flash(errText(error), true);
     } finally {
@@ -513,63 +568,73 @@ export function AnalysisView({ ws, flash }: Gate) {
           <h1 className="font-serif text-3xl text-navy">Analysis</h1>
           <p className="text-sm text-muted">Merit order for one year and term. Compare CAT 1, CAT 2, or the average, and see the other terms beside it.</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {canDownload ? <>
-            <label className="text-xs font-semibold text-muted">Page layout (PDF / Excel)
-              <select className={inputClass + " ml-2"} value={meritOrientation} onChange={(event) => setMeritOrientation(event.target.value as typeof meritOrientation)}>
-                <option value="landscape">Landscape</option>
-                <option value="portrait">Portrait</option>
+        {canDownload ? <button className="print-action-button rounded-md border border-amber-800 bg-amber-700 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700" type="button" onClick={() => { flash("Print dialog opened for the class analysis."); window.print(); }}>Print analysis</button> : <span className="text-sm text-muted">Downloads and printing are disabled by the Super Admin for your role.</span>}
+      </header>
+      {canDownload ? <section className="no-print rounded-md border border-line bg-card p-4 space-y-4">
+        <div>
+          <h2 className="font-serif text-xl text-navy">Analysis downloads</h2>
+          <p className="text-sm text-muted">Choose one report and its contents, apply and save your choices, then review the complete preview before downloading.</p>
+        </div>
+        <div role="tablist" aria-label="Analysis download setup" className="flex gap-2 border-b border-line">
+          <button type="button" role="tab" aria-selected={exportTab === "selections"} className={`border-b-2 px-3 py-2 text-sm font-semibold ${exportTab === "selections" ? "border-navy text-navy" : "border-transparent text-muted"}`} onClick={() => setExportTab("selections")}>Selections</button>
+          <button type="button" role="tab" aria-selected={exportTab === "preview"} className={`border-b-2 px-3 py-2 text-sm font-semibold ${exportTab === "preview" ? "border-navy text-navy" : "border-transparent text-muted"}`} onClick={() => setExportTab("preview")}>Preview & analytics ({previewRows.length})</button>
+        </div>
+        {exportTab === "selections" ? <div role="tabpanel" className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <label className="text-xs font-semibold text-muted">Report type
+              <select className={inputClass + " mt-1 block w-full"} value={exportSettingsDraft.format} onChange={(event) => { setExportSettingsDraft((current) => ({ ...current, format: event.target.value as AnalysisExportFormat })); setExportSettingsSaved(false); }}>
+                {ANALYSIS_EXPORT_FORMATS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
               </select>
             </label>
-            <label className="flex items-center gap-2 rounded-md border border-line bg-card px-3 py-2 text-sm font-semibold text-ink">
-              <input type="checkbox" checked={includeUnmarked} onChange={(event) => setIncludeUnmarked(event.target.checked)} aria-describedby="analysis-unmarked-help" />
-              Include learners with no marks
+            <label className="text-xs font-semibold text-muted">Page layout
+              <select className={inputClass + " mt-1 block w-full"} value={exportSettingsDraft.orientation} onChange={(event) => { setExportSettingsDraft((current) => ({ ...current, orientation: event.target.value as AnalysisExportSettings["orientation"] })); setExportSettingsSaved(false); }}>
+                <option value="landscape">Landscape</option><option value="portrait">Portrait</option>
+              </select>
             </label>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={pdfWithAnalytics} onChange={(event) => setPdfWithAnalytics(event.target.checked)} />Include graphs and advanced analytics in PDF</label>
-            <button className="rounded-md border border-emerald-800 bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700" type="button" onClick={download}>Download merit list (CSV)</button>
-            <button className="rounded-md border border-blue-800 bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700" type="button" onClick={() => void downloadExcel()}>Download merit list (Excel)</button>
-            <button className="rounded-md border border-rose-800 bg-rose-700 px-3 py-2 text-sm font-semibold text-white hover:bg-rose-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 disabled:cursor-not-allowed disabled:opacity-60" type="button" disabled={pdfBusy} onClick={downloadPdf}>{pdfBusy ? "Preparing PDF…" : "Download merit list (PDF)"}</button>
-            <button className="rounded-md border border-violet-800 bg-violet-700 px-3 py-2 text-sm font-semibold text-white hover:bg-violet-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-700 disabled:cursor-not-allowed disabled:opacity-60" type="button" disabled={pdfBusy || !rankedAll.length} onClick={downloadPointsPdf}>{pdfBusy ? "Preparing PDF…" : "Download points merit list (PDF)"}</button>
-            <button className="rounded-md border border-cyan-800 bg-cyan-700 px-3 py-2 text-sm font-semibold text-white hover:bg-cyan-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-700 disabled:cursor-not-allowed disabled:opacity-60" type="button" disabled={pdfBusy || !rankedAll.length} onClick={downloadSubjectLevelsPdf}>{pdfBusy ? "Preparing PDF…" : "Download subject levels (PDF)"}</button>
-            <button className="print-action-button rounded-md border border-amber-800 bg-amber-700 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700" type="button" onClick={() => { flash("Print dialog opened for the class analysis."); window.print(); }}>Print analysis</button>
-          </> : <span className="text-sm text-muted">Downloads and printing are disabled by the Super Admin for your role.</span>}
-        </div>
-      </header>
-      {canDownload ? <section className="no-print rounded-md border border-line bg-card p-4 space-y-3">
-        <div>
-          <h2 className="font-serif text-xl text-navy">Points merit list</h2>
-          <p className="text-sm text-muted">Choose which subject details to include, save your selections for this browser, and preview the learner rows before downloading.</p>
-        </div>
-        <div role="tablist" aria-label="Points merit list setup" className="flex gap-2 border-b border-line">
-          <button type="button" role="tab" aria-selected={pointsTab === "options"} className={`border-b-2 px-3 py-2 text-sm font-semibold ${pointsTab === "options" ? "border-navy text-navy" : "border-transparent text-muted"}`} onClick={() => setPointsTab("options")}>Options</button>
-          <button type="button" role="tab" aria-selected={pointsTab === "preview"} className={`border-b-2 px-3 py-2 text-sm font-semibold ${pointsTab === "preview" ? "border-navy text-navy" : "border-transparent text-muted"}`} onClick={() => setPointsTab("preview")}>Preview ({pointExportRows.length})</button>
-        </div>
-        {pointsTab === "options" ? <div role="tabpanel" className="flex flex-wrap items-center gap-4">
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={pointsListOptions.includeSubjectLevels} onChange={(event) => { setPointsListOptions((current) => ({ ...current, includeSubjectLevels: event.target.checked })); setPointsOptionsSaved(false); }} />Include subject levels</label>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={pointsListOptions.includeSubjectPoints} onChange={(event) => { setPointsListOptions((current) => ({ ...current, includeSubjectPoints: event.target.checked })); setPointsOptionsSaved(false); }} />Include subject points</label>
-          <button type="button" className={btnGhost} onClick={savePointsListOptions}>Save selections</button>
-          {pointsOptionsSaved ? <span role="status" className="text-sm text-emerald-700">Selections saved for this browser.</span> : null}
-          <p className="basis-full text-xs text-muted">Subject scores are always included. Each checked item adds its detail to the subject cell; total points and overall level remain in the final columns.</p>
-        </div> : <div role="tabpanel" className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-            <p className="text-muted">{grade?.name ?? "Selected class"} · {pointExportRows.length} learners · {meritOrientation} layout · one learner per row</p>
-            <button type="button" disabled={pdfBusy || !pointExportRows.length} className="rounded-md border border-violet-800 bg-violet-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-60" onClick={downloadPointsPdf}>{pdfBusy ? "Preparing PDF…" : "Download points merit list (PDF)"}</button>
+            <label className="flex items-center gap-2 rounded-md border border-line bg-paper px-3 py-2 text-sm"><input type="checkbox" checked={exportSettingsDraft.includeUnmarked} onChange={(event) => { setExportSettingsDraft((current) => ({ ...current, includeUnmarked: event.target.checked })); setExportSettingsSaved(false); }} aria-describedby="analysis-unmarked-help" />Include learners with no marks</label>
+            <label className="flex items-center gap-2 rounded-md border border-line bg-paper px-3 py-2 text-sm"><input type="checkbox" checked={exportSettingsDraft.includeAnalytics} onChange={(event) => { setExportSettingsDraft((current) => ({ ...current, includeAnalytics: event.target.checked })); setExportSettingsSaved(false); }} />Include graphs and advanced analytics in PDF</label>
+            <label className="flex items-center gap-2 rounded-md border border-line bg-paper px-3 py-2 text-sm"><input type="checkbox" checked={exportSettingsDraft.includeSubjectLevels} disabled={exportSettingsDraft.format !== "points-pdf"} onChange={(event) => { setExportSettingsDraft((current) => ({ ...current, includeSubjectLevels: event.target.checked })); setExportSettingsSaved(false); }} />Include subject levels (points PDF)</label>
+            <label className="flex items-center gap-2 rounded-md border border-line bg-paper px-3 py-2 text-sm"><input type="checkbox" checked={exportSettingsDraft.includeSubjectPoints} disabled={exportSettingsDraft.format !== "points-pdf"} onChange={(event) => { setExportSettingsDraft((current) => ({ ...current, includeSubjectPoints: event.target.checked })); setExportSettingsSaved(false); }} />Include subject points (points PDF)</label>
           </div>
-          <div className="max-h-[32rem] overflow-auto rounded border border-line">
-            <table className="min-w-max w-full text-left text-xs">
-              <thead className="sticky top-0 bg-paper text-[10px] uppercase text-muted"><tr>
-                <th className="whitespace-nowrap px-2 py-2">Pos</th><th className="whitespace-nowrap px-2 py-2">No.</th><th className="whitespace-nowrap px-2 py-2">Admission</th><th className="whitespace-nowrap px-2 py-2">Learner</th><th className="whitespace-nowrap px-2 py-2">Stream</th>
-                {subjects.map((subject) => <th key={subject.id} className="whitespace-nowrap px-2 py-2">{subject.shortName}</th>)}
-                <th className="whitespace-nowrap px-2 py-2">Total points</th><th className="whitespace-nowrap px-2 py-2">Level / pts</th>
-              </tr></thead>
-              <tbody>{pointExportRows.map((row, index) => <tr key={`${row.position}-${row.roll}-${row.name}`} className={`border-t border-line ${index % 2 ? "bg-paper/60" : ""}`}>
-                <td className="whitespace-nowrap px-2 py-1.5">{row.position}</td><td className="whitespace-nowrap px-2 py-1.5">{row.roll}</td><td className="whitespace-nowrap px-2 py-1.5">{row.admission || "—"}</td><td className="whitespace-nowrap px-2 py-1.5 font-medium">{row.name}</td><td className="whitespace-nowrap px-2 py-1.5">{row.stream}</td>
-                {row.scores.map((score, subjectIndex) => <td key={`${subjectIndex}-${subjects[subjectIndex]?.id}`} className="whitespace-nowrap px-2 py-1.5">{score}</td>)}
-                <td className="whitespace-nowrap px-2 py-1.5 font-semibold">{row.mean}</td><td className="whitespace-nowrap px-2 py-1.5">{row.level}</td>
-              </tr>)}</tbody>
-            </table>
+          <p className="text-xs text-muted">The points PDF keeps one learner on each horizontal row. Graphs and analytics are added to PDF formats; CSV and Excel remain structured tables. Learner search only filters the on-screen roster—the report uses the selected class and stream.</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" className="rounded-md border border-navy bg-navy px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800" onClick={applyAndSaveExportSettings}>Apply & save settings</button>
+            {exportSettingsSaved ? <span role="status" className="text-sm text-emerald-700">Applied and saved for this browser.</span> : <span className="text-sm text-muted">Save applies these choices to the preview and next download.</span>}
           </div>
-          <p className="text-xs text-muted">Scroll horizontally to inspect every subject; scroll vertically to review the full roster. The PDF uses the same subject details and learner ordering.</p>
+        </div> : <div role="tabpanel" className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-paper p-3">
+            <div><p className="font-semibold text-navy">{exportFormatLabel}</p><p className="text-xs text-muted">{grade?.name ?? "Selected class"}{streamId ? ` · ${ws.streams.find((item) => item.id === streamId)?.name ?? ""}` : " · All streams"} · {meritPeriod} · {previewRows.length} learners · {exportSettings.orientation}</p></div>
+            <button type="button" disabled={pdfBusy || !previewRows.length} className="rounded-md border border-emerald-800 bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60" onClick={() => void downloadSelectedAnalysis()}>{pdfBusy ? "Preparing report…" : `Download ${exportFormatLabel}`}</button>
+          </div>
+          {exportSettingsDirty ? <p role="status" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">You have changed selections. This preview and download still use the last applied settings; go to Selections and choose “Apply & save settings” to update them.</p> : null}
+          {exportSettings.includeAnalytics ? <>
+            <section className="space-y-3 rounded-md border border-line bg-card p-4">
+              <div><h3 className="font-serif text-lg text-navy">Advanced analytics & graphs</h3><p className="text-xs text-muted">These are the same selected-period insights used by the analysis report.</p></div>
+              <div className="grid gap-3 lg:grid-cols-2"><Chart title="Subject means" data={subjectChart} /><Chart title="Stream means" data={streamCompare} /></div>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{advancedInsights.map((item) => <Insight key={item.label} {...item} />)}</div>
+              <div className="grid gap-4 lg:grid-cols-2">
+                <div className="rounded-md border border-line bg-paper p-3"><h4 className="font-semibold text-navy">Score distribution</h4><div className="mt-2 space-y-2">{scoreBands.map((band) => <div key={band.label} className="grid grid-cols-[5rem_1fr_2rem] items-center gap-2 text-sm"><span>{band.label}</span><div className="h-2 rounded bg-card"><div className="h-2 rounded bg-info" style={{ width: `${rankedAll.length ? band.count / rankedAll.length * 100 : 0}%` }} /></div><strong>{band.count}</strong></div>)}</div></div>
+                <div className="rounded-md border border-line bg-paper p-3"><h4 className="font-semibold text-navy">Term trend & learners to review</h4><p className="mt-1 text-sm text-muted">{trend || "No term results available."}</p><p className="mt-3 text-sm">{atRisk.slice(0, 8).map((row) => `${row.learner.fullName} (${fmt(row.avgMean)})`).join(" · ") || "No learners currently fall below the intervention threshold."}</p></div>
+              </div>
+            </section>
+          </> : <p className="rounded-md border border-line bg-paper p-3 text-sm text-muted">Advanced analytics and graphs are turned off in your saved settings. Choose Selections to include them. The on-screen analysis below remains available.</p>}
+          <section className="space-y-3">
+            <div><h3 className="font-serif text-lg text-navy">Report rows preview</h3><p className="text-xs text-muted">One learner per row. {previewIsPoints ? "Subject scores, selected levels/points, total points and overall level follow the selected settings." : "The subject columns match the selected report type."}</p></div>
+            <div className="max-h-[32rem] overflow-auto rounded border border-line">
+              <table className="min-w-max w-full text-left text-xs">
+                <thead className="sticky top-0 bg-paper text-[10px] uppercase text-muted"><tr>
+                  <th className="whitespace-nowrap px-2 py-2">Pos</th><th className="whitespace-nowrap px-2 py-2">No.</th><th className="whitespace-nowrap px-2 py-2">Admission</th><th className="whitespace-nowrap px-2 py-2">Learner</th><th className="whitespace-nowrap px-2 py-2">Stream</th>
+                  {subjects.map((subject) => <th key={subject.id} className="whitespace-nowrap px-2 py-2">{subject.shortName}</th>)}
+                  <th className="whitespace-nowrap px-2 py-2">{previewIsPoints ? "Total points" : "Mean"}</th><th className="whitespace-nowrap px-2 py-2">Level / pts</th>
+                </tr></thead>
+                <tbody>{previewRows.map((row, index) => <tr key={`${row.position}-${row.roll}-${row.name}`} className={`border-t border-line ${index % 2 ? "bg-paper/60" : ""}`}>
+                  <td className="whitespace-nowrap px-2 py-1.5">{row.position}</td><td className="whitespace-nowrap px-2 py-1.5">{row.roll}</td><td className="whitespace-nowrap px-2 py-1.5">{row.admission || "—"}</td><td className="whitespace-nowrap px-2 py-1.5 font-medium">{row.name}</td><td className="whitespace-nowrap px-2 py-1.5">{row.stream}</td>
+                  {row.scores.map((score, subjectIndex) => <td key={`${subjectIndex}-${subjects[subjectIndex]?.id}`} className="whitespace-nowrap px-2 py-1.5">{score}</td>)}
+                  <td className="whitespace-nowrap px-2 py-1.5 font-semibold">{row.mean}</td><td className="whitespace-nowrap px-2 py-1.5">{row.level}</td>
+                </tr>)}</tbody>
+              </table>
+            </div>
+          </section>
         </div>}
       </section> : null}
       <div className="no-print"><PeriodBar ws={ws} yearId={period.yearId} termId={period.termId} onYear={period.setYearId} onTerm={period.setTermId} /></div>
@@ -635,24 +700,7 @@ export function AnalysisView({ ws, flash }: Gate) {
       <section className="rounded-md border border-line bg-card p-4 space-y-4">
         <div><h2 className="font-serif text-xl text-navy">Advanced learner analytics</h2><p className="text-sm text-muted">More than ten decision-support indicators calculated from the selected grade, academic year and term. Use these to plan intervention; they do not replace teacher judgement.</p></div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          <Insight label="Marks coverage" value={`${coverage}%`} detail={`${enteredMarks} of ${possibleMarks} expected score cells entered`} />
-          <Insight label="Learners at risk" value={String(atRisk.length)} detail="Mean below 50; review support needs" />
-          <Insight label="High achievers" value={String(highAchievers.length)} detail="Mean of 80 or above" />
-          <Insight label="No recorded marks" value={String(unscored.length)} detail="No scored subjects in this period" />
-          <Insight label="Strongest subject" value={strongestSubject?.name ?? "—"} detail={strongestSubject ? `Mean ${fmt(strongestSubject.mean)}` : "No scores yet"} />
-          <Insight label="Priority subject" value={supportSubject?.name ?? "—"} detail={supportSubject ? `Mean ${fmt(supportSubject.mean)}; consider intervention` : "No scores yet"} />
-          <Insight label="Score spread" value={fmt(scoreSpread)} detail="Difference between highest and lowest learner mean" />
-          <Insight label="Stream performance gap" value={fmt(streamGap)} detail="Difference between highest and lowest stream means" />
-          <Insight label="CAT improvement" value={catDelta == null ? "—" : `${catDelta > 0 ? "+" : ""}${fmt(catDelta)}`} detail={examMeans.length > 1 ? `${examMeans[0].name} compared with ${examMeans[1].name}` : "Add another CAT to compare"} />
-          <Insight label="Female / male mean" value={`${fmt(girls)} / ${fmt(boys)}`} detail={girls != null && boys != null ? `Difference ${fmt(girls - boys)}` : "Not enough gender-separated scores"} />
-          <Insight label="Class average" value={fmt(classMean)} detail={`${rankedAll.length} learners in the selected grade/stream`} />
-          <Insight label="Top learner" value={topScoringLearner?.learner.fullName ?? "—"} detail={topScoringLearner ? `Mean ${fmt(valueOf(topScoringLearner))}` : "No recorded marks"} />
-          <Insight label="Median learner score" value={fmt(medianScore)} detail="Middle score after ordering learner averages" />
-          <Insight label="Pass rate" value={passRate == null ? "—" : `${passRate}%`} detail={`${passCount} of ${scoreValues.length} scored learners at 50 or above`} />
-          <Insight label="Subject mark coverage" value={`${subjectCoverage}%`} detail="Learner-subject averages recorded in the selected class" />
-          <Insight label="Subject mean spread" value={fmt(subjectMeanSpread)} detail="Difference between strongest and weakest recorded subject mean" />
-          <Insight label="Below class mean" value={String(learnersBelowClassMean)} detail="Learners whose average is below the class mean" />
-          <Insight label="Strongest assessment" value={bestExam?.name ?? "—"} detail={bestExam ? `Mean ${fmt(bestExam.mean)}` : "No assessment means available"} />
+          {advancedInsights.map((item) => <Insight key={item.label} {...item} />)}
         </div>
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="rounded-md border border-line bg-paper p-3"><h3 className="font-semibold text-navy">Top and support learners</h3><div className="mt-2 grid gap-3 sm:grid-cols-2 text-sm"><div><strong>Top 5</strong>{rankedAll.filter((row) => valueOf(row) != null).slice(0, 5).map((row) => <p key={row.learner.id}>{rankOf(row)}. {row.learner.fullName} — {fmt(valueOf(row))}</p>)}</div><div><strong>Bottom 5</strong>{[...rankedAll].filter((row) => valueOf(row) != null).sort((a, b) => (valueOf(a) ?? 0) - (valueOf(b) ?? 0)).slice(0, 5).map((row) => <p key={row.learner.id}>{row.learner.fullName} — {fmt(valueOf(row))}</p>)}</div></div></div>
