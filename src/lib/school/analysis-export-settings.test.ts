@@ -26,3 +26,7 @@ test("analysis export settings retain supported selections and normalize invalid
   });
   assert.deepEqual(normalizeAnalysisExportSettings({ format: "unknown", orientation: "diagonal" }), DEFAULT_ANALYSIS_EXPORT_SETTINGS);
 });
+
+test("analysis export settings retain the points-only merit-list format", () => {
+  assert.equal(normalizeAnalysisExportSettings({ format: "points-only-pdf" }).format, "points-only-pdf");
+});

@@ -1,7 +1,7 @@
 export const ANALYSIS_EXPORT_SETTINGS_KEY = "mukuyu-analysis-export-settings-v1";
 export const LEGACY_POINTS_OPTIONS_KEY = "mukuyu-analysis-points-list-options-v1";
 
-export type AnalysisExportFormat = "points-pdf" | "merit-pdf" | "subject-levels-pdf" | "merit-excel" | "merit-csv";
+export type AnalysisExportFormat = "points-pdf" | "points-only-pdf" | "merit-pdf" | "subject-levels-pdf" | "merit-excel" | "merit-csv";
 export type AnalysisExportSettings = {
   format: AnalysisExportFormat;
   orientation: "landscape" | "portrait";
@@ -22,6 +22,7 @@ export const DEFAULT_ANALYSIS_EXPORT_SETTINGS: AnalysisExportSettings = {
 
 const formats = new Set<AnalysisExportFormat>([
   "points-pdf",
+  "points-only-pdf",
   "merit-pdf",
   "subject-levels-pdf",
   "merit-excel",

@@ -832,12 +832,13 @@ export async function downloadMeritListPdf(options: {
   title: string;
   periodLabel: string;
   subjects: Array<{ shortName: string }>;
-  rows: Array<{ position: string; roll: number; admission: string; name: string; stream: string; scores: string[]; mean: string; totalMarks?: string; level: string }>;
+  rows: Array<{ position: string; roll: number; admission: string; name: string; stream: string; scores: string[]; mean: string; totalPoints?: string; totalMarks?: string; level: string }>;
   streamSummary: Array<{ name: string; meanLabel: string; learnerCount: number; topLearner: string }>;
   analytics: MeritPdfAnalytics | null;
-  meanHeader?: string;
-  totalMarksHeader?: string;
-  levelHeader?: string;
+  meanHeader?: string | null;
+  totalPointsHeader?: string | null;
+  totalMarksHeader?: string | null;
+  levelHeader?: string | null;
   orientation?: "landscape" | "portrait";
   compactPointsLayout?: boolean;
 }) {
@@ -854,14 +855,26 @@ export async function downloadMeritListPdf(options: {
   let y = letterhead();
   const subjects = options.subjects;
   const left = 5;
-  const fixed = options.compactPointsLayout
+  const base = options.compactPointsLayout
     ? { pos: 7, roll: 7, adm: 16, name: 37, stream: 13, mean: 13, level: 13 }
     : orientation === "portrait"
       ? { pos: 7, roll: 7, adm: 17, name: 34, stream: 12, mean: 12, level: 11 }
       : { pos: 10, roll: 9, adm: 20, name: 46, stream: 16, mean: 13, level: 11 };
-  const totalMarksWidth = options.totalMarksHeader ? 18 : 0;
-  const subjectW = Math.max(1, Math.min(16, (pageW - 10 - Object.values(fixed).reduce((a, b) => a + b, 0) - totalMarksWidth) / Math.max(subjects.length, 1)));
-  const widths = [fixed.pos, fixed.roll, fixed.adm, fixed.name, fixed.stream, ...subjects.map(() => subjectW), fixed.mean, ...(options.totalMarksHeader ? [totalMarksWidth] : []), fixed.level];
+  const showMean = options.meanHeader !== null;
+  const showTotalPoints = options.totalPointsHeader != null;
+  const showTotalMarks = options.totalMarksHeader != null;
+  const showLevel = options.levelHeader !== null;
+  const identityWidths = [base.pos, base.roll, base.adm, base.name, base.stream];
+  const totalPointsWidth = options.compactPointsLayout ? 14 : 13;
+  const totalMarksWidth = options.compactPointsLayout ? 16 : 17;
+  const endingWidths = [
+    ...(showMean ? [base.mean] : []),
+    ...(showTotalPoints ? [totalPointsWidth] : []),
+    ...(showTotalMarks ? [totalMarksWidth] : []),
+    ...(showLevel ? [base.level] : []),
+  ];
+  const subjectW = Math.max(1, Math.min(16, (pageW - 10 - identityWidths.reduce((a, b) => a + b, 0) - endingWidths.reduce((a, b) => a + b, 0)) / Math.max(subjects.length, 1)));
+  const widths = [...identityWidths, ...subjects.map(() => subjectW), ...endingWidths];
   const xs: number[] = [];
   let cursor = left;
   for (const width of widths) {
@@ -869,14 +882,14 @@ export async function downloadMeritListPdf(options: {
     cursor += width;
   }
   const tableRight = cursor;
-  const heads = ["POS", "NO.", "ADM NO.", "LEARNER", "STREAM", ...subjects.map((subject) => subject.shortName.slice(0, 7)), options.meanHeader ?? "MEAN", ...(options.totalMarksHeader ? [options.totalMarksHeader] : []), options.levelHeader ?? "LEVEL"];
+  const heads = ["POS", "NO.", "ADM NO.", "LEARNER", "STREAM", ...subjects.map((subject) => subject.shortName.slice(0, 7)), ...(showMean ? [options.meanHeader ?? "MEAN"] : []), ...(showTotalPoints ? [options.totalPointsHeader!] : []), ...(showTotalMarks ? [options.totalMarksHeader!] : []), ...(showLevel ? [options.levelHeader ?? "LEVEL"] : [])];
   const drawHead = (y: number) => {
     doc.setFillColor(29, 78, 77);
     doc.rect(left, y - 4.5, tableRight - left, 6.5, "F");
     doc.setTextColor(255, 255, 255);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(options.compactPointsLayout ? 5.2 : orientation === "portrait" ? 5 : 6.5);
-    heads.forEach((head, i) => doc.text(String(head).slice(0, options.totalMarksHeader && head === options.totalMarksHeader ? 12 : options.compactPointsLayout ? 8 : orientation === "portrait" ? 6 : 12), xs[i] + 0.5, y, { maxWidth: Math.max(1, widths[i] - 1) }));
+    heads.forEach((head, i) => doc.text(String(head).slice(0, (showTotalPoints && head === options.totalPointsHeader) || (showTotalMarks && head === options.totalMarksHeader) ? 12 : options.compactPointsLayout ? 8 : orientation === "portrait" ? 6 : 12), xs[i] + 0.5, y, { maxWidth: Math.max(1, widths[i] - 1) }));
     doc.setTextColor(20, 20, 20);
     doc.setFont("helvetica", "normal");
   };
@@ -895,7 +908,7 @@ export async function downloadMeritListPdf(options: {
       doc.rect(left, y - 3.8, tableRight - left, rowH, "F");
     }
     doc.setFontSize(options.compactPointsLayout ? 5.2 : orientation === "portrait" ? 5 : 6.5);
-    const cells = [row.position, String(row.roll), row.admission || "—", row.name, row.stream, ...row.scores, row.mean, ...(options.totalMarksHeader ? [row.totalMarks ?? "—"] : []), row.level];
+    const cells = [row.position, String(row.roll), row.admission || "—", row.name, row.stream, ...row.scores, ...(showMean ? [row.mean] : []), ...(showTotalPoints ? [row.totalPoints ?? "—"] : []), ...(showTotalMarks ? [row.totalMarks ?? "—"] : []), ...(showLevel ? [row.level] : [])];
     cells.forEach((cell, i) => {
       doc.text(String(cell), xs[i] + 0.5, y, { maxWidth: Math.max(1, widths[i] - 1) });
     });
@@ -1116,7 +1129,7 @@ export async function downloadSubjectLevelMeritListPdf(options: {
   title: string;
   periodLabel: string;
   subjects: Array<{ id: string; shortName: string; name: string }>;
-  rows: Array<{ position: string; roll: number; admission: string; name: string; stream: string; subjectScores: string[]; mean: string; level: string }>;
+  rows: Array<{ position: string; roll: number; admission: string; name: string; stream: string; subjectScores: string[]; mean: string; totalPoints: string; totalMarks: string; level: string }>;
   analytics?: MeritPdfAnalytics | null;
   orientation?: "landscape" | "portrait";
 }) {
@@ -1148,13 +1161,13 @@ export async function downloadSubjectLevelMeritListPdf(options: {
 
   let firstPage = true;
   subjectSections.forEach((section, sectionIndex) => {
-    const identityWidths = orientation === "portrait" ? [6, 5, 14, 32, 11, 9, 9] : [10, 9, 21, 49, 18, 14, 14];
+    const identityWidths = orientation === "portrait" ? [6, 5, 14, 32, 11, 10, 10, 10, 10] : [10, 9, 21, 49, 18, 14, 14, 13, 13];
     const subjectWidth = subjectLevelSubjectColumnWidth(tableW, identityWidths, section.length);
     const widths = [...identityWidths.slice(0, 5), ...section.map(() => subjectWidth), ...identityWidths.slice(5)];
     const subjectHeaderLimit = orientation === "portrait" ? Math.max(3, Math.floor(subjectWidth * 0.72)) : 12;
     const subjectFontSize = orientation === "portrait" ? Math.max(4.5, Math.min(6.1, subjectWidth * 0.72)) : 6.1;
     const identityHeads = orientation === "portrait" ? ["POS", "NO.", "ADM", "LEARNER", "STR"] : ["POS", "NO.", "ADM NO.", "LEARNER", "STREAM"];
-    const endingHeads = orientation === "portrait" ? ["MEAN", "OVR"] : ["MEAN", "OVERALL"];
+    const endingHeads = orientation === "portrait" ? ["TOTAL PTS", "TOTAL MARKS", "MEAN", "OVR"] : ["TOTAL POINTS", "TOTAL MARKS", "MEAN", "OVERALL"];
     const heads = [...identityHeads, ...section.map((subject) => (subject.shortName || subject.name).slice(0, subjectHeaderLimit)), ...endingHeads];
     const xPositions = widths.reduce<number[]>((positions, width, index) => [...positions, index === 0 ? left : positions[index - 1] + widths[index - 1]], []);
     pageChunks.forEach((pageRows, pageIndex) => {
@@ -1176,7 +1189,7 @@ export async function downloadSubjectLevelMeritListPdf(options: {
           doc.setFillColor(246, 244, 238);
           doc.rect(left, y - 3.9, tableW, rowHeight, "F");
         }
-        const cells = [row.position, String(row.roll), row.admission || "—", row.name, row.stream, ...section.map((subject) => row.subjectScores[options.subjects.findIndex((item) => item.id === subject.id)] || "—"), row.mean, row.level || "—"];
+        const cells = [row.position, String(row.roll), row.admission || "—", row.name, row.stream, ...section.map((subject) => row.subjectScores[options.subjects.findIndex((item) => item.id === subject.id)] || "—"), row.totalPoints, row.totalMarks, row.mean, row.level || "—"];
         doc.setFont("helvetica", "normal");
         doc.setFontSize(orientation === "portrait" ? subjectFontSize : 6.1);
         // The column header is white; explicitly restore dark body text so
