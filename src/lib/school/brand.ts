@@ -1,4 +1,4 @@
-import { reportLink } from "@/lib/school/model";
+import { reportLink, reportLinks } from "./report-link.ts";
 import { imageFormatFromDataUrl } from "./image-format.ts";
 
 export { imageFormatFromDataUrl } from "./image-format.ts";
@@ -11,7 +11,12 @@ function normalizeImageDataUrl(dataUrl: string) {
 
 export function liveReportLink(base: string, code: string) {
   const origin = typeof window === "undefined" ? "" : window.location.origin;
-  return reportLink(base, code, origin);
+  return reportLink(base, code, base.trim() ? "" : origin);
+}
+
+export function liveReportLinks(primary: string, backup: string, code: string) {
+  const origin = typeof window === "undefined" ? "" : window.location.origin;
+  return reportLinks(primary, backup, code, origin);
 }
 
 export async function logoDataUrl(logoData: string) {

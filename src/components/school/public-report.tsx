@@ -7,7 +7,7 @@ import { SchoolLogo } from "@/components/school/logo";
 import { getPublicReport } from "@/lib/school/api";
 import { QrParentFeedback } from "@/components/school/qr-parent-feedback";
 import { downloadReportPdf, qrFor } from "@/lib/school/pdf";
-import { logoDataUrl } from "@/lib/school/brand";
+import { liveReportLinks, logoDataUrl } from "@/lib/school/brand";
 import { buildReportExamChoices, reportChoicesForDownload, reportTermIds, type ReportDownloadScope } from "@/lib/school/report-period";
 
 type PublicReportData = Extract<Awaited<ReturnType<typeof getPublicReport>>, { profile: unknown }>;
@@ -131,7 +131,7 @@ export function PublicReport({ code }: { code: string }) {
       : `${data.profile.academicYear} · ${data.profile.termName}`;
     setDownloading(true);
     try {
-      const url = new URL(`/?c=${encodeURIComponent(code)}`, window.location.origin).toString();
+      const url = liveReportLinks(data.profile.reportPrimaryDomain || data.profile.publicBaseUrl, data.profile.reportBackupDomain || "", code)[0];
       const qr = data.profile.showQr ? await qrFor(url) : "";
       const safeName = data.row.learner.fullName.trim().replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase() || "learner";
       const logo = await logoDataUrl(data.profile.logoData || "");

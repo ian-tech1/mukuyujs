@@ -1,10 +1,10 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { SchoolLogo } from "@/components/school/logo";
-import { liveReportLink } from "@/lib/school/brand";
+import { liveReportLinks } from "@/lib/school/brand";
 import type { Band, Decorated, Exam, Grade, Profile, ReportExtras, Stream, Subject } from "@/lib/school/model";
 import { fmt, formatReportMark } from "@/lib/school/model";
 import { remarkBody, reportFootnote } from "@/lib/school/extras";
-import { reportCardColors, reportMarkSegments, type ReportCardColors } from "@/lib/school/report-card-presentation";
+import { reportCardColors, reportLevelColor, reportLevelColorMap, reportMarkSegments, type ReportCardColors } from "@/lib/school/report-card-presentation";
 
 export function ReportSheet({
   profile,
@@ -42,7 +42,8 @@ export function ReportSheet({
   const exams = includeAllExams ? allExams : allExams.slice(0, Math.max(1, Math.min(profile.reportExamCount || 2, allExams.length)));
   const visibleMarkOptions = markOptions ?? { showMarkLevels: profile.showMarkLevels !== false, showMarkPoints: Boolean(profile.showMarkPoints) };
   const termColor = profile.activeTermId === "t1" ? (profile.term1Color || "#1d4e89") : profile.activeTermId === "t2" ? (profile.term2Color || "#9a7430") : (profile.term3Color || "#1f7a4d");
-  const link = liveReportLink(profile.publicBaseUrl, row.learner.publicCode || "");
+  const links = liveReportLinks(profile.reportPrimaryDomain || profile.publicBaseUrl, profile.reportBackupDomain || "", row.learner.publicCode || "");
+  const link = links[0];
   const qr = useQr(profile.showQr ? link : "");
   const logo = profile.logoData || "/logo.png";
   const closing = closingDate !== undefined ? closingDate : profile.closingDate;
@@ -51,6 +52,7 @@ export function ReportSheet({
   const footnote = reportFootnote(profile, row, subjects, extras);
   const showRank = Boolean(profile.showSubjectRank);
   const reportColors = reportCardColors(profile);
+  const levelColors = reportLevelColorMap(profile, bands.map((band) => band.code));
   const tableHeadings = ["SUBJECT", ...exams.map((exam) => exam.name), "AVG", "POINTS", "LEVEL", ...(showRank ? ["POS"] : []), "REMARKS", ...(profile.showSubjectTeacherInitials ? ["TEACHER INITIALS"] : [])];
   return (
     <div>
@@ -90,7 +92,7 @@ export function ReportSheet({
               <p className="mt-1"><span className="text-muted">GENDER: </span>{row.learner.gender} <span className="ml-3 text-muted">GRADE: </span>{grade.level} <span className="ml-3 text-muted">STREAM: </span>{stream?.name}</p>
               {showDates ? <><p className="report-term-date mt-1 text-xs font-semibold text-navy">CLOSING DATE: {closing || "—"}</p><p className="report-term-date text-xs font-semibold text-navy">OPENING DATE: {opening || "—"}</p></> : null}
               <p className="mt-1 text-xs italic text-muted">{profile.catNote}</p>
-              {profile.showQr ? <p className="mt-1 max-w-full break-all text-[10px] leading-tight text-info">{link}</p> : null}
+              {profile.showReportLinksOnCard !== false ? <div className="mt-1 max-w-full break-all text-[9px] leading-tight text-info" aria-label="Report card links">{links.map((url, index) => <p key={url}>{index === 0 ? "Primary" : "Backup"}: <a href={url} target="_blank" rel="noreferrer" className="underline">{url}</a></p>)}</div> : null}
             </div>
           </div>
           {profile.showChart ? <MiniChart subjects={subjects} exams={exams} row={row} /> : null}
@@ -122,10 +124,10 @@ export function ReportSheet({
                 return (
                   <tr key={subject.id} className="border-b border-line">
                     <td className="px-2 py-1.5">{subject.name}</td>
-                    {exams.map((exam) => <td key={exam.id} className="px-2 py-1.5" style={reportCellStyle(reportColors.marks)}><ReportMarkValue value={formatReportMark(cell?.byExam[exam.id], bands, visibleMarkOptions.showMarkLevels, visibleMarkOptions.showMarkPoints)} colors={reportColors} /></td>)}
+                    {exams.map((exam) => <td key={exam.id} className="px-2 py-1.5" style={reportCellStyle(reportColors.marks)}><ReportMarkValue value={formatReportMark(cell?.byExam[exam.id], bands, visibleMarkOptions.showMarkLevels, visibleMarkOptions.showMarkPoints)} colors={reportColors} levelColors={levelColors} /></td>)}
                     <td className="px-2 py-1.5 font-medium" style={reportCellStyle(reportColors.totalMarks)}>{cell?.avg == null ? "—" : fmt(cell.avg)}</td>
                     <td className="px-2 py-1.5 font-semibold" style={reportCellStyle(reportColors.points)}>{cell?.points ?? "—"}</td>
-                    <td className="px-2 py-1.5 font-semibold" style={reportCellStyle(reportColors.levels)}>{cell?.level ?? "—"}</td>
+                    <td className="px-2 py-1.5 font-semibold" style={reportCellStyle(reportLevelColor(cell?.level ?? "", profile, bands.map((band) => band.code)))}>{cell?.level ?? "—"}</td>
                     {showRank ? <td className="px-2 py-1.5 font-semibold" style={reportCellStyle(reportColors.positions)}>{rankText(row.subjectRanks?.[cell?.subjectId ?? ""])}</td> : null}
                     <td className="px-2 py-1.5">{remarkBody(profile, cell?.remark, extras?.customRemarks[subject.id])}</td>
                     {profile.showSubjectTeacherInitials ? <td className="px-2 py-1.5 text-center font-semibold tracking-wide">{extras?.initials[subject.id] || "—"}</td> : null}
@@ -187,7 +189,7 @@ export function ReportSheet({
           <aside className="border border-navy p-3 text-sm">
             <Row k="POSITION" v={String(row.overall.position ?? "—")} color={reportColors.positions} />
             <Row k="POINTS" v={String(row.levelPoints ?? "—")} color={reportColors.points} />
-            <Row k="LEVEL" v={row.level ?? "—"} color={reportColors.levels} />
+            <Row k="LEVEL" v={row.level ?? "—"} color={reportLevelColor(row.level ?? "", profile, bands.map((band) => band.code))} />
             <Row k="REMARKS" v={profile.showRemarks ? row.headRemark ?? "—" : "—"} />
           </aside>
         </div>
@@ -220,8 +222,8 @@ function NumberColorText({ text, color }: { text: string; color?: string }) {
   return <>{parts.map((part, index) => /^\d/.test(part) && color ? <span key={index} style={{ color }}>{part}</span> : <span key={index} className="text-black">{part}</span>)}</>;
 }
 
-function ReportMarkValue({ value, colors }: { value: string; colors: ReportCardColors }) {
-  return <span className="font-medium">{reportMarkSegments(value).map((part, index) => <span key={`${index}-${part.text}`} style={part.kind === "neutral" ? undefined : { color: colors[part.kind] }}>{part.text}</span>)}</span>;
+function ReportMarkValue({ value, colors, levelColors }: { value: string; colors: ReportCardColors; levelColors: Record<string, string> }) {
+  return <span className="font-medium">{reportMarkSegments(value).map((part, index) => <span key={`${index}-${part.text}`} style={part.kind === "neutral" ? undefined : { color: part.kind === "levels" ? (part.levelCode ? levelColors[part.levelCode] : undefined) || colors.levels : colors[part.kind] }}>{part.text}</span>)}</span>;
 }
 
 function ColorKey({ label, color }: { label: string; color: string }) {

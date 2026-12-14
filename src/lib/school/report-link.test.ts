@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { reportLink } from "./report-link.ts";
+import { DEFAULT_REPORT_BACKUP_DOMAIN, DEFAULT_REPORT_PRIMARY_DOMAIN, normalizeReportDomain, reportLink, reportLinks, reportLinksEmailText } from "./report-link.ts";
 
 test("report links use the portal root, not a configured subpath or stale query", () => {
   const link = reportLink("https://school.example.test/portal?view=reports#old", "ab12cd34");
@@ -22,4 +22,19 @@ test("report codes are URL-encoded and the current origin is used when no base i
   const url = new URL(reportLink("", "code with spaces", "https://school.example.test/app"));
   assert.equal(url.origin, "https://school.example.test");
   assert.equal(url.searchParams.get("c"), "code with spaces");
+});
+
+test("primary and backup report domains both generate learner-specific links", () => {
+  const links = reportLinks("https://primary.example.test/path", "https://backup.example.test/", "learner-4");
+  assert.equal(links.length, 2);
+  assert.equal(new URL(links[0]).origin, "https://primary.example.test");
+  assert.equal(new URL(links[1]).origin, "https://backup.example.test");
+  assert.equal(new URL(links[0]).searchParams.get("c"), "learner-4");
+  assert.equal(normalizeReportDomain("javascript:alert(1)", DEFAULT_REPORT_PRIMARY_DOMAIN), DEFAULT_REPORT_PRIMARY_DOMAIN);
+});
+
+test("email text contains both configured report links and clear primary/backup labels", () => {
+  const body = reportLinksEmailText(DEFAULT_REPORT_PRIMARY_DOMAIN, DEFAULT_REPORT_BACKUP_DOMAIN, "ee-123", "Ada report");
+  assert.match(body, /Ada report \(primary\): https:\/\/mukuyujs\.schoolportal\.eu\.cc\/\?c=ee-123/);
+  assert.match(body, /Ada report \(backup\): https:\/\/mukuyujs\.vercel\.app\/\?c=ee-123/);
 });

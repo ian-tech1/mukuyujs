@@ -14,6 +14,7 @@ import { ANALYSIS_EXPORT_SETTINGS_KEY, DEFAULT_ANALYSIS_EXPORT_SETTINGS, LEGACY_
 import { canActorAccess } from "@/lib/school/role-access";
 import { bandFor, buildBoards, decorate, fmt, meanOf, periodMarks, sortByPerformance, type Decorated, learnersForYear } from "@/lib/school/model";
 import { rankSubjectsByMean } from "@/lib/school/subject-position";
+import { reportLevelColor } from "@/lib/school/report-card-presentation";
 
 function notifyDownloadReady() {
   window.dispatchEvent(new Event("mukuyu-download-ready"));
@@ -420,6 +421,7 @@ export function AnalysisView({ ws, flash }: Gate) {
       await downloadMeritListPdf({
         fileName: `${grade?.name ?? "class"}-${modeName}-${exportSettings.orientation}-merit-list.pdf`.replace(/[^a-zA-Z0-9._-]+/g, "_"),
         profile: ws.profile,
+        levelCodes: ws.bands.map((band) => band.code),
         logo: await logoDataUrl(ws.profile.logoData),
         title: `${meritTitle} (${modeName})`,
         periodLabel: meritPeriod,
@@ -489,6 +491,7 @@ export function AnalysisView({ ws, flash }: Gate) {
       await downloadMeritListPdf({
         fileName: `${grade.name}-${currentMode}-${exportSettings.orientation}-${pointsOnly ? "points-merit-list" : "general-merit-list"}.pdf`.replace(/[^a-zA-Z0-9._-]+/g, "_"),
         profile: ws.profile,
+        levelCodes: ws.bands.map((band) => band.code),
         logo: await logoDataUrl(ws.profile.logoData),
         title: `${pointsOnly ? "POINTS MERIT LIST — MARKS AND POINTS" : "GENERAL MERIT LIST — MARKS, POINTS AND LEVELS"} — ${grade.name}${streamId ? ` · ${ws.streams.find((item) => item.id === streamId)?.name ?? ""}` : " · All streams"}`,
         periodLabel: `${meritPeriod} · Ranked by total subject points`,
@@ -552,6 +555,8 @@ export function AnalysisView({ ws, flash }: Gate) {
         [marksEnd + 2]: "marks",
         [marksEnd + 3]: "levels",
       },
+      profile: ws.profile as { reportLevelColors?: Record<string, string> },
+      levelCodes: ws.bands.map((band) => band.code),
     });
     const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
     const link = document.createElement("a"); link.href = url; link.download = `${grade?.name ?? "class"}-${currentMode}-${exportSettings.orientation}-merit-list.xlsx`.replace(/[^a-zA-Z0-9._-]+/g, "_"); link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 0); notifyDownloadReady();
@@ -566,6 +571,7 @@ export function AnalysisView({ ws, flash }: Gate) {
       await downloadSubjectLevelMeritListPdf({
         fileName: `${grade.name}-${modeName}-${exportSettings.orientation}-subject-level-merit-list.pdf`.replace(/[^a-zA-Z0-9._-]+/g, "_"),
         profile: ws.profile,
+        levelCodes: ws.bands.map((band) => band.code),
         logo: await logoDataUrl(ws.profile.logoData),
         title: `SUBJECT LEVEL MERIT LIST — ${grade.name}${streamId ? ` · ${ws.streams.find((item) => item.id === streamId)?.name ?? ""}` : " · All streams"}`,
         periodLabel: `${meritPeriod} · Merit positions, subject scores, and levels follow ${currentMode === "avg" ? "the average across active assessments" : modeName}`,
@@ -676,8 +682,8 @@ export function AnalysisView({ ws, flash }: Gate) {
                 </tr></thead>
                 <tbody>{previewRows.map((row, index) => <tr key={`${row.position}-${row.roll}-${row.name}`} className={`border-t border-line ${index % 2 ? "bg-paper/60" : ""}`}>
                   <td className="whitespace-nowrap px-2 py-1.5">{row.position}</td><td className="whitespace-nowrap px-2 py-1.5">{row.roll}</td><td className="whitespace-nowrap px-2 py-1.5">{row.admission || "—"}</td><td className="whitespace-nowrap px-2 py-1.5 font-medium">{row.name}</td><td className="whitespace-nowrap px-2 py-1.5">{row.stream}</td>
-                  {row.scores.map((score, subjectIndex) => <td key={`${subjectIndex}-${subjects[subjectIndex]?.id}`} className="whitespace-nowrap bg-blue-50/70 px-2 py-1.5 font-medium text-blue-800"><SemanticScore value={score} composite={previewIsPoints || exportSettings.format === "subject-levels-pdf"} /></td>)}
-                  <td className={`whitespace-nowrap px-2 py-1.5 font-semibold ${previewIsPoints ? "bg-purple-50 text-purple-800" : "bg-blue-50 text-blue-800"}`}>{row.mean}</td>{!previewIsPoints ? <td className="whitespace-nowrap bg-purple-50 px-2 py-1.5 font-semibold text-purple-800">{row.totalPoints}</td> : null}<td className="whitespace-nowrap bg-blue-50 px-2 py-1.5 font-semibold text-blue-800">{row.totalMarks}</td>{!previewIsPointsOnly ? <td className="whitespace-nowrap bg-orange-50 px-2 py-1.5 text-orange-800"><SemanticScore value={row.level} composite /></td> : null}
+                  {row.scores.map((score, subjectIndex) => <td key={`${subjectIndex}-${subjects[subjectIndex]?.id}`} className="whitespace-nowrap bg-blue-50/70 px-2 py-1.5 font-medium text-blue-800"><SemanticScore value={score} composite={previewIsPoints || exportSettings.format === "subject-levels-pdf"} profile={ws.profile as { reportLevelColors?: Record<string, string> }} knownCodes={ws.bands.map((band) => band.code)} /></td>)}
+                  <td className={`whitespace-nowrap px-2 py-1.5 font-semibold ${previewIsPoints ? "bg-purple-50 text-purple-800" : "bg-blue-50 text-blue-800"}`}>{row.mean}</td>{!previewIsPoints ? <td className="whitespace-nowrap bg-purple-50 px-2 py-1.5 font-semibold text-purple-800">{row.totalPoints}</td> : null}<td className="whitespace-nowrap bg-blue-50 px-2 py-1.5 font-semibold text-blue-800">{row.totalMarks}</td>{!previewIsPointsOnly ? <td className="whitespace-nowrap bg-orange-50 px-2 py-1.5"><SemanticScore value={row.level} composite profile={ws.profile as { reportLevelColors?: Record<string, string> }} knownCodes={ws.bands.map((band) => band.code)} /></td> : null}
                 </tr>)}</tbody>
               </table>
             </div>
@@ -803,7 +809,7 @@ export function AnalysisView({ ws, flash }: Gate) {
                   })}
                   <td className="bg-blue-50 px-2 py-1.5 font-semibold text-blue-800">{fmt(score)}</td>
                   <td className="px-2 py-1.5">{score == null || classMean == null ? "—" : (score - classMean).toFixed(1)}</td>
-                  <td className="bg-orange-50 px-2 py-1.5 font-semibold text-orange-800">{row.level ?? "—"}</td>
+                  <td className="bg-orange-50 px-2 py-1.5 font-semibold" style={{ color: reportLevelColor(row.level ?? "", ws.profile as { reportLevelColors?: Record<string, string> }, ws.bands.map((band) => band.code)) }}>{row.level ?? "—"}</td>
                 </tr>
               );
             })}
@@ -828,10 +834,10 @@ function Info({ label, value, hint }: { label: string; value: string; hint?: str
   );
 }
 
-function SemanticScore({ value, composite = false }: { value: string; composite?: boolean }) {
+function SemanticScore({ value, composite = false, profile, knownCodes = [] }: { value: string; composite?: boolean; profile?: { reportLevelColors?: Record<string, string> }; knownCodes?: string[] }) {
   if (!composite) return <span className="text-blue-800">{value}</span>;
   const parts = value.split(/\s*·\s*/);
-  return <>{parts.map((part, index) => <span key={`${index}-${part}`} className={index === 0 ? "text-blue-800" : /p(?:ts?)?$/i.test(part) ? "text-purple-800" : "text-orange-800"}>{index ? <span className="px-0.5 text-muted">·</span> : null}{part}</span>)}</>;
+  return <>{parts.map((part, index) => { const points = /p(?:ts?)?$/i.test(part); const levelToken = /\b[A-Z]{1,5}\d{1,3}\b/i.test(part); const color = profile && !points && (index > 0 || levelToken) ? reportLevelColor(part, profile, knownCodes) : undefined; return <span key={`${index}-${part}`} className={index === 0 && !levelToken ? "text-blue-800" : points ? "text-purple-800" : ""} style={color ? { color } : undefined}>{index ? <span className="px-0.5 text-muted">·</span> : null}{part}</span>; })}</>;
 }
 
 function Chart({ title, data }: { title: string; data: Array<{ name: string; mean: number }> }) {

@@ -17,7 +17,8 @@ import { getAdmissionNumberSettings, saveAdmissionNumberSettings } from "@/lib/s
 import { MAX_GZIPPED_BACKUP_BYTES, MAX_WEB_BACKUP_JSON_BYTES } from "@/lib/school/backup-format";
 import { isValidSchoolAppIconDataUrl, MAX_SCHOOL_APP_ICON_BYTES } from "@/lib/school/app-icon";
 import { isNativeAndroidApp } from "@/lib/pwa-install";
-import { DEFAULT_REPORT_CARD_COLORS, reportCardColors } from "@/lib/school/report-card-presentation";
+import { DEFAULT_REPORT_CARD_COLORS, defaultReportLevelColors, reportCardColors, reportLevelColorMap } from "@/lib/school/report-card-presentation";
+import { DEFAULT_REPORT_BACKUP_DOMAIN, DEFAULT_REPORT_PRIMARY_DOMAIN } from "@/lib/school/report-link";
 
 export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChange }: Gate) {
   const canDownloadParentDetails = canActorAccess(ws.roleAccess, ws.me.role, "parentDetails", "download");
@@ -944,8 +945,13 @@ function ReportOptionsCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "
   const [showPrevious, setShowPrevious] = useState(Boolean(ws.profile.showPreviousTerm));
   const [showAttendance, setShowAttendance] = useState(Boolean(ws.profile.showAttendance));
   const [showCustom, setShowCustom] = useState(Boolean(ws.profile.showCustomRemarks));
-  const [reportTab, setReportTab] = useState<"layout" | "colors">("layout");
+  const [reportTab, setReportTab] = useState<"layout" | "colors" | "links">("layout");
   const savedColors = reportCardColors(ws.profile);
+  const levelCodes = [...new Set(ws.bands.map((band) => band.code.trim().toUpperCase()).filter(Boolean))];
+  const [reportLevelColors, setReportLevelColors] = useState(() => reportLevelColorMap(ws.profile, levelCodes));
+  const [reportPrimaryDomain, setReportPrimaryDomain] = useState(ws.profile.reportPrimaryDomain || DEFAULT_REPORT_PRIMARY_DOMAIN);
+  const [reportBackupDomain, setReportBackupDomain] = useState(ws.profile.reportBackupDomain || DEFAULT_REPORT_BACKUP_DOMAIN);
+  const [showReportLinksOnCard, setShowReportLinksOnCard] = useState(ws.profile.showReportLinksOnCard !== false);
   const [reportMarksColor, setReportMarksColor] = useState(savedColors.marks);
   const [reportTotalMarksColor, setReportTotalMarksColor] = useState(savedColors.totalMarks);
   const [reportPointsColor, setReportPointsColor] = useState(savedColors.points);
@@ -973,18 +979,23 @@ function ReportOptionsCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "
         reportPointsColor,
         reportLevelsColor,
         reportPositionColor,
+        reportLevelColors,
+        reportPrimaryDomain,
+        reportBackupDomain,
+        showReportLinksOnCard,
         showSubjectSpotlight: showSpotlight,
         showPreviousTerm: showPrevious,
         showAttendance,
         showCustomRemarks: showCustom,
       } });
-      flash(reportTab === "colors" ? "Report-card colours saved." : "Report layout saved."); await refresh();
+      flash(reportTab === "colors" ? "Report-card colours saved." : reportTab === "links" ? "Report links and domains saved." : "Report layout saved."); await refresh();
     } catch (error) { flash(errText(error), true); }
   }}>
     <h2 className="font-serif text-xl text-navy">Advanced report layout</h2>
     <div role="tablist" aria-label="Report layout settings" className="flex flex-wrap gap-2 border-b border-line pb-2">
       <button id="report-layout-tab" type="button" role="tab" aria-selected={reportTab === "layout"} className={reportTab === "layout" ? btnClass : btnGhost} onClick={() => setReportTab("layout")}>Layout</button>
       <button id="report-colours-tab" type="button" role="tab" aria-selected={reportTab === "colors"} className={reportTab === "colors" ? btnClass : btnGhost} onClick={() => setReportTab("colors")}>Colours</button>
+      <button id="report-links-tab" type="button" role="tab" aria-selected={reportTab === "links"} className={reportTab === "links" ? btnClass : btnGhost} onClick={() => setReportTab("links")}>Links & domains</button>
     </div>
     {reportTab === "layout" ? <>
     <p className="text-sm text-muted">Super admin and deputy super admins can control report-card columns and details. Add CAT entries under Exams first. CAT mark levels are shown by default; CAT mark points and other optional details stay hidden unless enabled.</p>
@@ -1004,7 +1015,7 @@ function ReportOptionsCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showAttendance} onChange={(event) => setShowAttendance(event.target.checked)} /> Show attendance, conduct and the class-teacher comment</label>
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showCustom} onChange={(event) => setShowCustom(event.target.checked)} /> Use a teacher's own subject remark when one has been written</label>
     {missingInitials.length ? <p className="text-sm text-warn">These subject teachers have no initials yet, so nothing will appear after their subject remarks: {missingInitials.join(", ")}.</p> : null}
-    </> : <section id="report-colours-panel" role="tabpanel" aria-labelledby="report-colours-tab" className="space-y-4">
+    </> : reportTab === "colors" ? <section id="report-colours-panel" role="tabpanel" aria-labelledby="report-colours-tab" className="space-y-4">
       <div><p className="text-sm text-muted">Choose colors for CAT marks, total marks, points, levels, and positions. The same saved colors are used on report-card previews, printouts, and downloaded PDFs.</p></div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <ReportColorField label="CAT marks" value={reportMarksColor} onChange={setReportMarksColor} />
@@ -1013,13 +1024,25 @@ function ReportOptionsCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "
         <ReportColorField label="Subject and summary levels" value={reportLevelsColor} onChange={setReportLevelsColor} />
         <ReportColorField label="Subject and overall positions" value={reportPositionColor} onChange={setReportPositionColor} />
       </div>
+      <div>
+        <h3 className="font-semibold text-navy">Individual grading-level colours</h3>
+        <p className="mt-1 text-xs text-muted">Each grading code has its own colour in report cards, analysis previews, PDFs and spreadsheets. New or unconfigured codes receive a stable colour automatically.</p>
+        {levelCodes.length ? <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{levelCodes.map((code) => <ReportColorField key={code} label={code} value={reportLevelColors[code.toUpperCase()] || DEFAULT_REPORT_CARD_COLORS.levels} onChange={(color) => setReportLevelColors((current) => ({ ...current, [code.toUpperCase()]: color }))} />)}</div> : <p className="mt-2 text-sm text-muted">Add grading bands to configure level-code colours.</p>}
+      </div>
       <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-paper/50 p-3" aria-label="Color preview">
         <span className="text-xs font-semibold text-muted">Preview:</span>
         {[["CAT marks", reportMarksColor], ["Total marks", reportTotalMarksColor], ["Points", reportPointsColor], ["Levels", reportLevelsColor], ["Positions", reportPositionColor]].map(([label, color]) => <span key={label} className="rounded border border-white px-2 py-1 text-xs font-bold" style={{ color, backgroundColor: `color-mix(in srgb, ${color} 12%, white)` }}>{label}</span>)}
       </div>
-      <button className={btnGhost} type="button" onClick={() => { setReportMarksColor(DEFAULT_REPORT_CARD_COLORS.marks); setReportTotalMarksColor(DEFAULT_REPORT_CARD_COLORS.totalMarks); setReportPointsColor(DEFAULT_REPORT_CARD_COLORS.points); setReportLevelsColor(DEFAULT_REPORT_CARD_COLORS.levels); setReportPositionColor(DEFAULT_REPORT_CARD_COLORS.positions); }}>Restore default colours</button>
+      <button className={btnGhost} type="button" onClick={() => { setReportMarksColor(DEFAULT_REPORT_CARD_COLORS.marks); setReportTotalMarksColor(DEFAULT_REPORT_CARD_COLORS.totalMarks); setReportPointsColor(DEFAULT_REPORT_CARD_COLORS.points); setReportLevelsColor(DEFAULT_REPORT_CARD_COLORS.levels); setReportPositionColor(DEFAULT_REPORT_CARD_COLORS.positions); setReportLevelColors(defaultReportLevelColors(levelCodes)); }}>Restore default colours</button>
+    </section> : <section id="report-links-panel" role="tabpanel" aria-labelledby="report-links-tab" className="space-y-4">
+      <div><h3 className="font-semibold text-navy">Report-card links and domains</h3><p className="mt-1 text-sm text-muted">The primary address is used for QR codes and report links. The backup address is printed and emailed as an alternate so families can use it if the primary domain is unavailable.</p></div>
+      <label className="block max-w-2xl text-sm font-medium">Primary report domain<input className={`${inputClass} mt-1`} type="url" value={reportPrimaryDomain} onChange={(event) => setReportPrimaryDomain(event.target.value)} required placeholder={DEFAULT_REPORT_PRIMARY_DOMAIN} /></label>
+      <label className="block max-w-2xl text-sm font-medium">Backup report domain<input className={`${inputClass} mt-1`} type="url" value={reportBackupDomain} onChange={(event) => setReportBackupDomain(event.target.value)} required placeholder={DEFAULT_REPORT_BACKUP_DOMAIN} /></label>
+      <p className="text-xs text-muted">Recommended defaults: {DEFAULT_REPORT_PRIMARY_DOMAIN} as primary and {DEFAULT_REPORT_BACKUP_DOMAIN} as backup. Domains are saved without any path, query or fragment.</p>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showReportLinksOnCard} onChange={(event) => setShowReportLinksOnCard(event.target.checked)} />Print readable primary and backup report links on downloaded report cards</label>
+      <p className="text-xs text-muted">This option is independent of the QR-code setting. The QR code points to the primary domain; the printed backup remains available if that host is down.</p>
     </section>}
-    <button className={btnClass} type="submit">{reportTab === "colors" ? "Save report colours" : "Save report layout"}</button>
+    <button className={btnClass} type="submit">{reportTab === "colors" ? "Save report colours" : reportTab === "links" ? "Save report links" : "Save report layout"}</button>
   </form>;
 }
 
@@ -1135,12 +1158,11 @@ function SchoolNameCard({ name, flash, refresh }: { name: string; flash: Gate["f
 
 function ProfileCard({ profile, flash, refresh }: { profile: Profile; flash: Gate["flash"]; refresh: () => Promise<void> }) {
   const [form, setForm] = useState(profile);
-  const fields: Array<["poBox" | "motto" | "headTeacher" | "dos" | "location" | "contact" | "email" | "academicYear" | "termName" | "reportTitle" | "closingDate" | "resumptionDate" | "catNote" | "publicBaseUrl", string]> = [
+  const fields: Array<["poBox" | "motto" | "headTeacher" | "dos" | "location" | "contact" | "email" | "academicYear" | "termName" | "reportTitle" | "closingDate" | "resumptionDate" | "catNote", string]> = [
     ["poBox", "P.O. Box"], ["motto", "Motto"], ["headTeacher", "Head teacher"],
     ["dos", "DOS"], ["location", "Location"], ["contact", "Contact"], ["email", "School email"],
     ["academicYear", "Academic year"], ["termName", "Term"], ["reportTitle", "Report title"],
     ["closingDate", "Closing date"], ["resumptionDate", "Opening date"], ["catNote", "CAT note"],
-    ["publicBaseUrl", "Public report address"],
   ];
   return (
     <form className="space-y-3 rounded-md border border-line bg-card p-4" onSubmit={async (event) => {
@@ -1149,7 +1171,7 @@ function ProfileCard({ profile, flash, refresh }: { profile: Profile; flash: Gat
       catch (error) { flash(errText(error), true); }
     }}>
       <h2 className="font-serif text-xl text-navy">Report card and school details</h2>
-      <p className="text-sm text-muted">What you save here is what prints between the two logos, and what a scanned QR code opens. For crisp printing, use an original PNG or JPEG at least 800 pixels wide (up to 1 MB). Leave the public address blank to use this website.</p>
+      <p className="text-sm text-muted">What you save here is what prints between the two logos. The primary and backup report domains and visible report-link setting are in Advanced report layout → Links &amp; domains. For crisp printing, use an original PNG or JPEG at least 800 pixels wide (up to 1 MB).</p>
       <div className="flex items-center gap-3">
         <img src={form.logoData || "/logo.png"} alt="" className="size-16 rounded-full bg-white object-contain" />
         <label className="text-sm">Replace logo
