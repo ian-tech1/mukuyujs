@@ -90,6 +90,11 @@ export type Profile = {
   term1Color?: string;
   term2Color?: string;
   term3Color?: string;
+  reportMarksColor?: string;
+  reportTotalMarksColor?: string;
+  reportPointsColor?: string;
+  reportLevelsColor?: string;
+  reportPositionColor?: string;
   whatsappGroupEnabled: boolean;
   whatsappGroupUrl: string;
   whatsappGroupLabel: string;

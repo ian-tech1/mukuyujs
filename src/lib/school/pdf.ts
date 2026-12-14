@@ -5,7 +5,7 @@ import { remarkBody, reportFootnote } from "@/lib/school/extras";
 import { chunkMarklistRows } from "@/lib/school/marklist.ts";
 import { meritPdfLetterheadLayout, paginateMeritAnalyticsItems, paginateMeritTextLines, paginateSubjectLevelRows, shouldStartMeritPdfSectionOnNewPage, subjectLevelSubjectColumnWidth, subjectLevelSubjectSections, SUBJECT_LEVEL_ROW_HEIGHT_MM, type MeritPdfLetterheadLineCounts } from "@/lib/school/merit-pdf-layout.ts";
 import { REPORT_CARD_TEACHER_INITIALS_COLUMN_WIDTH_MM } from "@/lib/school/report-card-pdf-layout.ts";
-import { reportMarkSegments } from "@/lib/school/report-card-presentation";
+import { reportCardColors, reportMarkSegments, type ReportCardColors } from "@/lib/school/report-card-presentation";
 
 type DrawInput = {
   profile: Profile;
@@ -31,6 +31,10 @@ function hexRgb(hex: string | undefined, fallback: [number, number, number]): [n
   const value = (hex || "").replace(/^#/, "");
   if (!/^[0-9a-fA-F]{6}$/.test(value)) return fallback;
   return [parseInt(value.slice(0, 2), 16), parseInt(value.slice(2, 4), 16), parseInt(value.slice(4, 6), 16)];
+}
+
+function blendToWhite(color: [number, number, number], whiteRatio: number): [number, number, number] {
+  return color.map((channel) => Math.round(channel + (255 - channel) * whiteRatio)) as [number, number, number];
 }
 
 type MeritColumnKind = "marks" | "points" | "levels";
@@ -79,7 +83,7 @@ function drawMeritSemanticText(
   doc.setTextColor(20, 20, 20);
 }
 
-function drawReportMarkSegments(doc: import("jspdf").jsPDF, value: string, x: number, y: number, width: number, fontSize: number) {
+function drawReportMarkSegments(doc: import("jspdf").jsPDF, value: string, x: number, y: number, width: number, fontSize: number, colors: ReportCardColors) {
   const parts = reportMarkSegments(value);
   let size = fontSize;
   doc.setFont("helvetica", "normal");
@@ -91,7 +95,9 @@ function drawReportMarkSegments(doc: import("jspdf").jsPDF, value: string, x: nu
   }
   let cursor = x + 1.2;
   parts.forEach((part) => {
-    const color = part.kind === "marks" ? meritColors.marks.text : part.kind === "points" ? meritColors.points.text : part.kind === "levels" ? meritColors.levels.text : [85, 85, 85] as [number, number, number];
+    const color = part.kind === "marks" ? hexRgb(colors.marks, meritColors.marks.text)
+      : part.kind === "points" ? hexRgb(colors.points, meritColors.points.text)
+        : part.kind === "levels" ? hexRgb(colors.levels, meritColors.levels.text) : [85, 85, 85] as [number, number, number];
     doc.setTextColor(...color);
     doc.text(part.text, cursor, y, { maxWidth: Math.max(1, x + width - cursor - 0.5) });
     cursor += doc.getTextWidth(part.text);
@@ -192,6 +198,14 @@ function drawMeritPdfLetterhead(
 function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   const { profile, grade, stream, subjects, row, qr, logo } = input;
   const bands = input.bands ?? [];
+  const reportColors = reportCardColors(profile);
+  const reportRgb = {
+    marks: hexRgb(reportColors.marks, meritColors.marks.text),
+    totalMarks: hexRgb(reportColors.totalMarks, [14, 116, 144]),
+    points: hexRgb(reportColors.points, meritColors.points.text),
+    levels: hexRgb(reportColors.levels, meritColors.levels.text),
+    positions: hexRgb(reportColors.positions, [14, 42, 74]),
+  };
   const exams = input.includeAllExams ? input.exams : input.exams.slice(0, Math.max(1, Math.min(profile.reportExamCount || 2, input.exams.length)));
   const navy: [number, number, number] = [14, 42, 74];
   const info: [number, number, number] = [29, 78, 137];
@@ -276,10 +290,13 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   const starts: number[] = [8];
   widths.forEach((width) => starts.push(starts[starts.length - 1] + width));
   const headers = ["SUBJECT", ...exams.map((exam) => exam.name), "AVG", "POINTS", "LEVEL", ...(showRank ? ["POS"] : []), "REMARKS", ...(showInitials ? ["TEACHER INITIALS"] : [])];
-  const reportMetricAt = (index: number): MeritColumnKind | null => {
-    if ((index >= 1 && index <= exams.length) || headers[index] === "AVG") return "marks";
+  type ReportMetric = keyof typeof reportRgb;
+  const reportMetricAt = (index: number): ReportMetric | null => {
+    if (index >= 1 && index <= exams.length) return "marks";
+    if (headers[index] === "AVG") return "totalMarks";
     if (headers[index] === "POINTS") return "points";
     if (headers[index] === "LEVEL") return "levels";
+    if (headers[index] === "POS") return "positions";
     return null;
   };
   doc.setFillColor(...termColor);
@@ -287,7 +304,7 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   headers.forEach((_, index) => {
     const kind = reportMetricAt(index);
     if (!kind) return;
-    doc.setFillColor(...meritColors[kind].text);
+    doc.setFillColor(...reportRgb[kind]);
     doc.rect(starts[index], tableY, widths[index], 6, "F");
   });
   doc.setTextColor(255, 252, 247);
@@ -327,13 +344,13 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
       doc.setFontSize(6.5);
       const kind = reportMetricAt(i);
       if (kind) {
-        doc.setFillColor(...meritColors[kind].fill);
+        doc.setFillColor(...blendToWhite(reportRgb[kind], 0.91));
         doc.rect(starts[i], y, widths[i], 6.3, "F");
       }
-      const color = kind ? meritColors[kind].text : ([20, 20, 20] as [number, number, number]);
+      const color = kind ? reportRgb[kind] : ([20, 20, 20] as [number, number, number]);
       doc.setTextColor(...color);
       if (kind === "marks" && i >= 1 && i <= exams.length) {
-        drawReportMarkSegments(doc, String(value), starts[i], y + 4.2, widths[i] - 1.2, 6.5);
+        drawReportMarkSegments(doc, String(value), starts[i], y + 4.2, widths[i] - 1.2, 6.5, reportColors);
         return;
       }
       if (headers[i] === "REMARKS" && initials && !showInitials) {
@@ -375,9 +392,9 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
     exams.forEach((exam) => {
       const slot = row.streamByExam[exam.id];
       const gender = row.genderByExam[exam.id];
-      if (slot) drawEmphasizedPdfText(doc, `${slot.position ?? "—"} out of ${slot.outOf} ${slot.label}`, 8, line);
+      if (slot) drawEmphasizedPdfText(doc, `${slot.position ?? "—"} out of ${slot.outOf} ${slot.label}`, 8, line, 7.2, reportRgb.positions);
       line += 3.4;
-      if (gender) drawEmphasizedPdfText(doc, `${gender.position ?? "—"} out of ${gender.outOf} ${gender.label} ${exam.name}`, 8, line);
+      if (gender) drawEmphasizedPdfText(doc, `${gender.position ?? "—"} out of ${gender.outOf} ${gender.label} ${exam.name}`, 8, line, 7.2, reportRgb.positions);
       line += 3.4;
     });
   }
@@ -386,18 +403,18 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   doc.setFontSize(7);
   exams.forEach((exam, index) => {
     const position = row.byExam[exam.id];
-    drawEmphasizedPdfText(doc, `${exam.name} TOTAL: ${row.totals[exam.id] ?? "—"}   POSITION: ${position?.position ?? "—"} / ${position?.outOf ?? row.overall.outOf}`, 78, foot + 5 + index * 4);
+    drawEmphasizedPdfText(doc, `${exam.name} TOTAL: ${row.totals[exam.id] ?? "—"}   POSITION: ${position?.position ?? "—"} / ${position?.outOf ?? row.overall.outOf}`, 78, foot + 5 + index * 4, 7.2, reportRgb.totalMarks);
   });
   const pathwayY = foot + 5 + exams.length * 4;
   const summaryY = pathwayY;
-  drawEmphasizedPdfText(doc, `AVERAGE TOTAL: ${fmt(row.avgTotal)}   MEAN: ${fmt(row.avgMean)}`, 78, summaryY, 7.5, meritColors.marks.text);
+  drawEmphasizedPdfText(doc, `AVERAGE TOTAL: ${fmt(row.avgTotal)}   MEAN: ${fmt(row.avgMean)}`, 78, summaryY, 7.5, reportRgb.totalMarks);
   const pointsSummaryLabel = `OVERALL POSITION: ${row.overall.position ?? "—"} / ${row.overall.outOf}   TOTAL POINTS: `;
   doc.setFont("helvetica", "bold");
   doc.setFontSize(7.5);
-  doc.setTextColor(...navy);
+  doc.setTextColor(...reportRgb.positions);
   doc.text(pointsSummaryLabel, 78, summaryY + 5);
   underlineNumericPdfParts(doc, pointsSummaryLabel, 78, summaryY + 5);
-  doc.setTextColor(...meritColors.points.text);
+  doc.setTextColor(...reportRgb.points);
   const pointsSummaryValue = String(row.totalPoints ?? "—");
   const pointsSummaryValueX = 78 + doc.getTextWidth(pointsSummaryLabel);
   doc.text(pointsSummaryValue, pointsSummaryValueX, summaryY + 5);
@@ -439,12 +456,15 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   ];
   summary.forEach((pair, index) => {
     const y = foot + 8 + index * 6;
+    const metricColor = pair[0] === "POSITION" ? reportRgb.positions
+      : pair[0] === "POINTS" ? reportRgb.points
+        : pair[0] === "LEVEL" ? reportRgb.levels : ([20, 20, 20] as [number, number, number]);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(pair[0] === "POSITION" || pair[0] === "POINTS" ? 7.5 : 7);
-    doc.setTextColor(...navy);
+    doc.setTextColor(...metricColor);
     doc.text(pair[0], 229, y);
     doc.setFont("helvetica", pair[0] === "POSITION" || pair[0] === "POINTS" ? "bold" : "normal");
-    doc.setTextColor(...(pair[0] === "POINTS" ? meritColors.points.text : pair[0] === "LEVEL" ? meritColors.levels.text : ([20, 20, 20] as [number, number, number])));
+    doc.setTextColor(...metricColor);
     drawFittedPdfText(doc, pair[1], 248, y, 36, pair[0] === "POSITION" || pair[0] === "POINTS" ? 7.5 : 7, 2.6);
     if (pair[0] === "POSITION" || pair[0] === "POINTS") underlineNumericPdfParts(doc, pair[1], 248, y);
   });
