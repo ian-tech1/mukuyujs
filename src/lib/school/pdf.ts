@@ -4,6 +4,7 @@ import { fmt, formatReportMark } from "@/lib/school/model";
 import { remarkBody, reportFootnote } from "@/lib/school/extras";
 import { chunkMarklistRows } from "@/lib/school/marklist.ts";
 import { meritPdfLetterheadLayout, paginateMeritAnalyticsItems, paginateMeritTextLines, paginateSubjectLevelRows, subjectLevelBandCode, subjectLevelSubjectColumnWidth, subjectLevelSubjectSections, SUBJECT_LEVEL_ROW_HEIGHT_MM, type MeritPdfLetterheadLineCounts } from "@/lib/school/merit-pdf-layout.ts";
+import { REPORT_CARD_TEACHER_INITIALS_COLUMN_WIDTH_MM } from "@/lib/school/report-card-pdf-layout.ts";
 
 type DrawInput = {
   profile: Profile;
@@ -208,7 +209,7 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   const tableWidth = 281;
   const showRank = Boolean(profile.showSubjectRank);
   const showInitials = Boolean(profile.showSubjectTeacherInitials);
-  const fixedWidths = { subject: showRank ? 52 : 58, avg: 14, points: 14, level: 15, remarks: showRank ? 34 : 40, pos: showRank ? 12 : 0, initials: showInitials ? 19 : 0 };
+  const fixedWidths = { subject: showRank ? 52 : 58, avg: 14, points: 14, level: 15, remarks: showRank ? 34 : 40, pos: showRank ? 12 : 0, initials: showInitials ? REPORT_CARD_TEACHER_INITIALS_COLUMN_WIDTH_MM : 0 };
   const fixedColumnWidth = fixedWidths.subject + fixedWidths.avg + fixedWidths.points + fixedWidths.level + fixedWidths.pos + fixedWidths.initials;
   const catWidth = Math.min(30, Math.max(4, (tableWidth - fixedColumnWidth - 14) / Math.max(1, exams.length)));
   const remarksWidth = Math.max(14, tableWidth - fixedColumnWidth - catWidth * exams.length);
@@ -837,6 +838,7 @@ export async function downloadMeritListPdf(options: {
   meanHeader?: string;
   levelHeader?: string;
   orientation?: "landscape" | "portrait";
+  compactPointsLayout?: boolean;
 }) {
   const { jsPDF } = await import("jspdf");
   const orientation = options.orientation ?? "landscape";
@@ -851,9 +853,11 @@ export async function downloadMeritListPdf(options: {
   let y = letterhead();
   const subjects = options.subjects;
   const left = 5;
-  const fixed = orientation === "portrait"
-    ? { pos: 7, roll: 7, adm: 17, name: 34, stream: 12, mean: 12, level: 11 }
-    : { pos: 10, roll: 9, adm: 20, name: 46, stream: 16, mean: 13, level: 11 };
+  const fixed = options.compactPointsLayout
+    ? { pos: 7, roll: 7, adm: 16, name: 37, stream: 13, mean: 13, level: 13 }
+    : orientation === "portrait"
+      ? { pos: 7, roll: 7, adm: 17, name: 34, stream: 12, mean: 12, level: 11 }
+      : { pos: 10, roll: 9, adm: 20, name: 46, stream: 16, mean: 13, level: 11 };
   const subjectW = Math.max(1, Math.min(16, (pageW - 10 - Object.values(fixed).reduce((a, b) => a + b, 0)) / Math.max(subjects.length, 1)));
   const widths = [fixed.pos, fixed.roll, fixed.adm, fixed.name, fixed.stream, ...subjects.map(() => subjectW), fixed.mean, fixed.level];
   const xs: number[] = [];
@@ -869,8 +873,8 @@ export async function downloadMeritListPdf(options: {
     doc.rect(left, y - 4.5, tableRight - left, 6.5, "F");
     doc.setTextColor(255, 255, 255);
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(orientation === "portrait" ? 5 : 6.5);
-    heads.forEach((head, i) => doc.text(String(head).slice(0, orientation === "portrait" ? 6 : 12), xs[i] + 0.5, y, { maxWidth: Math.max(1, widths[i] - 1) }));
+    doc.setFontSize(options.compactPointsLayout ? 5.2 : orientation === "portrait" ? 5 : 6.5);
+    heads.forEach((head, i) => doc.text(String(head).slice(0, options.compactPointsLayout ? 8 : orientation === "portrait" ? 6 : 12), xs[i] + 0.5, y, { maxWidth: Math.max(1, widths[i] - 1) }));
     doc.setTextColor(20, 20, 20);
     doc.setFont("helvetica", "normal");
   };
@@ -888,7 +892,7 @@ export async function downloadMeritListPdf(options: {
       doc.setFillColor(246, 244, 238);
       doc.rect(left, y - 3.8, tableRight - left, rowH, "F");
     }
-    doc.setFontSize(orientation === "portrait" ? 5 : 6.5);
+    doc.setFontSize(options.compactPointsLayout ? 5.2 : orientation === "portrait" ? 5 : 6.5);
     const cells = [row.position, String(row.roll), row.admission || "—", row.name, row.stream, ...row.scores, row.mean, row.level];
     cells.forEach((cell, i) => {
       doc.text(String(cell), xs[i] + 0.5, y, { maxWidth: Math.max(1, widths[i] - 1) });
@@ -1015,9 +1019,11 @@ export async function downloadMeritListPdf(options: {
     const total = Math.max(1, a.scoreBands.reduce((sum, band) => sum + band.count, 0));
     bars("Score distribution (learners per mean-score band)", a.scoreBands.map((band) => ({ label: band.label, value: band.count, text: `${band.count} (${Math.round((band.count / total) * 100)}%)` })), total, [180, 100, 20]);
 
+    doc.addPage();
+    y = letterhead();
     heading("Advanced learner analytics");
     const subjectColumnX = pageW - 88;
-    let subjectColumnBottom = drawSubjectPositionColumn(doc, a.subjectPositions ?? [], a.levelDistribution ?? [], subjectColumnX, y - 5, pageH);
+    let subjectTableBottom: number | null = drawSubjectPositionColumn(doc, a.subjectPositions ?? [], a.levelDistribution ?? [], subjectColumnX, y - 5, pageH);
     doc.setFontSize(7.5);
     const detailWidth = Math.max(10, subjectColumnX - left - 89);
     const insightLineHeight = 3.5;
@@ -1031,7 +1037,7 @@ export async function downloadMeritListPdf(options: {
         const availableLines = Math.floor((pageH - 10 - y - 2) / insightLineHeight);
         if (availableLines < 1) {
           addAnalyticsContinuation("Advanced learner analytics");
-          subjectColumnBottom = drawSubjectPositionColumn(doc, a.subjectPositions ?? [], a.levelDistribution ?? [], subjectColumnX, y - 5, pageH, "SUBJECT POSITIONS (continued)");
+          subjectTableBottom = null;
           continue;
         }
         const lineCount = Math.min(availableLines, totalLines - offset);
@@ -1046,12 +1052,12 @@ export async function downloadMeritListPdf(options: {
         doc.setFont("helvetica", "normal");
         if (detailChunk.length) doc.text(detailChunk, left + 85, y);
         doc.setDrawColor(230, 226, 214);
-        doc.line(left, y + needed - 3.2, subjectColumnX - 4, y + needed - 3.2);
+        doc.line(left, y + needed - 3.2, subjectTableBottom == null ? pageW - 5 : subjectColumnX - 4, y + needed - 3.2);
         y += needed;
         offset += lineCount;
       }
     }
-    y = Math.max(y + 3, subjectColumnBottom + 3);
+    y = Math.max(y + 3, (subjectTableBottom ?? y) + 3);
     heading("Term trend");
     const drawFullWidthText = (text: string, continuationTitle: string) => {
       const lines = doc.splitTextToSize(text, pageW - 10) as string[];
@@ -1309,6 +1315,7 @@ function drawMeritAnalyticsPages(doc: import("jspdf").jsPDF, analytics: MeritPdf
   const total = Math.max(1, analytics.scoreBands.reduce((sum, item) => sum + item.count, 0));
   bars("Score distribution (learners per mean-score band)", analytics.scoreBands.map((item) => ({ label: item.label, value: item.count, text: `${item.count} (${Math.round(item.count / total * 100)}%)` })), total, [180, 100, 20]);
 
+  addPage();
   const subjectColumnX = pageW - 88;
   const labelWidth = pageW < 250 ? 32 : 46;
   const valueWidth = pageW < 250 ? 27 : 30;
@@ -1346,15 +1353,10 @@ function drawMeritAnalyticsPages(doc: import("jspdf").jsPDF, analytics: MeritPdf
   pages.forEach((pageItems, pageIndex) => {
     if (pageIndex > 0) addPage();
     heading(pageIndex ? "Advanced learner analytics (continued)" : "Advanced learner analytics");
-    const subjectColumnBottom = drawSubjectPositionColumn(
-      doc,
-      analytics.subjectPositions ?? [],
-      analytics.levelDistribution ?? [],
-      subjectColumnX,
-      y - 5,
-      pageH,
-      pageIndex ? "SUBJECT POSITIONS (continued)" : "SUBJECT POSITIONS",
-    );
+    const hasSideTables = pageIndex === 0;
+    const subjectColumnBottom = hasSideTables
+      ? drawSubjectPositionColumn(doc, analytics.subjectPositions ?? [], analytics.levelDistribution ?? [], subjectColumnX, y - 5, pageH)
+      : y;
     if (!pageItems.length) {
       doc.setFont("helvetica", "normal");
       doc.setFontSize(7);
@@ -1372,10 +1374,10 @@ function drawMeritAnalyticsPages(doc: import("jspdf").jsPDF, analytics: MeritPdf
       doc.setTextColor(40, 40, 40);
       doc.text(entry.detailLines, detailX, y);
       doc.setDrawColor(230, 226, 214);
-      doc.line(left, y + entry.height - 2.5, subjectColumnX - 4, y + entry.height - 2.5);
+      doc.line(left, y + entry.height - 2.5, hasSideTables ? subjectColumnX - 4 : pageW - 5, y + entry.height - 2.5);
       y += entry.height;
     }
-    y = Math.max(y + 3, subjectColumnBottom + 3);
+    y = hasSideTables ? Math.max(y + 3, subjectColumnBottom + 3) : y + 3;
   });
 
   const drawWideSection = (title: string, content: string, fallback: string) => {
