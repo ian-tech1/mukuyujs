@@ -64,3 +64,14 @@ test("report-card colors normalize valid six-digit hex values to lowercase", () 
     positions: "#abcdef",
   });
 });
+
+test("KJSEA pathway heading and category labels fit in the enlarged PDF panel", () => {
+  const doc = new jsPDF({ unit: "mm", format: "a4" });
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(6.2);
+  assert.ok(doc.getTextWidth("KJSEA PATHWAY ESTIMATES") <= 94);
+  doc.setFontSize(5);
+  for (const label of ["ARTS & SPORTS", "SOCIAL SCIENCES", "STEM"]) {
+    assert.ok(doc.getTextWidth(label) <= 30, `${label} should fit in its pathway score column`);
+  }
+});

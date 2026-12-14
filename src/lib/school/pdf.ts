@@ -403,7 +403,7 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   doc.setFontSize(7);
   exams.forEach((exam, index) => {
     const position = row.byExam[exam.id];
-    drawEmphasizedPdfText(doc, `${exam.name} TOTAL: ${row.totals[exam.id] ?? "—"}   POSITION: ${position?.position ?? "—"} / ${position?.outOf ?? row.overall.outOf}`, 78, foot + 5 + index * 4, 7.2, reportRgb.totalMarks);
+    drawEmphasizedPdfText(doc, `${exam.name} TOTAL: ${row.totals[exam.id] ?? "—"}   POSITION: ${position?.position ?? "—"} / ${position?.outOf ?? row.overall.outOf}`, 78, foot + 5 + index * 4, 7.2, reportRgb.totalMarks, reportRgb.positions);
   });
   const pathwayY = foot + 5 + exams.length * 4;
   const summaryY = pathwayY;
@@ -411,9 +411,7 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   const pointsSummaryLabel = `OVERALL POSITION: ${row.overall.position ?? "—"} / ${row.overall.outOf}   TOTAL POINTS: `;
   doc.setFont("helvetica", "bold");
   doc.setFontSize(7.5);
-  doc.setTextColor(...reportRgb.positions);
-  doc.text(pointsSummaryLabel, 78, summaryY + 5);
-  underlineNumericPdfParts(doc, pointsSummaryLabel, 78, summaryY + 5);
+  drawEmphasizedPdfText(doc, pointsSummaryLabel, 78, summaryY + 5, 7.5, reportRgb.positions);
   doc.setTextColor(...reportRgb.points);
   const pointsSummaryValue = String(row.totalPoints ?? "—");
   const pointsSummaryValueX = 78 + doc.getTextWidth(pointsSummaryLabel);
@@ -461,21 +459,76 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
         : pair[0] === "LEVEL" ? reportRgb.levels : ([20, 20, 20] as [number, number, number]);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(pair[0] === "POSITION" || pair[0] === "POINTS" ? 7.5 : 7);
-    doc.setTextColor(...metricColor);
+    doc.setTextColor(20, 20, 20);
     doc.text(pair[0], 229, y);
-    doc.setFont("helvetica", pair[0] === "POSITION" || pair[0] === "POINTS" ? "bold" : "normal");
-    doc.setTextColor(...metricColor);
-    drawFittedPdfText(doc, pair[1], 248, y, 36, pair[0] === "POSITION" || pair[0] === "POINTS" ? 7.5 : 7, 2.6);
-    if (pair[0] === "POSITION" || pair[0] === "POINTS") underlineNumericPdfParts(doc, pair[1], 248, y);
+    if (pair[0] === "REMARKS") {
+      doc.setFont("helvetica", "normal");
+      doc.setTextColor(20, 20, 20);
+      drawFittedPdfText(doc, pair[1], 248, y, 36, 7, 2.6);
+    } else {
+      drawMetricNumberText(doc, pair[1], 248, y, 36, pair[0] === "POSITION" || pair[0] === "POINTS" ? 7.5 : 7, metricColor);
+    }
   });
 }
 
-function drawEmphasizedPdfText(doc: import("jspdf").jsPDF, text: string, x: number, y: number, fontSize = 7.2, color: [number, number, number] = [20, 20, 20]) {
+function drawEmphasizedPdfText(doc: import("jspdf").jsPDF, text: string, x: number, y: number, fontSize = 7.2, color: [number, number, number] = [20, 20, 20], positionColor: [number, number, number] = color) {
   doc.setFont("helvetica", "bold");
   doc.setFontSize(fontSize);
-  doc.setTextColor(...color);
-  doc.text(text, x, y);
+  const numericPart = /\d+(?:\.\d+)?/g;
+  let cursor = x;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = numericPart.exec(text))) {
+    const label = text.slice(lastIndex, match.index);
+    if (label) {
+      doc.setTextColor(20, 20, 20);
+      doc.text(label, cursor, y);
+      cursor += doc.getTextWidth(label);
+    }
+    const prefix = text.slice(0, match.index).toUpperCase();
+    const metricColor = /POSITION:\s*[\d./ ]*$/.test(prefix) ? positionColor : color;
+    doc.setTextColor(...metricColor);
+    doc.text(match[0], cursor, y);
+    cursor += doc.getTextWidth(match[0]);
+    lastIndex = match.index + match[0].length;
+  }
+  const tail = text.slice(lastIndex);
+  if (tail) {
+    doc.setTextColor(20, 20, 20);
+    doc.text(tail, cursor, y);
+  }
   underlineNumericPdfParts(doc, text, x, y);
+}
+
+function drawMetricNumberText(doc: import("jspdf").jsPDF, text: string, x: number, y: number, maxWidth: number, fontSize: number, color: [number, number, number]) {
+  doc.setFont("helvetica", "bold");
+  let size = fontSize;
+  doc.setFontSize(size);
+  while (size > 2.8 && doc.getTextWidth(text) > maxWidth) {
+    size -= 0.2;
+    doc.setFontSize(size);
+  }
+  const numericPart = /\d+(?:\.\d+)?/g;
+  let cursor = x;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = numericPart.exec(text))) {
+    const label = text.slice(lastIndex, match.index);
+    if (label) {
+      doc.setTextColor(20, 20, 20);
+      doc.text(label, cursor, y);
+      cursor += doc.getTextWidth(label);
+    }
+    doc.setTextColor(...color);
+    doc.text(match[0], cursor, y);
+    cursor += doc.getTextWidth(match[0]);
+    lastIndex = match.index + match[0].length;
+  }
+  const tail = text.slice(lastIndex);
+  if (tail) {
+    doc.setTextColor(20, 20, 20);
+    doc.text(tail, cursor, y);
+  }
 }
 
 function drawFittedPdfText(
@@ -560,9 +613,9 @@ function drawDownloadedPathway(
   // This is the upper blank area beside the learner details. Keep the lower
   // middle of the card empty for the office JS school stamp.
   const x = 88;
-  const y = 64;
+  const y = 62.4;
   const width = 96;
-  const height = estimate ? 25 : 19;
+  const height = estimate ? 25 : 18.5;
   const items = estimate
     ? [["ARTS & SPORTS", estimate.values.artsSports?.score ?? null], ["SOCIAL SCIENCES", estimate.values.socialSciences?.score ?? null], ["STEM", estimate.values.stem?.score ?? null]] as const
     : [["ARTS & SPORTS", pathway?.artsSports ?? null], ["SOCIAL SCIENCES", pathway?.socialSciences ?? null], ["STEM", pathway?.stem ?? null]] as const;
@@ -571,20 +624,20 @@ function drawDownloadedPathway(
   doc.setFillColor(248, 251, 255);
   doc.roundedRect(x, y, width, height, 1.5, 1.5, "FD");
   doc.setFillColor(...navy);
-  doc.roundedRect(x + 0.8, y + 0.8, width - 1.6, 4.2, 1, 1, "F");
+  doc.roundedRect(x + 0.8, y + 0.8, width - 1.6, 4.6, 1, 1, "F");
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(4.5);
+  doc.setFontSize(6.2);
   doc.setTextColor(255, 255, 255);
-  doc.text(estimate ? "KJSEA PATHWAY ESTIMATES" : "KJSEA PATHWAY RESULTS", x + width / 2, y + 3.7, { align: "center" });
+  doc.text(estimate ? "KJSEA PATHWAY ESTIMATES" : "KJSEA PATHWAY RESULTS", x + width / 2, y + 3.9, { align: "center" });
   if (estimate) {
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(2.8);
+    doc.setFontSize(4.6);
     doc.setTextColor(...brass);
-    doc.text("SCHOOL-BASED · NOT OFFICIAL KNEC", x + 2, y + 7.1);
+    doc.text("SCHOOL-BASED · NOT OFFICIAL KNEC", x + 2, y + 7.3);
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(2.7);
+    doc.setFontSize(4.4);
     doc.setTextColor(...navy);
-    doc.text(pathwayResultsScope(estimate.coverage), x + 2, y + 8.9);
+    drawFittedPdfText(doc, pathwayResultsScope(estimate.coverage), x + 2, y + 9.4, width - 4, 4.4, 3.8);
   }
 
   const columnWidth = width / 3;
@@ -592,28 +645,28 @@ function drawDownloadedPathway(
     const columnX = x + index * columnWidth;
     if (index > 0) {
       doc.setDrawColor(220, 228, 237);
-      doc.line(columnX, y + 8.2, columnX, y + height - 1.4);
+      doc.line(columnX, y + (estimate ? 10 : 5.5), columnX, y + height - 1.2);
     }
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(3.7);
+    doc.setFontSize(5);
     doc.setTextColor(...navy);
-    doc.text(label, columnX + columnWidth / 2, y + 11.3, { align: "center" });
-    doc.setFontSize(4.4);
-    doc.text(value == null ? "—" : value.toFixed(2), columnX + columnWidth / 2, y + 15.2, { align: "center" });
+    doc.text(label, columnX + columnWidth / 2, y + (estimate ? 12.8 : 9.1), { align: "center" });
+    doc.setFontSize(6.4);
+    doc.text(value == null ? "—" : value.toFixed(2), columnX + columnWidth / 2, y + (estimate ? 16.7 : 14.1), { align: "center" });
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(2.8);
+    doc.setFontSize(4.2);
     doc.setTextColor(95, 105, 118);
-    doc.text("/ 75", columnX + columnWidth / 2, y + 17.3, { align: "center" });
+    doc.text("/ 75", columnX + columnWidth / 2, y + (estimate ? 18.8 : 17.1), { align: "center" });
   });
   if (estimate) {
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(3);
+    doc.setFontSize(4.3);
     doc.setTextColor(...navy);
-    drawFittedPdfText(doc, pathwayRankingText(estimate.ranking), x + 2, y + 20.2, width - 4, 3, 2.2);
+    drawFittedPdfText(doc, pathwayRankingText(estimate.ranking), x + 2, y + 21.4, width - 4, 4.3, 3.6);
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(2.8);
+    doc.setFontSize(4.1);
     doc.setTextColor(70, 80, 92);
-    drawFittedPdfText(doc, `Coverage: ${estimate.coverage} · Calculated: ${pathwayCalculationDate(estimate.calculatedAt)}`, x + 2, y + 22.7, width - 4, 2.8, 2.1);
+    drawFittedPdfText(doc, `Coverage: ${estimate.coverage} · Calculated: ${pathwayCalculationDate(estimate.calculatedAt)}`, x + 2, y + 23.1, width - 4, 4.1, 3.4);
   }
 }
 
