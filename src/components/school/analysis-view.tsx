@@ -576,12 +576,12 @@ export function AnalysisView({ ws, flash }: Gate) {
       {canDownload ? <section className="no-print rounded-md border border-line bg-card p-4 space-y-4">
         <div>
           <h2 className="font-serif text-xl text-navy">Analysis downloads</h2>
-          <p className="text-sm text-muted">Choose one report and its contents, apply and save your choices, then review the complete preview before downloading.</p>
+          <p className="text-sm text-muted">Start with Selections to choose and save a report. Use the next tab for a quick merit-list download, or open Preview & analytics to review graphs and report rows before downloading.</p>
         </div>
         <div role="tablist" aria-label="Analysis download setup" className="flex flex-wrap gap-2 border-b border-line">
           <button type="button" role="tab" aria-selected={exportTab === "selections"} className={`rounded-t-md border-b-2 px-3 py-2 text-sm font-semibold ${exportTab === "selections" ? "border-indigo-700 bg-indigo-50 text-indigo-900" : "border-transparent text-indigo-700 hover:bg-indigo-50"}`} onClick={() => setExportTab("selections")}>Selections</button>
-          <button type="button" role="tab" aria-selected={exportTab === "preview"} className={`rounded-t-md border-b-2 px-3 py-2 text-sm font-semibold ${exportTab === "preview" ? "border-amber-600 bg-amber-50 text-amber-900" : "border-transparent text-amber-800 hover:bg-amber-50"}`} onClick={() => setExportTab("preview")}>Preview & analytics ({previewRows.length})</button>
           <button type="button" role="tab" aria-selected={exportTab === "download"} className={`rounded-t-md border-b-2 px-3 py-2 text-sm font-semibold ${exportTab === "download" ? "border-emerald-700 bg-emerald-50 text-emerald-900" : "border-transparent text-emerald-800 hover:bg-emerald-50"}`} onClick={() => setExportTab("download")}>Download Merit List</button>
+          <button type="button" role="tab" aria-selected={exportTab === "preview"} className={`rounded-t-md border-b-2 px-3 py-2 text-sm font-semibold ${exportTab === "preview" ? "border-amber-600 bg-amber-50 text-amber-900" : "border-transparent text-amber-800 hover:bg-amber-50"}`} onClick={() => setExportTab("preview")}>Preview & analytics ({previewRows.length})</button>
         </div>
         {exportTab === "selections" ? <div role="tabpanel" className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
