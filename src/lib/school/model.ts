@@ -95,6 +95,10 @@ export type Profile = {
   reportPointsColor?: string;
   reportLevelsColor?: string;
   reportPositionColor?: string;
+  reportLevelColors?: Record<string, string>;
+  reportPrimaryDomain?: string;
+  reportBackupDomain?: string;
+  showReportLinksOnCard?: boolean;
   whatsappGroupEnabled: boolean;
   whatsappGroupUrl: string;
   whatsappGroupLabel: string;

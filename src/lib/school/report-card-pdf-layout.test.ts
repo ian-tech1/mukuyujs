@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { jsPDF } from "jspdf";
 import { REPORT_CARD_TEACHER_INITIALS_COLUMN_WIDTH_MM } from "./report-card-pdf-layout.ts";
-import { DEFAULT_REPORT_CARD_COLORS, normalizeReportCardColor, reportCardColors, reportMarkSegments } from "./report-card-presentation.ts";
+import { DEFAULT_REPORT_CARD_COLORS, defaultReportLevelColors, normalizeReportCardColor, reportCardColors, reportLevelColor, reportLevelColorMap, reportMarkSegments } from "./report-card-presentation.ts";
 
 test("full teacher-initials heading fits in the report-card PDF column", () => {
   const doc = new jsPDF({ unit: "mm", format: "a4" });
@@ -22,7 +22,7 @@ test("report-card CAT values retain separate mark, level, and points segments", 
   assert.deepEqual(reportMarkSegments("82 (ME1 · 4 pts)"), [
     { text: "82", kind: "marks" },
     { text: " (", kind: "neutral" },
-    { text: "ME1", kind: "levels" },
+    { text: "ME1", kind: "levels", levelCode: "ME1" },
     { text: " · ", kind: "neutral" },
     { text: "4 pts", kind: "points" },
     { text: ")", kind: "neutral" },
@@ -63,6 +63,17 @@ test("report-card colors normalize valid six-digit hex values to lowercase", () 
     levels: "#123456",
     positions: "#abcdef",
   });
+});
+
+test("each grading code receives a stable distinct default and saved hex overrides are validated", () => {
+  const defaults = defaultReportLevelColors(["EE1", "EE2", "EE3"]);
+  assert.notEqual(defaults.EE1, defaults.EE2);
+  assert.notEqual(defaults.EE2, defaults.EE3);
+  const saved = reportLevelColorMap({ reportLevelColors: { EE1: "#AABBCC", EE2: "not-a-color", STALE: "#000000" } }, ["EE1", "EE2"]);
+  assert.equal(saved.EE1, "#aabbcc");
+  assert.equal(saved.EE2, defaults.EE2);
+  assert.equal(saved.STALE, undefined);
+  assert.equal(reportLevelColor("EE1", { reportLevelColors: { EE1: "#abcdef" } }, ["EE1", "EE2"]), "#abcdef");
 });
 
 test("KJSEA pathway heading and category labels fit in the enlarged PDF panel", () => {

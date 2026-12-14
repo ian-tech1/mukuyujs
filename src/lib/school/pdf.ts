@@ -5,7 +5,8 @@ import { remarkBody, reportFootnote } from "@/lib/school/extras";
 import { chunkMarklistRows } from "@/lib/school/marklist.ts";
 import { meritPdfLetterheadLayout, paginateMeritAnalyticsItems, paginateMeritTextLines, paginateSubjectLevelRows, shouldStartMeritPdfSectionOnNewPage, subjectLevelSubjectColumnWidth, subjectLevelSubjectSections, SUBJECT_LEVEL_ROW_HEIGHT_MM, type MeritPdfLetterheadLineCounts } from "@/lib/school/merit-pdf-layout.ts";
 import { REPORT_CARD_TEACHER_INITIALS_COLUMN_WIDTH_MM } from "@/lib/school/report-card-pdf-layout.ts";
-import { reportCardColors, reportMarkSegments, type ReportCardColors } from "@/lib/school/report-card-presentation";
+import { reportCardColors, reportLevelColor, reportLevelColorMap, reportMarkSegments, type ReportCardColors } from "@/lib/school/report-card-presentation";
+import { reportLinks } from "@/lib/school/report-link";
 
 type DrawInput = {
   profile: Profile;
@@ -53,11 +54,13 @@ function drawMeritSemanticText(
   fallbackKind: MeritColumnKind,
   fontSize: number,
   splitTokens = false,
+  levelColors: Record<string, string> = {},
 ) {
   const tokens = splitTokens ? value.split(/\s*·\s*/) : [value];
   const parts = tokens.map((text, index) => ({
     text,
     kind: /p(?:ts?)?$/i.test(text) ? "points" as const : /[a-z]/i.test(text) && index > 0 ? "levels" as const : fallbackKind,
+    levelCode: /\b([A-Z]{1,5}\d{1,3})\b/i.exec(text)?.[1]?.toUpperCase(),
   }));
   const joiner = " · ";
   let size = fontSize;
@@ -75,7 +78,10 @@ function drawMeritSemanticText(
       doc.text("·", cursor, y);
       cursor += doc.getTextWidth("· ");
     }
-    doc.setTextColor(...meritColors[part.kind].text);
+    const textColor = part.kind === "levels" && part.levelCode && levelColors[part.levelCode]
+      ? hexRgb(levelColors[part.levelCode], meritColors.levels.text)
+      : meritColors[part.kind].text;
+    doc.setTextColor(...textColor);
     doc.text(part.text, cursor, y, { maxWidth: Math.max(1, x + width - cursor - 0.5) });
     cursor += doc.getTextWidth(part.text);
   });
@@ -83,7 +89,7 @@ function drawMeritSemanticText(
   doc.setTextColor(20, 20, 20);
 }
 
-function drawReportMarkSegments(doc: import("jspdf").jsPDF, value: string, x: number, y: number, width: number, fontSize: number, colors: ReportCardColors) {
+function drawReportMarkSegments(doc: import("jspdf").jsPDF, value: string, x: number, y: number, width: number, fontSize: number, colors: ReportCardColors, levelColors: Record<string, string>) {
   const parts = reportMarkSegments(value);
   let size = fontSize;
   doc.setFont("helvetica", "normal");
@@ -97,7 +103,7 @@ function drawReportMarkSegments(doc: import("jspdf").jsPDF, value: string, x: nu
   parts.forEach((part) => {
     const color = part.kind === "marks" ? hexRgb(colors.marks, meritColors.marks.text)
       : part.kind === "points" ? hexRgb(colors.points, meritColors.points.text)
-        : part.kind === "levels" ? hexRgb(colors.levels, meritColors.levels.text) : [85, 85, 85] as [number, number, number];
+        : part.kind === "levels" ? hexRgb(part.levelCode ? levelColors[part.levelCode] : colors.levels, meritColors.levels.text) : [85, 85, 85] as [number, number, number];
     doc.setTextColor(...color);
     doc.text(part.text, cursor, y, { maxWidth: Math.max(1, x + width - cursor - 0.5) });
     cursor += doc.getTextWidth(part.text);
@@ -199,6 +205,7 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   const { profile, grade, stream, subjects, row, qr, logo } = input;
   const bands = input.bands ?? [];
   const reportColors = reportCardColors(profile);
+  const levelColors = reportLevelColorMap(profile, bands.map((band) => band.code));
   const reportRgb = {
     marks: hexRgb(reportColors.marks, meritColors.marks.text),
     totalMarks: hexRgb(reportColors.totalMarks, [14, 116, 144]),
@@ -264,6 +271,14 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   doc.text(`STREAM:  ${stream?.name ?? ""}`, 210, 62);
 
   if (profile.showQr && qr) doc.addImage(qr, "PNG", 8, 61, 22, 22);
+  if (profile.showReportLinksOnCard !== false) {
+    const links = reportLinks(profile.reportPrimaryDomain || profile.publicBaseUrl, profile.reportBackupDomain || "", row.learner.publicCode);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(4.8);
+    doc.setTextColor(...info);
+    links.forEach((url, index) => doc.text(`${index === 0 ? "PRIMARY" : "BACKUP"}: ${url}`, 34, 84 + index * 2, { maxWidth: 150 }));
+    doc.setTextColor(20, 20, 20);
+  }
   doc.setFontSize(7.5);
   if (input.showDates !== false) {
     const closingDate = input.closingDate ?? profile.closingDate;
@@ -347,10 +362,12 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
         doc.setFillColor(...blendToWhite(reportRgb[kind], 0.91));
         doc.rect(starts[i], y, widths[i], 6.3, "F");
       }
-      const color = kind ? reportRgb[kind] : ([20, 20, 20] as [number, number, number]);
+      const color = headers[i] === "LEVEL" && value
+        ? hexRgb(reportLevelColor(String(value), profile, bands.map((band) => band.code)), reportRgb.levels)
+        : kind ? reportRgb[kind] : ([20, 20, 20] as [number, number, number]);
       doc.setTextColor(...color);
       if (kind === "marks" && i >= 1 && i <= exams.length) {
-        drawReportMarkSegments(doc, String(value), starts[i], y + 4.2, widths[i] - 1.2, 6.5, reportColors);
+        drawReportMarkSegments(doc, String(value), starts[i], y + 4.2, widths[i] - 1.2, 6.5, reportColors, levelColors);
         return;
       }
       if (headers[i] === "REMARKS" && initials && !showInitials) {
@@ -456,7 +473,7 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
     const y = foot + 8 + index * 6;
     const metricColor = pair[0] === "POSITION" ? reportRgb.positions
       : pair[0] === "POINTS" ? reportRgb.points
-        : pair[0] === "LEVEL" ? reportRgb.levels : ([20, 20, 20] as [number, number, number]);
+        : pair[0] === "LEVEL" ? hexRgb(reportLevelColor(pair[1], profile, bands.map((band) => band.code)), reportRgb.levels) : ([20, 20, 20] as [number, number, number]);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(pair[0] === "POSITION" || pair[0] === "POINTS" ? 7.5 : 7);
     doc.setTextColor(20, 20, 20);
@@ -465,6 +482,11 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
       doc.setFont("helvetica", "normal");
       doc.setTextColor(20, 20, 20);
       drawFittedPdfText(doc, pair[1], 248, y, 36, 7, 2.6);
+    } else if (pair[0] === "LEVEL") {
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7);
+      doc.setTextColor(...metricColor);
+      doc.text(pair[1], 248, y, { maxWidth: 36 });
     } else {
       drawMetricNumberText(doc, pair[1], 248, y, 36, pair[0] === "POSITION" || pair[0] === "POINTS" ? 7.5 : 7, metricColor);
     }
@@ -892,6 +914,7 @@ function drawSubjectPositionColumn(
   x: number,
   topY: number,
   pageH: number,
+  levelColors: Record<string, string> = {},
   title = "SUBJECT POSITIONS",
 ): number {
   doc.setFont("helvetica", "bold");
@@ -978,7 +1001,9 @@ function drawSubjectPositionColumn(
     }
     doc.setFontSize(Math.max(4.5, Math.min(6.3, levelRowHeight * 1.25)));
     const levelLabel = item.level === "No recorded level" ? "NO LEVEL" : item.level;
+    doc.setTextColor(...(levelColors[levelLabel.toUpperCase()] ? hexRgb(levelColors[levelLabel.toUpperCase()], [20, 20, 20]) : [20, 20, 20] as [number, number, number]));
     doc.text(levelLabel, x + 2, y, { maxWidth: 38 });
+    doc.setTextColor(20, 20, 20);
     doc.text(String(item.students), x + 49, y, { align: "right" });
     doc.text(String(item.boys), x + 60, y, { align: "right" });
     doc.text(String(item.girls), x + 71, y, { align: "right" });
@@ -1006,6 +1031,7 @@ export async function downloadMeritListPdf(options: {
   levelHeader?: string | null;
   orientation?: "landscape" | "portrait";
   compactPointsLayout?: boolean;
+  levelCodes?: string[];
 }) {
   const { jsPDF } = await import("jspdf");
   const orientation = options.orientation ?? "landscape";
@@ -1015,6 +1041,7 @@ export async function downloadMeritListPdf(options: {
 
   const preparedLetterhead = prepareMeritPdfLetterhead(doc, options.profile, options.title, options.periodLabel, pageW);
   const letterhead = () => drawMeritPdfLetterhead(doc, preparedLetterhead, options.logo, pageW);
+  const levelColors = reportLevelColorMap(options.profile, options.levelCodes ?? []);
 
   // ---- ranked table ----
   let y = letterhead();
@@ -1099,7 +1126,7 @@ export async function downloadMeritListPdf(options: {
       doc.setFillColor(...meritColors[kind].fill);
       doc.rect(xs[i], y - 3.8, widths[i], rowH, "F");
       const isCombinedCell = options.compactPointsLayout && ((i >= 5 && i < 5 + subjects.length) || kind === "levels");
-      drawMeritSemanticText(doc, String(cell), xs[i], y, widths[i] - 1, kind, options.compactPointsLayout ? 5.2 : 6.5, isCombinedCell);
+      drawMeritSemanticText(doc, String(cell), xs[i], y, widths[i] - 1, kind, options.compactPointsLayout ? 5.2 : 6.5, isCombinedCell, levelColors);
     });
     y += rowH;
   });
@@ -1241,7 +1268,7 @@ export async function downloadMeritListPdf(options: {
     }
     heading("Advanced learner analytics");
     const subjectColumnX = pageW - 88;
-    let subjectTableBottom: number | null = drawSubjectPositionColumn(doc, a.subjectPositions ?? [], a.levelDistribution ?? [], subjectColumnX, y - 5, pageH);
+    let subjectTableBottom: number | null = drawSubjectPositionColumn(doc, a.subjectPositions ?? [], a.levelDistribution ?? [], subjectColumnX, y - 5, pageH, levelColors);
     doc.setFontSize(7.5);
     const insightLineHeight = 3.5;
     for (const item of a.insights) {
@@ -1321,6 +1348,7 @@ export async function downloadSubjectLevelMeritListPdf(options: {
   rows: Array<{ position: string; roll: number; admission: string; name: string; stream: string; subjectScores: string[]; mean: string; totalPoints: string; totalMarks: string; level: string }>;
   analytics?: MeritPdfAnalytics | null;
   orientation?: "landscape" | "portrait";
+  levelCodes?: string[];
 }) {
   const { jsPDF } = await import("jspdf");
   const orientation = options.orientation ?? "landscape";
@@ -1347,6 +1375,7 @@ export async function downloadSubjectLevelMeritListPdf(options: {
       : prepareMeritPdfLetterhead(doc, options.profile, options.title, `${options.periodLabel} · Subject group ${sectionNumber}/${sectionCount}`, pageW);
     return drawMeritPdfLetterhead(doc, header, options.logo, pageW);
   }
+  const levelColors = reportLevelColorMap(options.profile, options.levelCodes ?? []);
 
   let firstPage = true;
   subjectSections.forEach((section, sectionIndex) => {
@@ -1398,7 +1427,7 @@ export async function downloadSubjectLevelMeritListPdf(options: {
             const kind = meritColors.marks;
             doc.setFillColor(...kind.fill);
             doc.rect(xPositions[index], y - 3.9, widths[index], rowHeight, "F");
-            drawMeritSemanticText(doc, String(cell).replace(/\s*·\s*/g, " · "), xPositions[index], y, widths[index] - 1, "marks", orientation === "portrait" ? subjectFontSize : 6.1, true);
+            drawMeritSemanticText(doc, String(cell).replace(/\s*·\s*/g, " · "), xPositions[index], y, widths[index] - 1, "marks", orientation === "portrait" ? subjectFontSize : 6.1, true, levelColors);
           } else {
             const value = String(cell || (index === 3 ? "—" : ""));
             const endingIndex = index - endingStart;
@@ -1406,7 +1435,7 @@ export async function downloadSubjectLevelMeritListPdf(options: {
             if (kind) {
               doc.setFillColor(...meritColors[kind].fill);
               doc.rect(xPositions[index], y - 3.9, widths[index], rowHeight, "F");
-              drawMeritSemanticText(doc, value, xPositions[index], y, widths[index] - 1, kind, orientation === "portrait" ? subjectFontSize : 6.1, kind === "levels");
+              drawMeritSemanticText(doc, value, xPositions[index], y, widths[index] - 1, kind, orientation === "portrait" ? subjectFontSize : 6.1, kind === "levels", levelColors);
               return;
             }
             if (index === 3) doc.setFont("helvetica", "bold");
@@ -1430,7 +1459,7 @@ export async function downloadSubjectLevelMeritListPdf(options: {
     });
   });
 
-  if (options.analytics) drawMeritAnalyticsPages(doc, options.analytics, letterhead, pageW, pageH, left);
+  if (options.analytics) drawMeritAnalyticsPages(doc, options.analytics, letterhead, pageW, pageH, left, levelColors);
   const pageCount = doc.getNumberOfPages();
   for (let page = 1; page <= pageCount; page += 1) {
     doc.setPage(page);
@@ -1442,7 +1471,7 @@ export async function downloadSubjectLevelMeritListPdf(options: {
   doc.save(options.fileName);
 }
 
-function drawMeritAnalyticsPages(doc: import("jspdf").jsPDF, analytics: MeritPdfAnalytics, letterhead: (sectionNumber: number, sectionCount: number) => number, pageW: number, pageH: number, left: number) {
+function drawMeritAnalyticsPages(doc: import("jspdf").jsPDF, analytics: MeritPdfAnalytics, letterhead: (sectionNumber: number, sectionCount: number) => number, pageW: number, pageH: number, left: number, levelColors: Record<string, string> = {}) {
   const bottom = pageH - 10;
   let y = 0;
   let analyticsHeaderTop = 43;
@@ -1591,7 +1620,7 @@ function drawMeritAnalyticsPages(doc: import("jspdf").jsPDF, analytics: MeritPdf
     heading(pageIndex ? "Advanced learner analytics (continued)" : "Advanced learner analytics");
     const hasSideTables = pageIndex === 0;
     const subjectColumnBottom = hasSideTables
-      ? drawSubjectPositionColumn(doc, analytics.subjectPositions ?? [], analytics.levelDistribution ?? [], subjectColumnX, y - 5, pageH)
+      ? drawSubjectPositionColumn(doc, analytics.subjectPositions ?? [], analytics.levelDistribution ?? [], subjectColumnX, y - 5, pageH, levelColors)
       : y;
     if (!pageItems.length) {
       doc.setFont("helvetica", "normal");

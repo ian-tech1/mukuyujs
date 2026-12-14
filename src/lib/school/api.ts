@@ -21,6 +21,7 @@ import { buildReportExamChoices, filterReportMarksToGrade, remapMarksForReport, 
 import { isValidParentEmail, matchLearnerName, normalizeLearnerName, normalizeParentEmail } from "@/lib/school/parent-access";
 import { resolveSubjectHeader } from "@/lib/school/subject-header";
 import { reportCardColors } from "@/lib/school/report-card-presentation";
+import { DEFAULT_REPORT_BACKUP_DOMAIN, DEFAULT_REPORT_PRIMARY_DOMAIN, normalizeReportDomain, reportLinksEmailText } from "@/lib/school/report-link";
 import { sendSchoolBackupEmail } from "@/lib/school/backup-email";
 import { MAX_EXPANDED_BACKUP_JSON_BYTES, MAX_GZIPPED_BACKUP_BASE64_CHARS, MAX_GZIPPED_BACKUP_BYTES, MAX_WEB_BACKUP_JSON_BYTES } from "@/lib/school/backup-format";
 import { isValidSchoolAppIconDataUrl } from "@/lib/school/app-icon";
@@ -805,6 +806,8 @@ export const getWorkspace = createServerFn({ method: "GET" }).handler(async (): 
       report_marks_color as "reportMarksColor", report_total_marks_color as "reportTotalMarksColor",
       report_points_color as "reportPointsColor",
       report_levels_color as "reportLevelsColor", report_position_color as "reportPositionColor",
+      report_level_colors as "reportLevelColors", report_primary_domain as "reportPrimaryDomain",
+      report_backup_domain as "reportBackupDomain", show_report_links_on_card as "showReportLinksOnCard",
       whatsapp_group_enabled as "whatsappGroupEnabled", whatsapp_group_url as "whatsappGroupUrl", whatsapp_group_label as "whatsappGroupLabel"
     from school_profile where id = 1`;
   const profile = profileRows[0];
@@ -1334,10 +1337,31 @@ export const saveMarks = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+async function schoolPortalDomains(sql: Awaited<ReturnType<typeof getSql>>) {
+  const rows = await sql<{ report_primary_domain: string; report_backup_domain: string }>`select report_primary_domain, report_backup_domain from school_profile where id = 1`;
+  return {
+    primary: normalizeReportDomain(rows[0]?.report_primary_domain, DEFAULT_REPORT_PRIMARY_DOMAIN),
+    backup: normalizeReportDomain(rows[0]?.report_backup_domain, DEFAULT_REPORT_BACKUP_DOMAIN),
+  };
+}
+
 async function schoolPortalUrl(sql: Awaited<ReturnType<typeof getSql>>) {
-  const rows = await sql<{ public_base_url: string }>`select public_base_url from school_profile where id = 1`;
-  const configured = rows[0]?.public_base_url?.trim();
-  return (process.env.BETTER_AUTH_URL?.trim() || configured || "https://mukuyujs.lovie.me").replace(/\/$/, "");
+  return (await schoolPortalDomains(sql)).primary;
+}
+
+async function schoolPortalEmailFooter(sql: Awaited<ReturnType<typeof getSql>>) {
+  const { primary, backup } = await schoolPortalDomains(sql);
+  return `Primary portal: ${primary}\nBackup portal (use if the primary is unavailable): ${backup}`;
+}
+
+async function parentReportLinks(sql: Awaited<ReturnType<typeof getSql>>, parentUserId: string) {
+  const learners = await sql<{ full_name: string; public_code: string }>`select distinct l.full_name, l.public_code from learners l where l.public_code <> '' and (
+    exists (select 1 from parent_links pl where pl.parent_user_id=${parentUserId} and pl.learner_id=l.id)
+    or exists (select 1 from users u where u.id=${parentUserId} and u.learner_id=l.id)
+  ) order by l.full_name`;
+  if (!learners.length) return "";
+  const { primary, backup } = await schoolPortalDomains(sql);
+  return learners.map((learner) => reportLinksEmailText(primary, backup, learner.public_code, `${learner.full_name} report`)).join("\n");
 }
 
 export const createStaff = createServerFn({ method: "POST" })
@@ -1381,8 +1405,9 @@ export const createStaff = createServerFn({ method: "POST" })
         values (${newId("asg")}, ${id}, ${assignment.kind}, ${assignment.gradeId || null}, ${assignment.streamId || null}, ${assignment.subjectId || null})`;
     }
     const portalUrl = await schoolPortalUrl(sql);
+    const portalFallback = await schoolPortalEmailFooter(sql);
     const subject = `Your ${role === "admin" ? "administrator" : "teacher"} account for Mukuyu School Portal`;
-    const body = [`Hello ${fullName},`, `An account has been created for you in the Mukuyu School Portal.`, `Login email: ${email}`, `Temporary password: ${issuedPassword}`, `Portal link: ${portalUrl}`, `Sign in and change your password after your first login. If you did not expect this account, contact the school office.`].join("\n\n");
+    const body = [`Hello ${fullName},`, `An account has been created for you in the Mukuyu School Portal.`, `Login email: ${email}`, `Temporary password: ${issuedPassword}`, `Portal link: ${portalUrl}`, portalFallback, `Sign in and change your password after your first login. If you did not expect this account, contact the school office.`].join("\n\n");
     await sql`insert into mail_outbox (id, to_email, subject, body) values (${newId("mail")}, ${email}, ${subject}, ${"Initial account credentials were issued. The temporary password is not retained in the mail log."})`;
     const sent = await sendPasswordEmail(email, subject, body);
     return { ok: true, email, password: issuedPassword, emailSent: sent.sent, emailNote: sent.sent ? "Initial password emailed" : sent.reason };
@@ -1457,12 +1482,16 @@ export const resetPassword = createServerFn({ method: "POST" })
     await sql`update users set password_hash = ${hashPassword(password)}, session_version = session_version + 1, active = true, must_change_password = ${target.role === "parent"}, must_change_password_expires_at = case when ${target.role === "parent"} then now() + interval '24 hours' else null end where id = ${target.id}`;
     const school = await sql<{ name: string }>`select name from school_profile where id = 1`;
     const portalUrl = await schoolPortalUrl(sql);
+    const portalFallback = await schoolPortalEmailFooter(sql);
+    const learnerReports = target.role === "parent" ? await parentReportLinks(sql, target.id) : "";
     const body = [
       `Dear ${target.full_name},`,
       `A temporary password has been issued for the ${school[0]?.name ?? "Mukuyu Junior School"} portal.`,
       `Email: ${email}`,
       `Temporary password: ${password}`,
       `Portal link: ${portalUrl}`,
+      portalFallback,
+      learnerReports ? `Your linked children’s report cards:\n${learnerReports}` : "",
       target.role === "parent"
         ? "This temporary password expires in 24 hours. Sign in within that time and choose a new private password before opening the parent portal. If you did not request this, contact the school administrator."
         : "Sign in and change this password immediately. If you did not request this, contact the school administrator.",
@@ -2000,6 +2029,14 @@ export const restoreSchoolBackup = createServerFn({ method: "POST" })
     for (const row of t.grading_bands ?? []) { await sql`insert into grading_bands (min_score, code, points, subject_remark, head_remark, class_remark) values (${num(row,"min_score")}, ${text(row,"code")}, ${num(row,"points")}, ${text(row,"subject_remark")}, ${text(row,"head_remark")}, ${text(row,"class_remark")}) on conflict (min_score) do update set code = excluded.code, points = excluded.points, subject_remark = excluded.subject_remark, head_remark = excluded.head_remark, class_remark = excluded.class_remark`; }
     const profile = (t.school_profile ?? [])[0];
     if (profile) await sql`update school_profile set name=${text(profile,"name")}, po_box=${text(profile,"po_box")}, mission=${text(profile,"mission")}, vision=${text(profile,"vision")}, motto=${text(profile,"motto")}, head_teacher=${text(profile,"head_teacher")}, dos=${text(profile,"dos")}, location=${text(profile,"location")}, contact=${text(profile,"contact")}, email=${text(profile,"email")}, academic_year=${text(profile,"academic_year")}, term_name=${text(profile,"term_name")}, report_title=${text(profile,"report_title")}, closing_date=${text(profile,"closing_date")}, resumption_date=${text(profile,"resumption_date")}, cat_note=${text(profile,"cat_note")}, requirements=${text(profile,"requirements")}, greeting=${text(profile,"greeting")}, home_note=${text(profile,"home_note")}, public_base_url=${text(profile,"public_base_url")}, logo_data=${text(profile,"logo_data")}, active_year_id=${text(profile,"active_year_id")}, active_term_id=${text(profile,"active_term_id")}, show_qr=${bool(profile,"show_qr",true)}, show_chart=${bool(profile,"show_chart",true)}, show_remarks=${bool(profile,"show_remarks",true)}, show_positions=${bool(profile,"show_positions",true)}, report_exam_count=${num(profile,"report_exam_count",2)}, show_teacher_initials=${bool(profile,"show_teacher_initials")}, show_subject_teacher_initials=${bool(profile,"show_subject_teacher_initials")}, show_subject_rank=${bool(profile,"show_subject_rank")}, show_subject_spotlight=${bool(profile,"show_subject_spotlight")}, show_previous_term=${bool(profile,"show_previous_term")}, show_attendance=${bool(profile,"show_attendance")}, show_custom_remarks=${bool(profile,"show_custom_remarks")}, color_t1=${text(profile,"color_t1","#1d4e89")}, color_t2=${text(profile,"color_t2","#9a7430")}, color_t3=${text(profile,"color_t3","#1f7a4d")}, report_marks_color=${text(profile,"report_marks_color","#1d4ed8")}, report_total_marks_color=${text(profile,"report_total_marks_color","#0e7490")}, report_points_color=${text(profile,"report_points_color","#7e22ce")}, report_levels_color=${text(profile,"report_levels_color","#b45309")}, report_position_color=${text(profile,"report_position_color","#0e2a4a")}, whatsapp_group_enabled=${bool(profile,"whatsapp_group_enabled")}, whatsapp_group_url=${text(profile,"whatsapp_group_url")}, whatsapp_group_label=${text(profile,"whatsapp_group_label")} where id=1`;
+    if (profile) {
+      let rawColors: unknown = profile.report_level_colors ?? {};
+      if (typeof rawColors === "string") { try { rawColors = JSON.parse(rawColors); } catch { rawColors = {}; } }
+      const levelColors = rawColors && typeof rawColors === "object" && !Array.isArray(rawColors)
+        ? Object.fromEntries(Object.entries(rawColors as Record<string, unknown>).filter(([code, color]) => /^[A-Z0-9_-]{1,12}$/i.test(code) && typeof color === "string" && /^#[\da-f]{6}$/i.test(color)).slice(0, 100))
+        : {};
+      await sql`update school_profile set report_level_colors=${JSON.stringify(levelColors)}::jsonb, report_primary_domain=${normalizeReportDomain(profile.report_primary_domain, DEFAULT_REPORT_PRIMARY_DOMAIN)}, report_backup_domain=${normalizeReportDomain(profile.report_backup_domain, DEFAULT_REPORT_BACKUP_DOMAIN)}, show_report_links_on_card=${bool(profile,"show_report_links_on_card",true)} where id=1`;
+    }
     const welcome = (t.welcome_page ?? [])[0];
     if (welcome) await sql`update welcome_page set title=${text(welcome,"title","Mukuyu Junior School")}, subtitle=${text(welcome,"subtitle","Learner Progress Portal")}, announcement=${text(welcome,"announcement")}, contact=${text(welcome,"contact")}, show_logo=${bool(welcome,"show_logo",true)}, logo_data=${text(welcome,"logo_data")}, background_start=${text(welcome,"background_start","#0e2a4a")}, background_end=${text(welcome,"background_end","#245b82")}, title_size=${num(welcome,"title_size",48)}, animated=${bool(welcome,"animated",true)}, music_enabled=${bool(welcome,"music_enabled")}, music_url=${text(welcome,"music_url")}, highlights=${text(welcome,"highlights")}, certification=${text(welcome,"certification","© 2026 Certified")}, footer_text=${text(welcome,"footer_text")}, appearance_json=${text(welcome,"appearance_json","{}")}, font_family=${text(welcome,"font_family","serif")}, animation_style=${text(welcome,"animation_style","aurora")}, splash_duration_seconds=${Math.max(5,Math.min(30,Math.round(num(welcome,"splash_duration_seconds",10))))} where id=1`;
     for (const row of t.timetable_rooms ?? []) { await sql`insert into timetable_rooms (id, name, capacity, room_type, features, active) values (${text(row,"id")}, ${text(row,"name")}, ${num(row,"capacity")}, ${text(row,"room_type")}, ${text(row,"features")}, ${bool(row,"active",true)}) on conflict (id) do update set name=excluded.name, capacity=excluded.capacity, room_type=excluded.room_type, features=excluded.features, active=excluded.active`; restored.timetableRooms++; }
@@ -2137,6 +2174,7 @@ export const getPublicReport = createServerFn({ method: "GET" })
       showPreviousTerm: boolean; showAttendance: boolean; showCustomRemarks: boolean;
       term1Color: string; term2Color: string; term3Color: string; whatsappGroupEnabled: boolean; whatsappGroupUrl: string; whatsappGroupLabel: string;
       reportMarksColor: string; reportTotalMarksColor: string; reportPointsColor: string; reportLevelsColor: string; reportPositionColor: string;
+      reportLevelColors: Record<string, string>; reportPrimaryDomain: string; reportBackupDomain: string; showReportLinksOnCard: boolean;
     }>`
       select name, po_box as "poBox", mission, vision, motto, head_teacher as "headTeacher", dos,
         location, contact, email, academic_year as "academicYear", term_name as "termName",
@@ -2154,6 +2192,8 @@ export const getPublicReport = createServerFn({ method: "GET" })
         report_marks_color as "reportMarksColor", report_total_marks_color as "reportTotalMarksColor",
         report_points_color as "reportPointsColor",
         report_levels_color as "reportLevelsColor", report_position_color as "reportPositionColor",
+        report_level_colors as "reportLevelColors", report_primary_domain as "reportPrimaryDomain",
+        report_backup_domain as "reportBackupDomain", show_report_links_on_card as "showReportLinksOnCard",
         whatsapp_group_enabled as "whatsappGroupEnabled", whatsapp_group_url as "whatsappGroupUrl", whatsapp_group_label as "whatsappGroupLabel"
       from school_profile where id = 1`;
     const profile = profileRows[0];
@@ -2476,6 +2516,10 @@ export const saveReportOptions = createServerFn({ method: "POST" })
     reportPointsColor?: string;
     reportLevelsColor?: string;
     reportPositionColor?: string;
+    reportLevelColors?: Record<string, string>;
+    reportPrimaryDomain?: string;
+    reportBackupDomain?: string;
+    showReportLinksOnCard?: boolean;
     showSubjectSpotlight?: boolean;
     showPreviousTerm?: boolean;
     showAttendance?: boolean;
@@ -2489,6 +2533,12 @@ export const saveReportOptions = createServerFn({ method: "POST" })
     const total = await sql<{ n: number }>`select count(*)::int as n from exams`;
     if (count > (total[0]?.n ?? 0)) throw new Error(`Add at least ${count} CAT/exam entries first in Settings → Exams.`);
     const colors = reportCardColors(data);
+    const reportLevelColors = Object.fromEntries(Object.entries(data.reportLevelColors ?? {}).slice(0, 100).flatMap(([rawCode, value]) => {
+      const code = rawCode.trim().toUpperCase();
+      return /^[A-Z0-9_-]{1,12}$/.test(code) && typeof value === "string" && /^#[\da-f]{6}$/i.test(value) ? [[code, value.toLowerCase()]] : [];
+    }));
+    const primaryDomain = normalizeReportDomain(data.reportPrimaryDomain, DEFAULT_REPORT_PRIMARY_DOMAIN);
+    const backupDomain = normalizeReportDomain(data.reportBackupDomain, DEFAULT_REPORT_BACKUP_DOMAIN);
     await sql`update school_profile set
       report_exam_count = ${count},
       show_teacher_initials = ${Boolean(data.showTeacherInitials)},
@@ -2501,6 +2551,10 @@ export const saveReportOptions = createServerFn({ method: "POST" })
       report_points_color = ${colors.points},
       report_levels_color = ${colors.levels},
       report_position_color = ${colors.positions},
+      report_level_colors = ${JSON.stringify(reportLevelColors)}::jsonb,
+      report_primary_domain = ${primaryDomain},
+      report_backup_domain = ${backupDomain},
+      show_report_links_on_card = ${data.showReportLinksOnCard !== false},
       show_subject_spotlight = ${Boolean(data.showSubjectSpotlight)},
       show_previous_term = ${Boolean(data.showPreviousTerm)},
       show_attendance = ${Boolean(data.showAttendance)},
@@ -2710,7 +2764,8 @@ export const resetStudentPassword = createServerFn({ method: "POST" })
     await sql`update users set password_hash = ${hashPassword(password)}, session_version = session_version + 1, active = true where id = ${user[0].id}`;
     const subject = "Your temporary Mukuyu student portal password";
     const portalUrl = await schoolPortalUrl(sql);
-    const body = `Hello ${user[0].full_name},\n\nYour student portal password has been reset.\nLogin: ${user[0].email}\nTemporary password: ${password}\nPortal link: ${portalUrl}\n\nSign in and change this password after logging in. If you did not request this, contact the school.`;
+    const portalFallback = await schoolPortalEmailFooter(sql);
+    const body = `Hello ${user[0].full_name},\n\nYour student portal password has been reset.\nLogin: ${user[0].email}\nTemporary password: ${password}\nPortal link: ${portalUrl}\n${portalFallback}\n\nSign in and change this password after logging in. If you did not request this, contact the school.`;
     const sent = await sendPasswordEmail(user[0].email, subject, body);
     return { ok: true, email: user[0].email, password, name: user[0].full_name, emailSent: sent.sent, emailNote: sent.sent ? "sent by email" : sent.reason };
   });
@@ -3656,11 +3711,13 @@ async function saveCommunication(
 
 async function optionallyEmailCommunication(sql: SqlHandle, recipients: CommunicationRecipient[], title: string, body: string, alsoEmail: boolean) {
   if (!alsoEmail) return { emailSent: 0, emailFailed: 0, emailRequested: false };
-  const portalUrl = await schoolPortalUrl(sql);
+  const portalFooter = await schoolPortalEmailFooter(sql);
   let emailSent = 0;
   let emailFailed = 0;
   for (const recipient of recipients) {
-    const result = await sendPasswordEmail(recipient.email, title, `${body}\n\nMukuyu School Portal: ${portalUrl}`);
+    const learnerReports = recipient.role === "parent" ? await parentReportLinks(sql, recipient.id) : "";
+    const reportSection = learnerReports ? `\n\nYour linked children’s report cards:\n${learnerReports}` : "";
+    const result = await sendPasswordEmail(recipient.email, title, `${body}\n\n${portalFooter}${reportSection}`);
     if (result.sent) emailSent += 1;
     else emailFailed += 1;
   }

@@ -7,7 +7,7 @@ import { btnDownload } from "@/components/school/download-button";
 import { PeriodBar } from "@/components/school/period-bar";
 import { useSchoolPeriod } from "@/components/school/use-school-period";
 import { buildBoards, canEditLearner, decorate, sortByPerformance, sortByRoll, learnersForYear } from "@/lib/school/model";
-import { liveReportLink, logoDataUrl } from "@/lib/school/brand";
+import { liveReportLinks, logoDataUrl } from "@/lib/school/brand";
 import { extrasFor } from "@/lib/school/extras";
 import { downloadReportPdf, qrFor } from "@/lib/school/pdf";
 import { buildReportExamChoices, chooseReportExams, filterReportMarksToGrade, remapMarksForReport, reportExamLabel } from "@/lib/school/report-period";
@@ -107,7 +107,8 @@ export function ReportsView({ ws, flash, refresh, beginActivity }: Gate) {
       const pages = [];
       for (const row of pack) {
         const stream = ws.streams.find((item) => item.id === row.learner.streamId);
-        const link = liveReportLink(ws.profile.publicBaseUrl, row.learner.publicCode);
+        const links = liveReportLinks(ws.profile.reportPrimaryDomain || ws.profile.publicBaseUrl, ws.profile.reportBackupDomain || "", row.learner.publicCode);
+        const link = links[0];
         const qr = ws.profile.showQr ? await qrFor(link) : "";
         pages.push({
           profile: { ...exportProfile, ...markOptions },
@@ -194,10 +195,11 @@ export function ReportsView({ ws, flash, refresh, beginActivity }: Gate) {
           {isAdminOrDeputy(ws.me) ? <button className={btnGhost} type="button" onClick={async () => { await refresh(); flash("All pathway estimates recalculated from the latest recorded marks."); }}>Recalculate all pathways</button> : null}
           {canDownload ? <button className={btnGhost} type="button" disabled={!current} onClick={async () => {
             if (!current) return;
-            const link = liveReportLink(ws.profile.publicBaseUrl, current.learner.publicCode);
-            try { await navigator.clipboard.writeText(link); flash("Report link copied."); }
-            catch { flash(link); }
-          }}>Copy report link</button> : null}
+            const links = liveReportLinks(ws.profile.reportPrimaryDomain || ws.profile.publicBaseUrl, ws.profile.reportBackupDomain || "", current.learner.publicCode);
+            const text = `Primary report link: ${links[0]}\nBackup report link: ${links[1] ?? links[0]}`;
+            try { await navigator.clipboard.writeText(text); flash("Primary and backup report links copied."); }
+            catch { flash(text); }
+          }}>Copy report links</button> : null}
           {canDownload ? <button className={`${btnGhost} print-action-button`} type="button" disabled={!current} onClick={() => window.print()}>Print this card</button> : null}
         </div>
       </header>

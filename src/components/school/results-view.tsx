@@ -9,7 +9,7 @@ import { btnDownload } from "@/components/school/download-button";
 import { PeriodBar } from "@/components/school/period-bar";
 import { useSchoolPeriod } from "@/components/school/use-school-period";
 import { buildBoards, calendarFor, decorate, learnersForYear, type Decorated } from "@/lib/school/model";
-import { liveReportLink, logoDataUrl } from "@/lib/school/brand";
+import { liveReportLinks, logoDataUrl } from "@/lib/school/brand";
 import { extrasFor } from "@/lib/school/extras";
 import { childReport, getParentReportOptions } from "@/lib/school/api";
 import { downloadReportPdf, qrFor } from "@/lib/school/pdf";
@@ -161,7 +161,7 @@ export function ResultsView({ ws, flash, onOpenView }: Gate & { onOpenView?: (vi
         {canDownload ? <button className={btnDownload.blue} type="button" disabled={!row || combinedLoading || (isCombined && !selectedReportChoices.length)} onClick={async () => {
           if (!row) return;
           try {
-            const link = liveReportLink(ws.profile.publicBaseUrl, row.learner.publicCode);
+            const link = liveReportLinks(ws.profile.reportPrimaryDomain || ws.profile.publicBaseUrl, ws.profile.reportBackupDomain || "", row.learner.publicCode)[0];
             const qr = ws.profile.showQr ? await qrFor(link) : "";
             const logo = await logoDataUrl(ws.profile.logoData);
             await downloadReportPdf(`${row.learner.fullName}.pdf`.replace(/\s+/g, "_"), [{
