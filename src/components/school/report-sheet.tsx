@@ -159,12 +159,10 @@ export function ReportSheet({
         <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_16rem]">
           <div className="text-sm">
             {profile.showPositions ? (
-              <div className="space-y-0.5 text-xs" style={{ color: reportColors.positions }}>
+              <div className="space-y-0.5 text-xs">
                 {exams.map((exam) => (
                   <p key={exam.id}>
-                    {row.streamByExam[exam.id]?.position ?? "—"} out of {row.streamByExam[exam.id]?.outOf} {row.streamByExam[exam.id]?.label}
-                    {" · "}
-                    {row.genderByExam[exam.id]?.position ?? "—"} out of {row.genderByExam[exam.id]?.outOf} {row.genderByExam[exam.id]?.label} {exam.name}
+                    <NumberColorText text={`${row.streamByExam[exam.id]?.position ?? "—"} out of ${row.streamByExam[exam.id]?.outOf ?? "—"} ${row.streamByExam[exam.id]?.label ?? ""} · ${row.genderByExam[exam.id]?.position ?? "—"} out of ${row.genderByExam[exam.id]?.outOf ?? "—"} ${row.genderByExam[exam.id]?.label ?? ""} ${exam.name}`} color={reportColors.positions} />
                   </p>
                 ))}
               </div>
@@ -202,8 +200,8 @@ export function ReportSheet({
 function Stat({ label, value, emphasized = false, color }: { label: string; value: string; emphasized?: boolean; color?: string }) {
   return (
     <p>
-      <span className="block text-xs text-muted">{label}</span>
-      <span className={emphasized ? "font-bold underline underline-offset-2" : "font-semibold"} style={color ? { color } : undefined}>{value}</span>
+      <span className="block text-xs text-black">{label}</span>
+      <span className={emphasized ? "font-bold underline underline-offset-2" : "font-semibold"}><NumberColorText text={value} color={color} /></span>
     </p>
   );
 }
@@ -211,10 +209,15 @@ function Stat({ label, value, emphasized = false, color }: { label: string; valu
 function Row({ k, v, color }: { k: string; v: string; color?: string }) {
   return (
     <p className="flex justify-between gap-3 border-b border-line py-1.5 last:border-0">
-      <span className="text-xs font-semibold" style={color ? { color } : undefined}>{k}</span>
-      <span className="text-right text-xs" style={color ? { color } : undefined}>{v}</span>
+      <span className="text-xs font-semibold text-black">{k}</span>
+      <span className="text-right text-xs text-black"><NumberColorText text={v} color={color} /></span>
     </p>
   );
+}
+
+function NumberColorText({ text, color }: { text: string; color?: string }) {
+  const parts = text.split(/(\d+(?:\.\d+)?)/g);
+  return <>{parts.map((part, index) => /^\d/.test(part) && color ? <span key={index} style={{ color }}>{part}</span> : <span key={index} className="text-black">{part}</span>)}</>;
 }
 
 function ReportMarkValue({ value, colors }: { value: string; colors: ReportCardColors }) {
