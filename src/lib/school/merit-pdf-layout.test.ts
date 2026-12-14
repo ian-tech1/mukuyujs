@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { meritPdfLetterheadLayout, paginateMeritAnalyticsItems, paginateMeritTextLines, paginateSubjectLevelRows, subjectLevelBandCode, subjectLevelRowsPerPage, subjectLevelSubjectColumnWidth, subjectLevelSubjectSections } from "./merit-pdf-layout.ts";
+import { meritPdfLetterheadLayout, paginateMeritAnalyticsItems, paginateMeritTextLines, paginateSubjectLevelRows, shouldStartMeritPdfSectionOnNewPage, subjectLevelBandCode, subjectLevelRowsPerPage, subjectLevelSubjectColumnWidth, subjectLevelSubjectSections } from "./merit-pdf-layout.ts";
 
 test("wrapped merit letterhead reserves separate baselines for long vision and mission text", () => {
   const layout = meritPdfLetterheadLayout({ school: 2, address: 2, vision: 3, mission: 4, motto: 2, title: 2, period: 2 });
@@ -78,6 +78,12 @@ test("packs wrapped term and review lines into the current page before adding fu
 
   assert.deepEqual(pages.map((page) => page.length), [5, 10, 2]);
   assert.deepEqual(pages.flat(), lines);
+});
+
+test("keeps analytics sections on the current page when their useful content fits", () => {
+  assert.equal(shouldStartMeritPdfSectionOnNewPage(90, 210, 80), false);
+  assert.equal(shouldStartMeritPdfSectionOnNewPage(130, 210, 80), true);
+  assert.equal(shouldStartMeritPdfSectionOnNewPage(190, 210, -10), false);
 });
 
 test("reserves enough subject-level rows below a taller wrapped header", () => {

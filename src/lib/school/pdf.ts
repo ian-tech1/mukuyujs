@@ -3,7 +3,7 @@ import { paintPdfLogo } from "@/lib/school/pdf-logo";
 import { fmt, formatReportMark } from "@/lib/school/model";
 import { remarkBody, reportFootnote } from "@/lib/school/extras";
 import { chunkMarklistRows } from "@/lib/school/marklist.ts";
-import { meritPdfLetterheadLayout, paginateMeritAnalyticsItems, paginateMeritTextLines, paginateSubjectLevelRows, subjectLevelBandCode, subjectLevelSubjectColumnWidth, subjectLevelSubjectSections, SUBJECT_LEVEL_ROW_HEIGHT_MM, type MeritPdfLetterheadLineCounts } from "@/lib/school/merit-pdf-layout.ts";
+import { meritPdfLetterheadLayout, paginateMeritAnalyticsItems, paginateMeritTextLines, paginateSubjectLevelRows, shouldStartMeritPdfSectionOnNewPage, subjectLevelBandCode, subjectLevelSubjectColumnWidth, subjectLevelSubjectSections, SUBJECT_LEVEL_ROW_HEIGHT_MM, type MeritPdfLetterheadLineCounts } from "@/lib/school/merit-pdf-layout.ts";
 import { REPORT_CARD_TEACHER_INITIALS_COLUMN_WIDTH_MM } from "@/lib/school/report-card-pdf-layout.ts";
 
 type DrawInput = {
@@ -938,8 +938,12 @@ export async function downloadMeritListPdf(options: {
   // ---- graphs and advanced analytics (optional) ----
   const a = options.analytics;
   if (a) {
-    doc.addPage();
-    y = letterhead();
+    if (shouldStartMeritPdfSectionOnNewPage(y, pageH, 80)) {
+      doc.addPage();
+      y = letterhead();
+    } else {
+      y += 5;
+    }
     const heading = (text: string) => {
       if (y > pageH - 24) { doc.addPage(); y = letterhead(); }
       doc.setFont("helvetica", "bold");
@@ -1003,7 +1007,13 @@ export async function downloadMeritListPdf(options: {
       const barMax = pageW - 10 - labelW - 22;
       doc.setFontSize(7);
       data.forEach((item) => {
-        if (y > pageH - 12) { doc.addPage(); y = letterhead(); }
+        if (y > pageH - 12) {
+          doc.addPage();
+          y = letterhead();
+          heading(`${title} (continued)`);
+          doc.setFont("helvetica", "normal");
+          doc.setFontSize(7);
+        }
         doc.text(item.label, left, y, { maxWidth: labelW - 2 });
         doc.setDrawColor(225, 220, 208);
         doc.rect(left + labelW, y - 3.2, barMax, 3.8);
@@ -1019,8 +1029,12 @@ export async function downloadMeritListPdf(options: {
     const total = Math.max(1, a.scoreBands.reduce((sum, band) => sum + band.count, 0));
     bars("Score distribution (learners per mean-score band)", a.scoreBands.map((band) => ({ label: band.label, value: band.count, text: `${band.count} (${Math.round((band.count / total) * 100)}%)` })), total, [180, 100, 20]);
 
-    doc.addPage();
-    y = letterhead();
+    if (shouldStartMeritPdfSectionOnNewPage(y, pageH, 60)) {
+      doc.addPage();
+      y = letterhead();
+    } else {
+      y += 5;
+    }
     heading("Advanced learner analytics");
     const subjectColumnX = pageW - 88;
     let subjectTableBottom: number | null = drawSubjectPositionColumn(doc, a.subjectPositions ?? [], a.levelDistribution ?? [], subjectColumnX, y - 5, pageH);
@@ -1250,6 +1264,8 @@ function drawMeritAnalyticsPages(doc: import("jspdf").jsPDF, analytics: MeritPdf
       if (y + rowHeight > bottom) {
         addPage();
         heading(`${title} (continued)`);
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(6.8);
       }
       if (index % 2) {
         doc.setFillColor(249, 247, 241);
@@ -1315,7 +1331,8 @@ function drawMeritAnalyticsPages(doc: import("jspdf").jsPDF, analytics: MeritPdf
   const total = Math.max(1, analytics.scoreBands.reduce((sum, item) => sum + item.count, 0));
   bars("Score distribution (learners per mean-score band)", analytics.scoreBands.map((item) => ({ label: item.label, value: item.count, text: `${item.count} (${Math.round(item.count / total * 100)}%)` })), total, [180, 100, 20]);
 
-  addPage();
+  if (shouldStartMeritPdfSectionOnNewPage(y, pageH, 60)) addPage();
+  else y += 5;
   const subjectColumnX = pageW - 88;
   const labelWidth = pageW < 250 ? 32 : 46;
   const valueWidth = pageW < 250 ? 27 : 30;
