@@ -538,7 +538,21 @@ export function AnalysisView({ ws, flash }: Gate) {
       ["Stream", "Learners", "Mean", "Top learner"],
       ...downloadStreamSummary.map((item) => [item.name, item.learnerCount, item.meanLabel, item.topLearner]),
     ];
-    const bytes = writeXlsxFromMatrix(quoteRows, { sheetName: "Merit list", headerRow: 9, orientation: exportSettings.orientation, logo: await logoDataUrl(ws.profile.logoData) });
+    const marksStart = 6;
+    const marksEnd = marksStart + subjects.length;
+    const bytes = writeXlsxFromMatrix(quoteRows, {
+      sheetName: "Merit list",
+      headerRow: 9,
+      orientation: exportSettings.orientation,
+      logo: await logoDataUrl(ws.profile.logoData),
+      semanticColumns: {
+        ...Object.fromEntries(subjects.map((_, index) => [marksStart + index, "marks" as const])),
+        [marksEnd]: "marks",
+        [marksEnd + 1]: "points",
+        [marksEnd + 2]: "marks",
+        [marksEnd + 3]: "levels",
+      },
+    });
     const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
     const link = document.createElement("a"); link.href = url; link.download = `${grade?.name ?? "class"}-${currentMode}-${exportSettings.orientation}-merit-list.xlsx`.replace(/[^a-zA-Z0-9._-]+/g, "_"); link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 0); notifyDownloadReady();
     flash(`Merit list Excel workbook downloaded with ${downloadRows.length} learners, ${exportSettings.includeUnmarked ? "including" : "excluding"} those without marks.`);
@@ -650,18 +664,20 @@ export function AnalysisView({ ws, flash }: Gate) {
               </div>
             </section>
           <section className="space-y-3">
-            <div><h3 className="font-serif text-lg text-navy">Report rows preview</h3><p className="text-xs text-muted">One learner per row. {previewIsPointsOnly ? "Subject marks and points only; levels are omitted." : previewIsPoints ? "General Merit List: subject marks, selected points/levels, and overall level." : "Subject columns match the selected report type."} Total Points is followed by Total Marks.</p></div>
+            <div><h3 className="font-serif text-lg text-navy">Report rows preview</h3><p className="text-xs text-muted">One learner per row. {previewIsPointsOnly ? "Subject marks and points only; levels are omitted." : previewIsPoints ? "General Merit List: subject marks, selected points/levels, and overall level." : "Subject columns match the selected report type."} Total Points is followed by Total Marks.</p>
+              <div aria-label="Merit list color key" className="mt-2 flex flex-wrap gap-2 text-[11px] font-semibold"><span className="rounded bg-blue-50 px-2 py-1 text-blue-800 ring-1 ring-blue-200">Marks · blue</span><span className="rounded bg-purple-50 px-2 py-1 text-purple-800 ring-1 ring-purple-200">Points · purple</span><span className="rounded bg-orange-50 px-2 py-1 text-orange-800 ring-1 ring-orange-200">Levels · orange</span></div>
+            </div>
             <div className="max-h-[32rem] overflow-auto rounded border border-line">
               <table className="min-w-max w-full text-left text-xs">
                 <thead className="sticky top-0 bg-paper text-[10px] uppercase text-muted"><tr>
                   <th className="whitespace-nowrap px-2 py-2">Pos</th><th className="whitespace-nowrap px-2 py-2">No.</th><th className="whitespace-nowrap px-2 py-2">Admission</th><th className="whitespace-nowrap px-2 py-2">Learner</th><th className="whitespace-nowrap px-2 py-2">Stream</th>
-                  {subjects.map((subject) => <th key={subject.id} className="whitespace-nowrap px-2 py-2">{subject.shortName}</th>)}
-                  <th className="whitespace-nowrap px-2 py-2">{previewIsPoints ? "Total points" : "Mean"}</th>{!previewIsPoints ? <th className="whitespace-nowrap px-2 py-2">Total points</th> : null}<th className="whitespace-nowrap px-2 py-2">Total marks</th>{!previewIsPointsOnly ? <th className="whitespace-nowrap px-2 py-2">Level / pts</th> : null}
+                  {subjects.map((subject) => <th key={subject.id} className="whitespace-nowrap bg-blue-700 px-2 py-2 text-white">{subject.shortName}</th>)}
+                  <th className={`whitespace-nowrap px-2 py-2 ${previewIsPoints ? "bg-purple-700 text-white" : "bg-blue-700 text-white"}`}>{previewIsPoints ? "Total points" : "Mean"}</th>{!previewIsPoints ? <th className="whitespace-nowrap bg-purple-700 px-2 py-2 text-white">Total points</th> : null}<th className="whitespace-nowrap bg-blue-700 px-2 py-2 text-white">Total marks</th>{!previewIsPointsOnly ? <th className="whitespace-nowrap bg-orange-600 px-2 py-2 text-white">Level / pts</th> : null}
                 </tr></thead>
                 <tbody>{previewRows.map((row, index) => <tr key={`${row.position}-${row.roll}-${row.name}`} className={`border-t border-line ${index % 2 ? "bg-paper/60" : ""}`}>
                   <td className="whitespace-nowrap px-2 py-1.5">{row.position}</td><td className="whitespace-nowrap px-2 py-1.5">{row.roll}</td><td className="whitespace-nowrap px-2 py-1.5">{row.admission || "—"}</td><td className="whitespace-nowrap px-2 py-1.5 font-medium">{row.name}</td><td className="whitespace-nowrap px-2 py-1.5">{row.stream}</td>
-                  {row.scores.map((score, subjectIndex) => <td key={`${subjectIndex}-${subjects[subjectIndex]?.id}`} className="whitespace-nowrap px-2 py-1.5">{score}</td>)}
-                  <td className="whitespace-nowrap px-2 py-1.5 font-semibold">{row.mean}</td>{!previewIsPoints ? <td className="whitespace-nowrap px-2 py-1.5 font-semibold">{row.totalPoints}</td> : null}<td className="whitespace-nowrap px-2 py-1.5 font-semibold">{row.totalMarks}</td>{!previewIsPointsOnly ? <td className="whitespace-nowrap px-2 py-1.5">{row.level}</td> : null}
+                  {row.scores.map((score, subjectIndex) => <td key={`${subjectIndex}-${subjects[subjectIndex]?.id}`} className="whitespace-nowrap bg-blue-50/70 px-2 py-1.5 font-medium text-blue-800"><SemanticScore value={score} composite={previewIsPoints || exportSettings.format === "subject-levels-pdf"} /></td>)}
+                  <td className={`whitespace-nowrap px-2 py-1.5 font-semibold ${previewIsPoints ? "bg-purple-50 text-purple-800" : "bg-blue-50 text-blue-800"}`}>{row.mean}</td>{!previewIsPoints ? <td className="whitespace-nowrap bg-purple-50 px-2 py-1.5 font-semibold text-purple-800">{row.totalPoints}</td> : null}<td className="whitespace-nowrap bg-blue-50 px-2 py-1.5 font-semibold text-blue-800">{row.totalMarks}</td>{!previewIsPointsOnly ? <td className="whitespace-nowrap bg-orange-50 px-2 py-1.5 text-orange-800"><SemanticScore value={row.level} composite /></td> : null}
                 </tr>)}</tbody>
               </table>
             </div>
@@ -783,11 +799,11 @@ export function AnalysisView({ ws, flash }: Gate) {
                   {subjects.map((subject) => {
                     const cell = row.cells.find((item) => item.subjectId === subject.id);
                     const cellScore = currentMode === "avg" ? cell?.avg : cell?.byExam[currentMode];
-                    return <td key={subject.id} className="px-2 py-1.5">{cellScore == null ? "—" : currentMode === "avg" ? cellScore.toFixed(0) : cellScore}</td>;
+                    return <td key={subject.id} className="bg-blue-50/70 px-2 py-1.5 text-blue-800">{cellScore == null ? "—" : currentMode === "avg" ? cellScore.toFixed(0) : cellScore}</td>;
                   })}
-                  <td className="px-2 py-1.5 font-semibold">{fmt(score)}</td>
+                  <td className="bg-blue-50 px-2 py-1.5 font-semibold text-blue-800">{fmt(score)}</td>
                   <td className="px-2 py-1.5">{score == null || classMean == null ? "—" : (score - classMean).toFixed(1)}</td>
-                  <td className="px-2 py-1.5">{row.level ?? "—"}</td>
+                  <td className="bg-orange-50 px-2 py-1.5 font-semibold text-orange-800">{row.level ?? "—"}</td>
                 </tr>
               );
             })}
@@ -810,6 +826,12 @@ function Info({ label, value, hint }: { label: string; value: string; hint?: str
       {hint ? <p className="text-xs text-muted">{hint}</p> : null}
     </article>
   );
+}
+
+function SemanticScore({ value, composite = false }: { value: string; composite?: boolean }) {
+  if (!composite) return <span className="text-blue-800">{value}</span>;
+  const parts = value.split(/\s*·\s*/);
+  return <>{parts.map((part, index) => <span key={`${index}-${part}`} className={index === 0 ? "text-blue-800" : /p(?:ts?)?$/i.test(part) ? "text-purple-800" : "text-orange-800"}>{index ? <span className="px-0.5 text-muted">·</span> : null}{part}</span>)}</>;
 }
 
 function Chart({ title, data }: { title: string; data: Array<{ name: string; mean: number }> }) {
