@@ -1039,9 +1039,10 @@ export async function downloadMeritListPdf(options: {
     const subjectColumnX = pageW - 88;
     let subjectTableBottom: number | null = drawSubjectPositionColumn(doc, a.subjectPositions ?? [], a.levelDistribution ?? [], subjectColumnX, y - 5, pageH);
     doc.setFontSize(7.5);
-    const detailWidth = Math.max(10, subjectColumnX - left - 89);
     const insightLineHeight = 3.5;
     for (const item of a.insights) {
+      if (subjectTableBottom != null && y >= subjectTableBottom) subjectTableBottom = null;
+      const detailWidth = Math.max(10, (subjectTableBottom == null ? pageW - 5 : subjectColumnX - 4) - left - 87);
       const labelLines = doc.splitTextToSize(item.label, 48) as string[];
       const valueLines = doc.splitTextToSize(item.value, 28) as string[];
       const detailLines = doc.splitTextToSize(item.detail, detailWidth) as string[];
