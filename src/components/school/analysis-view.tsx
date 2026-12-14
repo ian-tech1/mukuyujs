@@ -6,7 +6,7 @@ import { errText } from "@/components/school/error-text";
 import { logoDataUrl } from "@/lib/school/brand";
 import { writeXlsxFromMatrix } from "@/lib/school/sheet";
 import { downloadMeritListPdf, downloadSubjectLevelMeritListPdf, type MeritPdfAnalytics } from "@/lib/school/pdf";
-import { rankMeritRows, selectMeritExportRows } from "@/lib/school/analysis-merit-rows";
+import { rankMeritRows, selectMeritExportRows, totalMarksForMode } from "@/lib/school/analysis-merit-rows";
 import { summarizeLearnersByLevel } from "@/lib/school/analysis-level-distribution";
 import { PeriodBar } from "@/components/school/period-bar";
 import { useSchoolPeriod } from "@/components/school/use-school-period";
@@ -111,7 +111,7 @@ export function AnalysisView({ ws, flash }: Gate) {
   const [exportSettingsDraft, setExportSettingsDraft] = useState<AnalysisExportSettings>(readAnalysisExportSettings);
   const [exportSettings, setExportSettings] = useState<AnalysisExportSettings>(readAnalysisExportSettings);
   const [exportSettingsSaved, setExportSettingsSaved] = useState(false);
-  const [exportTab, setExportTab] = useState<"selections" | "preview">("selections");
+  const [exportTab, setExportTab] = useState<"selections" | "preview" | "download">("selections");
 
   function download() {
     if (!canDownload) return;
@@ -361,6 +361,7 @@ export function AnalysisView({ ws, flash }: Gate) {
       return parts.join("·");
     }),
     mean: row.totalPoints == null ? "—" : String(row.totalPoints),
+    totalMarks: fmt(totalMarksForMode(row, currentMode), 0),
     level: `${row.level ?? "—"} · ${row.levelPoints ?? "—"} pts`,
   }));
   const downloadPossibleMarks = downloadRows.length * subjects.length * exams.length;
@@ -383,6 +384,7 @@ export function AnalysisView({ ws, flash }: Gate) {
       return exportSettings.format === "subject-levels-pdf" ? `${scoreLabel} · ${bandFor(score, ws.bands)?.code ?? "—"}` : scoreLabel;
     }),
     mean: fmt(valueOf(row)),
+    totalMarks: fmt(totalMarksForMode(row, currentMode), 0),
     level: row.level ?? "—",
   }));
   const previewIsPoints = exportSettings.format === "points-pdf";
@@ -469,6 +471,7 @@ export function AnalysisView({ ws, flash }: Gate) {
         rows: pointExportRows,
         streamSummary: downloadPointsStreamSummary,
         meanHeader: "TOTAL POINTS",
+        totalMarksHeader: "TOTAL MARKS",
         levelHeader: "LEVEL / PTS",
         compactPointsLayout: true,
         analytics: exportSettings.includeAnalytics ? buildPointsAnalytics() : null,
@@ -575,9 +578,10 @@ export function AnalysisView({ ws, flash }: Gate) {
           <h2 className="font-serif text-xl text-navy">Analysis downloads</h2>
           <p className="text-sm text-muted">Choose one report and its contents, apply and save your choices, then review the complete preview before downloading.</p>
         </div>
-        <div role="tablist" aria-label="Analysis download setup" className="flex gap-2 border-b border-line">
-          <button type="button" role="tab" aria-selected={exportTab === "selections"} className={`border-b-2 px-3 py-2 text-sm font-semibold ${exportTab === "selections" ? "border-navy text-navy" : "border-transparent text-muted"}`} onClick={() => setExportTab("selections")}>Selections</button>
-          <button type="button" role="tab" aria-selected={exportTab === "preview"} className={`border-b-2 px-3 py-2 text-sm font-semibold ${exportTab === "preview" ? "border-navy text-navy" : "border-transparent text-muted"}`} onClick={() => setExportTab("preview")}>Preview & analytics ({previewRows.length})</button>
+        <div role="tablist" aria-label="Analysis download setup" className="flex flex-wrap gap-2 border-b border-line">
+          <button type="button" role="tab" aria-selected={exportTab === "selections"} className={`rounded-t-md border-b-2 px-3 py-2 text-sm font-semibold ${exportTab === "selections" ? "border-indigo-700 bg-indigo-50 text-indigo-900" : "border-transparent text-indigo-700 hover:bg-indigo-50"}`} onClick={() => setExportTab("selections")}>Selections</button>
+          <button type="button" role="tab" aria-selected={exportTab === "preview"} className={`rounded-t-md border-b-2 px-3 py-2 text-sm font-semibold ${exportTab === "preview" ? "border-amber-600 bg-amber-50 text-amber-900" : "border-transparent text-amber-800 hover:bg-amber-50"}`} onClick={() => setExportTab("preview")}>Preview & analytics ({previewRows.length})</button>
+          <button type="button" role="tab" aria-selected={exportTab === "download"} className={`rounded-t-md border-b-2 px-3 py-2 text-sm font-semibold ${exportTab === "download" ? "border-emerald-700 bg-emerald-50 text-emerald-900" : "border-transparent text-emerald-800 hover:bg-emerald-50"}`} onClick={() => setExportTab("download")}>Download Merit List</button>
         </div>
         {exportTab === "selections" ? <div role="tabpanel" className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -601,7 +605,7 @@ export function AnalysisView({ ws, flash }: Gate) {
             <button type="button" className="rounded-md border border-navy bg-navy px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800" onClick={applyAndSaveExportSettings}>Apply & save settings</button>
             {exportSettingsSaved ? <span role="status" className="text-sm text-emerald-700">Applied and saved for this browser.</span> : <span className="text-sm text-muted">Save applies these choices to the preview and next download.</span>}
           </div>
-        </div> : <div role="tabpanel" className="space-y-4">
+        </div> : exportTab === "preview" ? <div role="tabpanel" className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-paper p-3">
             <div><p className="font-semibold text-navy">{exportFormatLabel}</p><p className="text-xs text-muted">{grade?.name ?? "Selected class"}{streamId ? ` · ${ws.streams.find((item) => item.id === streamId)?.name ?? ""}` : " · All streams"} · {meritPeriod} · {previewRows.length} learners · {exportSettings.orientation}</p></div>
             <button type="button" disabled={pdfBusy || !previewRows.length} className="rounded-md border border-emerald-800 bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60" onClick={() => void downloadSelectedAnalysis()}>{pdfBusy ? "Preparing report…" : `Download ${exportFormatLabel}`}</button>
@@ -619,22 +623,38 @@ export function AnalysisView({ ws, flash }: Gate) {
             </section>
           </> : <p className="rounded-md border border-line bg-paper p-3 text-sm text-muted">Advanced analytics and graphs are turned off in your saved settings. Choose Selections to include them. The on-screen analysis below remains available.</p>}
           <section className="space-y-3">
-            <div><h3 className="font-serif text-lg text-navy">Report rows preview</h3><p className="text-xs text-muted">One learner per row. {previewIsPoints ? "Subject scores, selected levels/points, total points and overall level follow the selected settings." : "The subject columns match the selected report type."}</p></div>
+            <div><h3 className="font-serif text-lg text-navy">Report rows preview</h3><p className="text-xs text-muted">One learner per row. {previewIsPoints ? "Subject scores, selected levels/points, total points, total marks and overall level follow the selected settings." : "The subject columns match the selected report type."}</p></div>
             <div className="max-h-[32rem] overflow-auto rounded border border-line">
               <table className="min-w-max w-full text-left text-xs">
                 <thead className="sticky top-0 bg-paper text-[10px] uppercase text-muted"><tr>
                   <th className="whitespace-nowrap px-2 py-2">Pos</th><th className="whitespace-nowrap px-2 py-2">No.</th><th className="whitespace-nowrap px-2 py-2">Admission</th><th className="whitespace-nowrap px-2 py-2">Learner</th><th className="whitespace-nowrap px-2 py-2">Stream</th>
                   {subjects.map((subject) => <th key={subject.id} className="whitespace-nowrap px-2 py-2">{subject.shortName}</th>)}
-                  <th className="whitespace-nowrap px-2 py-2">{previewIsPoints ? "Total points" : "Mean"}</th><th className="whitespace-nowrap px-2 py-2">Level / pts</th>
+                  <th className="whitespace-nowrap px-2 py-2">{previewIsPoints ? "Total points" : "Mean"}</th>{previewIsPoints ? <th className="whitespace-nowrap px-2 py-2">Total marks</th> : null}<th className="whitespace-nowrap px-2 py-2">Level / pts</th>
                 </tr></thead>
                 <tbody>{previewRows.map((row, index) => <tr key={`${row.position}-${row.roll}-${row.name}`} className={`border-t border-line ${index % 2 ? "bg-paper/60" : ""}`}>
                   <td className="whitespace-nowrap px-2 py-1.5">{row.position}</td><td className="whitespace-nowrap px-2 py-1.5">{row.roll}</td><td className="whitespace-nowrap px-2 py-1.5">{row.admission || "—"}</td><td className="whitespace-nowrap px-2 py-1.5 font-medium">{row.name}</td><td className="whitespace-nowrap px-2 py-1.5">{row.stream}</td>
                   {row.scores.map((score, subjectIndex) => <td key={`${subjectIndex}-${subjects[subjectIndex]?.id}`} className="whitespace-nowrap px-2 py-1.5">{score}</td>)}
-                  <td className="whitespace-nowrap px-2 py-1.5 font-semibold">{row.mean}</td><td className="whitespace-nowrap px-2 py-1.5">{row.level}</td>
+                  <td className="whitespace-nowrap px-2 py-1.5 font-semibold">{row.mean}</td>{previewIsPoints ? <td className="whitespace-nowrap px-2 py-1.5 font-semibold">{row.totalMarks}</td> : null}<td className="whitespace-nowrap px-2 py-1.5">{row.level}</td>
                 </tr>)}</tbody>
               </table>
             </div>
           </section>
+        </div> : <div role="tabpanel" className="space-y-4 rounded-md border border-emerald-200 bg-gradient-to-r from-emerald-50 via-white to-teal-50 p-4">
+          <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-center">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wide text-emerald-800">Quick download · one tap</p>
+              <h3 className="mt-1 font-serif text-xl text-navy">Download Merit List</h3>
+              <p className="mt-1 text-sm text-muted">Download the selected class and stream immediately using the last applied settings. You do not need to open the preview first.</p>
+              <div className="mt-3 flex flex-wrap gap-2 text-xs">
+                <span className="rounded-full bg-indigo-100 px-2.5 py-1 font-semibold text-indigo-900">{exportFormatLabel}</span>
+                <span className="rounded-full bg-sky-100 px-2.5 py-1 font-semibold text-sky-900">{grade?.name ?? "Selected class"}{streamId ? ` · ${ws.streams.find((item) => item.id === streamId)?.name ?? ""}` : " · All streams"}</span>
+                <span className="rounded-full bg-violet-100 px-2.5 py-1 font-semibold text-violet-900">{meritPeriod}</span>
+                <span className="rounded-full bg-amber-100 px-2.5 py-1 font-semibold text-amber-900">{previewRows.length} learners · {exportSettings.orientation}</span>
+              </div>
+            </div>
+            <button type="button" disabled={pdfBusy || !previewRows.length} className="rounded-md border border-emerald-800 bg-emerald-700 px-5 py-3 text-sm font-bold text-white shadow-sm hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60" onClick={() => void downloadSelectedAnalysis()}>{pdfBusy ? "Preparing report…" : `Download ${exportFormatLabel}`}</button>
+          </div>
+          {exportSettingsDirty ? <p role="status" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">There are unapplied changes. This quick download uses your last applied settings. <button type="button" className="font-semibold underline" onClick={() => setExportTab("selections")}>Open Selections to apply them.</button></p> : <p className="text-xs text-emerald-800">Your saved selections, include/exclude choices and analytics option are applied to this download.</p>}
         </div>}
       </section> : null}
       <div className="no-print"><PeriodBar ws={ws} yearId={period.yearId} termId={period.termId} onYear={period.setYearId} onTerm={period.setTermId} /></div>

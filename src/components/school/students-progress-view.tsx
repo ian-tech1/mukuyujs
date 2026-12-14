@@ -94,7 +94,7 @@ export function StudentsProgressView({ ws: sourceWs, flash, beginActivity }: Gat
       const pageWidth = doc.internal.pageSize.getWidth();
       const pageHeight = doc.internal.pageSize.getHeight();
       const margin = 10;
-      const title = `Mukuyu Junior School · Students progress · ${selectedSubject?.name ?? "All subjects (overall)"}`;
+      const title = `${sourceWs.profile.name} · Students progress · ${selectedSubject?.name ?? "All subjects (overall)"}`;
       const subtitle = `${scope === "class" ? "Class" : scope === "stream" ? "Stream" : "Grade"} report · ${scopeLearners.length} students · ${columns.length} selected exams`;
       const firstWidth = 47;
       const secondWidth = 34;

@@ -36,6 +36,8 @@ public final class OfflineReportPdfGenerator {
 
         Map<String, String> subjectNames = namesById(subjects, "name");
         Map<String, String> examNames = namesById(exams, "name");
+        JSONObject profile = snapshot.optJSONObject("profile");
+        String schoolName = profile == null ? "School" : fit(profile.optString("name", "School"), 64);
         Map<String, JSONObject> gradesById = rowsById(snapshot.optJSONArray("grades"));
         Map<String, JSONObject> streamsById = rowsById(snapshot.optJSONArray("streams"));
         Map<String, Map<String, JSONObject>> marksByLearner = new HashMap<>();
@@ -54,7 +56,7 @@ public final class OfflineReportPdfGenerator {
                 JSONObject learner = learners.optJSONObject(learnerIndex);
                 if (learner == null || !"active".equals(learner.optString("status"))) continue;
                 PdfDocument.Page page = document.startPage(new PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, ++pageCount).create());
-                drawPage(page.getCanvas(), learner, subjects, exams, subjectNames, examNames,
+                drawPage(page.getCanvas(), learner, subjects, exams, subjectNames, examNames, schoolName,
                     gradesById.get(learner.optString("gradeId")), streamsById.get(learner.optString("streamId")),
                     marksByLearner.getOrDefault(learner.optString("id", ""), new HashMap<>()));
                 document.finishPage(page);
@@ -70,13 +72,13 @@ public final class OfflineReportPdfGenerator {
     }
 
     private static void drawPage(Canvas canvas, JSONObject learner, JSONArray subjects, JSONArray exams,
-                                 Map<String, String> subjectNames, Map<String, String> examNames,
+                                 Map<String, String> subjectNames, Map<String, String> examNames, String schoolName,
                                  JSONObject grade, JSONObject stream, Map<String, JSONObject> learnerMarks) {
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         paint.setColor(0xff0e2a4a);
         paint.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
         paint.setTextSize(21);
-        canvas.drawText("MUKUYU JUNIOR SCHOOL", LEFT, 42, paint);
+        canvas.drawText(schoolName, LEFT, 42, paint);
         paint.setTypeface(android.graphics.Typeface.DEFAULT);
         paint.setTextSize(12);
         canvas.drawText("Offline cached report card · generated on this phone", LEFT, 63, paint);

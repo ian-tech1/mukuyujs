@@ -8,7 +8,7 @@ import { ACCESS_AREAS, ACCESS_GROUPS, canActorAccess, type AccessArea, type Acce
 import { DEFAULT_APPEARANCE, can, isAdmin } from "@/lib/school/model";
 import { DEFAULT_WELCOME_DISPLAY, hexToRgba, normalizeWelcomeDisplay, type WelcomeDisplayOptions } from "@/lib/school/welcome-display";
 import { applyPortalBackdropColors, DISPLAY_PALETTES, NATURE_BACKDROP_SCENE_LABELS, PORTAL_BACKDROP_THEMES } from "@/lib/school/display";
-import { addExam, addSubject, deleteSubject, addYear, changePassword, deleteStream, deleteExam, deleteYear, exportParentContacts, exportSchoolBackup, getWelcomePage, getSuperAdminAppIcon, listBackupSnapshots, restoreSchoolBackup, saveAppearance, saveBands, saveExams, saveProfile, saveReportOptions, saveStream, saveSubjects, saveTermAssessments, saveTermDate, saveWelcomePage, saveSuperAdminAppIcon, setActivePeriod, getMarkAuditHistory, saveMarkControl, saveRoleAccessPolicy, getParentLoginAudit, getPortalColorTypes, savePortalColorType, createDesktopSyncPairingCode, getDesktopSyncDevices, revokeDesktopSyncDevice, getDesktopLocalSyncChanges, applyDesktopRemoteSyncResponse, getDesktopLocalSyncConflicts, resolveDesktopLocalSyncConflict } from "@/lib/school/api";
+import { addExam, addSubject, deleteSubject, addYear, changePassword, deleteStream, deleteExam, deleteYear, exportParentContacts, exportSchoolBackup, getWelcomePage, getSuperAdminAppIcon, listBackupSnapshots, restoreSchoolBackup, saveAppearance, saveBands, saveExams, saveProfile, saveSchoolName, saveReportOptions, saveStream, saveSubjects, saveTermAssessments, saveTermDate, saveWelcomePage, saveSuperAdminAppIcon, setActivePeriod, getMarkAuditHistory, saveMarkControl, saveRoleAccessPolicy, getParentLoginAudit, getPortalColorTypes, savePortalColorType, createDesktopSyncPairingCode, getDesktopSyncDevices, revokeDesktopSyncDevice, getDesktopLocalSyncChanges, applyDesktopRemoteSyncResponse, getDesktopLocalSyncConflicts, resolveDesktopLocalSyncConflict } from "@/lib/school/api";
 import { DEFAULT_MUSIC_OPTIONS, formatPlaylistText, normalizeMusicOptions, parseMusicSetting, parsePlaylistText, type MusicOptions } from "@/lib/school/music";
 import { MusicStudioCard } from "@/components/school/music-studio";
 import { AdminAutomationCards } from "@/components/school/admin-automation-cards";
@@ -52,6 +52,7 @@ export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChang
       {ws.me.role === "super_admin" ? <ParentLoginAuditCard flash={flash} /> : null}
       {ws.me.role === "super_admin" ? <DesktopSyncAdminCard flash={flash} /> : null}
       {ws.me.role === "super_admin" ? <AdmissionNumberFormatCard flash={flash} /> : null}
+      {ws.me.role === "super_admin" ? <SchoolNameCard name={ws.profile.name} flash={flash} refresh={refresh} /> : null}
       {ws.me.role === "super_admin" ? <WelcomePageCard flash={flash} refresh={refresh} beginActivity={beginActivity} onWelcomeChange={onWelcomeChange} /> : null}
       {ws.me.role === "super_admin" ? <AppIconCard flash={flash} /> : null}
       {ws.me.role === "super_admin" ? <AppearanceColorsCard flash={flash} /> : null}
@@ -1071,10 +1072,31 @@ function PasswordCard({ flash }: { flash: Gate["flash"] }) {
   );
 }
 
+function SchoolNameCard({ name, flash, refresh }: { name: string; flash: Gate["flash"]; refresh: () => Promise<void> }) {
+  const [draft, setDraft] = useState(name);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setDraft(name), [name]);
+  return <form className="space-y-3 rounded-2xl border border-violet-200 bg-gradient-to-br from-violet-50 via-white to-indigo-50 p-5 shadow-card" onSubmit={async (event) => {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const result = await saveSchoolName({ data: { name: draft } });
+      setDraft(result.name);
+      await refresh();
+      flash("School name updated. New downloads will use it in their document heading.");
+    } catch (error) { flash(errText(error), true); }
+    finally { setBusy(false); }
+  }}>
+    <div><p className="text-xs font-bold uppercase tracking-[.18em] text-violet-800">Super Admin · canonical identity</p><h2 className="font-serif text-2xl text-navy">School name on downloaded documents</h2><p className="mt-1 text-sm text-muted">This name is used in document headings and letterheads across the portal and in newly generated offline report PDFs after the phone refreshes its cached school data. Existing files already downloaded will not be changed.</p></div>
+    <label className="block max-w-2xl text-sm font-semibold">Official school name<input className={`${inputClass} mt-1`} value={draft} maxLength={120} onChange={(event) => setDraft(event.target.value)} required /></label>
+    <button className={btnClass} type="submit" disabled={busy || draft.trim().length < 2}>{busy ? "Saving school name…" : "Save school name"}</button>
+  </form>;
+}
+
 function ProfileCard({ profile, flash, refresh }: { profile: Profile; flash: Gate["flash"]; refresh: () => Promise<void> }) {
   const [form, setForm] = useState(profile);
-  const fields: Array<["name" | "poBox" | "motto" | "headTeacher" | "dos" | "location" | "contact" | "email" | "academicYear" | "termName" | "reportTitle" | "closingDate" | "resumptionDate" | "catNote" | "publicBaseUrl", string]> = [
-    ["name", "School name"], ["poBox", "P.O. Box"], ["motto", "Motto"], ["headTeacher", "Head teacher"],
+  const fields: Array<["poBox" | "motto" | "headTeacher" | "dos" | "location" | "contact" | "email" | "academicYear" | "termName" | "reportTitle" | "closingDate" | "resumptionDate" | "catNote" | "publicBaseUrl", string]> = [
+    ["poBox", "P.O. Box"], ["motto", "Motto"], ["headTeacher", "Head teacher"],
     ["dos", "DOS"], ["location", "Location"], ["contact", "Contact"], ["email", "School email"],
     ["academicYear", "Academic year"], ["termName", "Term"], ["reportTitle", "Report title"],
     ["closingDate", "Closing date"], ["resumptionDate", "Opening date"], ["catNote", "CAT note"],
