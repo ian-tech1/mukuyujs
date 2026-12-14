@@ -56,6 +56,11 @@ export function paginateMeritTextLines<T>(lines: readonly T[], firstPageCapacity
   return pages.length ? pages : [[]];
 }
 
+/** Break before a PDF section only when its minimum useful content will not fit above the footer. */
+export function shouldStartMeritPdfSectionOnNewPage(currentY: number, pageHeight: number, minimumSectionHeight: number, footerReserve = 12): boolean {
+  return currentY + Math.max(0, minimumSectionHeight) > pageHeight - Math.max(0, footerReserve);
+}
+
 /** Keep every portrait subject together; landscape retains its existing 12-subject sections. */
 export function subjectLevelSubjectSections<T>(subjects: readonly T[], orientation: "portrait" | "landscape"): T[][] {
   if (!subjects.length) return [[]];
