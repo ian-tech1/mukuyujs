@@ -7,3 +7,8 @@ export function rankMeritRows<T>(rows: readonly T[], scoreOf: (row: T) => number
 export function selectMeritExportRows<T extends { avgMean: number | null }>(rows: readonly T[], includeUnmarked = true): T[] {
   return rows.filter((row) => includeUnmarked || row.avgMean != null);
 }
+
+/** Return the sum of subject marks for the selected assessment mode, never the learner's grading points. */
+export function totalMarksForMode<T extends { avgTotal: number | null; totals: Record<string, number> }>(row: T, mode: string): number | null {
+  return mode === "avg" ? row.avgTotal : row.totals[mode] ?? null;
+}

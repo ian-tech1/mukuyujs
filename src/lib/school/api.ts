@@ -979,12 +979,10 @@ export const saveProfile = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const me = await requireActor();
     if (!isAdmin(me.role) || !can(me, "settings")) throw new Error("Only admins can change school settings.");
-    if (!data.name?.trim()) throw new Error("School name is required.");
     if (data.logoData && data.logoData.length > 1400000) throw new Error("That logo is too large. Use an image under 1 MB.");
     const sql = await getSql();
     await sql`
       update school_profile set
-        name = ${data.name.trim()},
         po_box = ${data.poBox.trim()},
         mission = ${data.mission.trim()},
         vision = ${data.vision.trim()},
@@ -1020,6 +1018,18 @@ export const saveProfile = createServerFn({ method: "POST" })
         requirements = ${data.requirements.trim()}
       where year_id = ${data.activeYearId} and term_id = ${data.activeTermId}`;
     return { ok: true };
+  });
+
+export const saveSchoolName = createServerFn({ method: "POST" })
+  .validator((input: { name: string }) => input)
+  .handler(async ({ data }) => {
+    const me = await requireActor();
+    if (!isTrueSuper(me)) throw new Error("Only the Super Admin can change the school name.");
+    const name = String(data.name ?? "").trim().replace(/\s+/g, " ");
+    if (name.length < 2 || name.length > 120) throw new Error("School name must be between 2 and 120 characters.");
+    const sql = await getSql();
+    await sql`update school_profile set name = ${name} where id = 1`;
+    return { name };
   });
 
 export const saveBands = createServerFn({ method: "POST" })
