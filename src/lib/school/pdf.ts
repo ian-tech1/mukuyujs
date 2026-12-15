@@ -276,7 +276,7 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(4.8);
     doc.setTextColor(...info);
-    links.forEach((url, index) => doc.text(`${index === 0 ? "PRIMARY" : "BACKUP"}: ${url}`, 34, 84 + index * 2, { maxWidth: 150 }));
+    links.forEach((url, index) => doc.text(`${index === 0 ? "" : "BACKUP: "}${url}`, 34, 84 + index * 2, { maxWidth: 150 }));
     doc.setTextColor(20, 20, 20);
   }
   doc.setFontSize(7.5);

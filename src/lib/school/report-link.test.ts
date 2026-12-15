@@ -33,8 +33,9 @@ test("primary and backup report domains both generate learner-specific links", (
   assert.equal(normalizeReportDomain("javascript:alert(1)", DEFAULT_REPORT_PRIMARY_DOMAIN), DEFAULT_REPORT_PRIMARY_DOMAIN);
 });
 
-test("email text contains both configured report links and clear primary/backup labels", () => {
+test("email text shows the preferred report URL without a Primary label and identifies the backup", () => {
   const body = reportLinksEmailText(DEFAULT_REPORT_PRIMARY_DOMAIN, DEFAULT_REPORT_BACKUP_DOMAIN, "ee-123", "Ada report");
-  assert.match(body, /Ada report \(primary\): https:\/\/mukuyujs\.schoolportal\.eu\.cc\/\?c=ee-123/);
+  assert.match(body, /^Ada report: https:\/\/mukuyujs\.schoolportal\.eu\.cc\/\?c=ee-123$/m);
+  assert.doesNotMatch(body, /Ada report \(primary\)/i);
   assert.match(body, /Ada report \(backup\): https:\/\/mukuyujs\.vercel\.app\/\?c=ee-123/);
 });
