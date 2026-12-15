@@ -6,6 +6,7 @@ import { chunkMarklistRows } from "@/lib/school/marklist.ts";
 import { meritPdfLetterheadLayout, paginateMeritAnalyticsItems, paginateMeritTextLines, paginateSubjectLevelRows, shouldStartMeritPdfSectionOnNewPage, subjectLevelSubjectColumnWidth, subjectLevelSubjectSections, SUBJECT_LEVEL_ROW_HEIGHT_MM, type MeritPdfLetterheadLineCounts } from "@/lib/school/merit-pdf-layout.ts";
 import { REPORT_CARD_TEACHER_INITIALS_COLUMN_WIDTH_MM } from "@/lib/school/report-card-pdf-layout.ts";
 import { reportCardColors, reportLevelColor, reportLevelColorMap, reportMarkSegments, type ReportCardColors } from "@/lib/school/report-card-presentation";
+import { reportCardPdfMessages } from "@/lib/school/report-card-pdf-messages";
 import { reportLinks, selectReportCardLinks } from "@/lib/school/report-link";
 
 type DrawInput = {
@@ -466,7 +467,7 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
     doc.setFont("helvetica", "normal");
     doc.text(stream?.classTeacherInitials || "Not recorded", 120, summaryY + 31);
   }
-  const termMessages = [profile.requirements?.trim() ? `REQUIREMENTS: ${profile.requirements.trim()}` : "", profile.greeting?.trim() || ""].filter(Boolean);
+  const termMessages = reportCardPdfMessages(profile);
   if (termMessages.length) {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(5.4);
