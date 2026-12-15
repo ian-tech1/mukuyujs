@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { jsPDF } from "jspdf";
 import { REPORT_CARD_TEACHER_INITIALS_COLUMN_WIDTH_MM } from "./report-card-pdf-layout.ts";
+import { reportCardPdfMessages } from "./report-card-pdf-messages.ts";
 import { DEFAULT_REPORT_CARD_COLORS, defaultReportLevelColors, normalizeReportCardColor, reportCardColors, reportLevelColor, reportLevelColorMap, reportMarkSegments } from "./report-card-presentation.ts";
 
 test("full teacher-initials heading fits in the report-card PDF column", () => {
@@ -37,6 +38,14 @@ test("report-card CAT values with only marks or points still receive the right c
     { text: "3 pts", kind: "points" },
     { text: ")", kind: "neutral" },
   ]);
+});
+
+test("downloaded report cards omit requirements but retain the term greeting", () => {
+  assert.deepEqual(reportCardPdfMessages({
+    requirements: "Calculator | Geometrical set | Log table",
+    greeting: "  JS Teachers wish you a Merry Christmas!  ",
+  }), ["JS Teachers wish you a Merry Christmas!"]);
+  assert.deepEqual(reportCardPdfMessages({ requirements: "Term-specific items" }), []);
 });
 
 test("report-card colors default safely when saved values are missing or invalid", () => {
