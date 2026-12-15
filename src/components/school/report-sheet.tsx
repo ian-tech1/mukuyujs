@@ -235,7 +235,7 @@ function reportCellStyle(color: string): CSSProperties {
 }
 
 function PathwayScore({ label, value }: { label: string; value: number | null }) {
-  return <div className="rounded border border-line bg-card px-3 py-2"><span className="block text-[10px] text-muted">{label}</span><strong className="text-base text-navy">{value == null ? "—" : value.toFixed(4)}</strong><span className="ml-1 text-[10px] text-muted">/ 75</span></div>;
+  return <div className="rounded border border-line bg-card px-3 py-2"><span className="block text-xs font-medium text-muted">{label}</span><strong className="text-lg leading-7 text-navy">{value == null ? "—" : value.toFixed(2)}</strong><span className="ml-1 text-sm font-semibold text-navy">/ 75</span></div>;
 }
 
 function pathwayName(key: "stem" | "socialSciences" | "artsSports") {

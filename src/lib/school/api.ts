@@ -829,10 +829,10 @@ export const getWorkspace = createServerFn({ method: "GET" }).handler(async (): 
   const termAssessments = await sql<TermAssessment>`select year_id as "yearId", term_id as "termId", exam_id as "examId", active from term_assessments order by year_id, term_id, exam_id`;
   const markControls = await sql<MarkControl>`select year_id as "yearId", term_id as "termId", exam_id as "examId", entry_allowed as "entryAllowed", edit_allowed as "editAllowed", reason, deadline_at::text as "deadlineAt", admins_can_enter as "adminsCanEnter", subject_teachers_can_enter as "subjectTeachersCanEnter", class_teachers_can_enter as "classTeachersCanEnter", class_teachers_all_subjects as "classTeachersAllSubjects", admins_can_view_marks as "adminsCanViewMarks", subject_teachers_can_view_marks as "subjectTeachersCanViewMarks", class_teachers_can_view_marks as "classTeachersCanViewMarks", admins_can_edit_locked as "adminsCanEditLocked", subject_teachers_can_edit_locked as "subjectTeachersCanEditLocked", class_teachers_can_edit_locked as "classTeachersCanEditLocked", updated_by as "updatedBy", updated_at::text as "updatedAt" from mark_controls`;
   const calendars = await sql<{
-    yearId: string; termId: string; closingDate: string; openingDate: string; reportTitle: string; requirements: string;
+    yearId: string; termId: string; closingDate: string; openingDate: string; reportTitle: string; requirements: string; catNote: string;
   }>`
     select year_id as "yearId", term_id as "termId", closing_date as "closingDate", opening_date as "openingDate",
-      report_title as "reportTitle", requirements from term_dates`;
+      report_title as "reportTitle", requirements, cat_note as "catNote" from term_dates`;
 
   let learners = await sql<Learner>`
     select id, roll, full_name as "fullName", gender, grade_id as "gradeId", stream_id as "streamId", status, public_code as "publicCode", admission_number as "admissionNumber", cohort_year as "cohortYear"
@@ -1568,19 +1568,20 @@ export const savePrivileges = createServerFn({ method: "POST" })
   });
 
 export const saveTermDate = createServerFn({ method: "POST" })
-  .validator((input: { yearId: string; termId: string; closingDate: string; openingDate: string; reportTitle: string; requirements: string }) => input)
+  .validator((input: { yearId: string; termId: string; closingDate: string; openingDate: string; reportTitle: string; requirements: string; catNote: string }) => input)
   .handler(async ({ data }) => {
     const me = await requireActor();
     if (!can(me, "calendar")) throw new Error("You cannot change term dates.");
     const sql = await getSql();
     await sql`
-      insert into term_dates (year_id, term_id, closing_date, opening_date, report_title, requirements)
-      values (${data.yearId}, ${data.termId}, ${data.closingDate.trim()}, ${data.openingDate.trim()}, ${data.reportTitle.trim()}, ${data.requirements.trim()})
+      insert into term_dates (year_id, term_id, closing_date, opening_date, report_title, requirements, cat_note)
+      values (${data.yearId}, ${data.termId}, ${data.closingDate.trim()}, ${data.openingDate.trim()}, ${data.reportTitle.trim()}, ${data.requirements.trim()}, ${data.catNote.trim()})
       on conflict (year_id, term_id) do update set
         closing_date = ${data.closingDate.trim()},
         opening_date = ${data.openingDate.trim()},
         report_title = ${data.reportTitle.trim()},
-        requirements = ${data.requirements.trim()}`;
+        requirements = ${data.requirements.trim()},
+        cat_note = ${data.catNote.trim()}`;
     const active = await sql<{ active_year_id: string; active_term_id: string }>`select active_year_id, active_term_id from school_profile where id = 1`;
     if (active[0]?.active_year_id === data.yearId && active[0]?.active_term_id === data.termId) {
       await sql`
@@ -2222,7 +2223,8 @@ export const getPublicReport = createServerFn({ method: "GET" })
     profile.termName = combinedMode
       ? data.showTermNames === false ? "ACADEMIC YEAR" : selectedTermNames.join(", ")
       : selectedTerm[0]?.name ?? profile.termName;
-    const reportCalendar = combinedMode ? [] : await sql<{ closingDate: string; openingDate: string; reportTitle: string }>`select closing_date as "closingDate", opening_date as "openingDate", report_title as "reportTitle" from term_dates where year_id = ${selectedYearId} and term_id = ${selectedTermId}`;
+    const reportCalendar = combinedMode ? [] : await sql<{ closingDate: string; openingDate: string; reportTitle: string; catNote: string }>`select closing_date as "closingDate", opening_date as "openingDate", report_title as "reportTitle", cat_note as "catNote" from term_dates where year_id = ${selectedYearId} and term_id = ${selectedTermId}`;
+    profile.catNote = combinedMode ? "" : reportCalendar[0]?.catNote ?? "";
     let reportGradeId = learner.gradeId;
     let reportStreamId = learner.streamId;
     let reportSubjects: Subject[];
