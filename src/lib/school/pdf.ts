@@ -435,6 +435,9 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   doc.text(pointsSummaryValue, pointsSummaryValueX, summaryY + 5);
   underlineNumericPdfParts(doc, pointsSummaryValue, pointsSummaryValueX, summaryY + 5);
 
+  // Metric colors are intentionally limited to numeric values; remarks and
+  // staff labels below the summary must retain the original black text.
+  doc.setTextColor(20, 20, 20);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(7);
   doc.text("HEADTEACHER /", 78, summaryY + 11);
@@ -670,15 +673,13 @@ function drawDownloadedPathway(
       doc.line(columnX, y + (estimate ? 10 : 5.5), columnX, y + height - 1.2);
     }
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(5);
+    doc.setFontSize(6.1);
     doc.setTextColor(...navy);
     doc.text(label, columnX + columnWidth / 2, y + (estimate ? 12.8 : 9.1), { align: "center" });
-    doc.setFontSize(6.4);
-    doc.text(value == null ? "—" : value.toFixed(2), columnX + columnWidth / 2, y + (estimate ? 16.7 : 14.1), { align: "center" });
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(4.2);
-    doc.setTextColor(95, 105, 118);
-    doc.text("/ 75", columnX + columnWidth / 2, y + (estimate ? 18.8 : 17.1), { align: "center" });
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(estimate ? 7.1 : 8.2);
+    doc.setTextColor(...navy);
+    doc.text(value == null ? "— / 75" : `${value.toFixed(2)} / 75`, columnX + columnWidth / 2, y + (estimate ? 17.5 : 15.5), { align: "center" });
   });
   if (estimate) {
     doc.setFont("helvetica", "bold");

@@ -154,6 +154,7 @@ export type TermDate = {
   openingDate: string;
   reportTitle: string;
   requirements: string;
+  catNote: string;
 };
 export type Assignment = {
   id: string;

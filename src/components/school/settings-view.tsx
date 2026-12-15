@@ -1062,24 +1062,26 @@ function CalendarCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "refre
   const [opening, setOpening] = useState(found?.openingDate ?? "");
   const [title, setTitle] = useState(found?.reportTitle ?? "");
   const [requirements, setRequirements] = useState(found?.requirements ?? "");
+  const [catNote, setCatNote] = useState(found?.catNote ?? "");
   function load(nextYearId: string, nextTermId: string) {
     const row = ws.calendars.find((item) => item.yearId === nextYearId && item.termId === nextTermId);
     setClosing(row?.closingDate ?? "");
     setOpening(row?.openingDate ?? "");
     setTitle(row?.reportTitle ?? "");
     setRequirements(row?.requirements ?? "");
+    setCatNote(row?.catNote ?? "");
   }
   return (
     <form className="space-y-3 rounded-md border border-line bg-card p-4" onSubmit={async (event) => {
       event.preventDefault();
       try {
-        await saveTermDate({ data: { yearId, termId, closingDate: closing, openingDate: opening, reportTitle: title, requirements } });
-        flash("Term dates saved.");
+        await saveTermDate({ data: { yearId, termId, closingDate: closing, openingDate: opening, reportTitle: title, requirements, catNote } });
+        flash("Term dates and CAT note saved for this year and term.");
         await refresh();
       } catch (error) { flash(errText(error), true); }
     }}>
       <h2 className="font-serif text-xl text-navy">Report dates for a selected year and term</h2>
-      <p className="text-sm text-muted">Choose an academic year and term below before editing. Opening and closing dates are saved separately for that exact year–term combination; blank dates stay blank and do not inherit dates from the school profile or another term. The current term is what parents see first.</p>
+      <p className="text-sm text-muted">Choose an academic year and term below before editing. Dates, report details, requirements, and the CAT note are saved separately for that exact year–term combination. Blank fields stay blank and do not inherit values from the school profile or another term. The current term is what parents see first.</p>
       <div className="grid gap-2 sm:grid-cols-2">
         <label className="text-sm font-semibold">Academic year<select className={`${inputClass} mt-1`} value={yearId} onChange={(event) => { setYearId(event.target.value); load(event.target.value, termId); }}>
           {ws.years.map((year) => <option key={year.id} value={year.id}>{year.name}</option>)}
@@ -1092,6 +1094,7 @@ function CalendarCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "refre
       </div>
       <label className="block text-sm">Report title for this term<input className={`${inputClass} mt-1`} value={title} onChange={(event) => setTitle(event.target.value)} /></label>
       <label className="block text-sm">Requirements for this term<textarea className={`${inputClass} mt-1 h-16 py-2`} value={requirements} onChange={(event) => setRequirements(event.target.value)} /></label>
+      <label className="block text-sm font-semibold">CAT note for {ws.terms.find((term) => term.id === termId)?.name ?? "this term"} {ws.years.find((year) => year.id === yearId)?.name ?? ""}<textarea className={`${inputClass} mt-1 h-16 py-2`} value={catNote} onChange={(event) => setCatNote(event.target.value)} placeholder="Example: CAT 1 is the end-of-term examination" /></label>
       <div className="flex flex-wrap gap-2">
         <button className={btnClass} type="submit">Save these dates</button>
         <button className={btnGhost} type="button" onClick={async () => {
@@ -1158,11 +1161,11 @@ function SchoolNameCard({ name, flash, refresh }: { name: string; flash: Gate["f
 
 function ProfileCard({ profile, flash, refresh }: { profile: Profile; flash: Gate["flash"]; refresh: () => Promise<void> }) {
   const [form, setForm] = useState(profile);
-  const fields: Array<["poBox" | "motto" | "headTeacher" | "dos" | "location" | "contact" | "email" | "academicYear" | "termName" | "reportTitle" | "closingDate" | "resumptionDate" | "catNote", string]> = [
+  const fields: Array<["poBox" | "motto" | "headTeacher" | "dos" | "location" | "contact" | "email" | "academicYear" | "termName" | "reportTitle" | "closingDate" | "resumptionDate", string]> = [
     ["poBox", "P.O. Box"], ["motto", "Motto"], ["headTeacher", "Head teacher"],
     ["dos", "DOS"], ["location", "Location"], ["contact", "Contact"], ["email", "School email"],
     ["academicYear", "Academic year"], ["termName", "Term"], ["reportTitle", "Report title"],
-    ["closingDate", "Closing date"], ["resumptionDate", "Opening date"], ["catNote", "CAT note"],
+    ["closingDate", "Closing date"], ["resumptionDate", "Opening date"],
   ];
   return (
     <form className="space-y-3 rounded-md border border-line bg-card p-4" onSubmit={async (event) => {
@@ -1171,7 +1174,7 @@ function ProfileCard({ profile, flash, refresh }: { profile: Profile; flash: Gat
       catch (error) { flash(errText(error), true); }
     }}>
       <h2 className="font-serif text-xl text-navy">Report card and school details</h2>
-      <p className="text-sm text-muted">What you save here is what prints between the two logos. The primary and backup report domains and visible report-link setting are in Advanced report layout → Links &amp; domains. For crisp printing, use an original PNG or JPEG at least 800 pixels wide (up to 1 MB).</p>
+      <p className="text-sm text-muted">What you save here is what prints between the two logos. CAT notes are managed separately for each year and term in Term dates. The primary and backup report domains and visible report-link setting are in Advanced report layout → Links &amp; domains. For crisp printing, use an original PNG or JPEG at least 800 pixels wide (up to 1 MB).</p>
       <div className="flex items-center gap-3">
         <img src={form.logoData || "/logo.png"} alt="" className="size-16 rounded-full bg-white object-contain" />
         <label className="text-sm">Replace logo
