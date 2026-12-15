@@ -806,8 +806,11 @@ export const getWorkspace = createServerFn({ method: "GET" }).handler(async (): 
       report_marks_color as "reportMarksColor", report_total_marks_color as "reportTotalMarksColor",
       report_points_color as "reportPointsColor",
       report_levels_color as "reportLevelsColor", report_position_color as "reportPositionColor",
+      report_cat_position_color as "reportCatPositionColor", underline_cat_positions as "underlineCatPositions",
+      cat_position_line_style as "catPositionLineStyle",
       report_level_colors as "reportLevelColors", report_primary_domain as "reportPrimaryDomain",
       report_backup_domain as "reportBackupDomain", show_report_links_on_card as "showReportLinksOnCard",
+      show_report_primary_link as "showReportPrimaryLink", show_report_backup_link as "showReportBackupLink",
       whatsapp_group_enabled as "whatsappGroupEnabled", whatsapp_group_url as "whatsappGroupUrl", whatsapp_group_label as "whatsappGroupLabel"
     from school_profile where id = 1`;
   const profile = profileRows[0];
@@ -829,10 +832,10 @@ export const getWorkspace = createServerFn({ method: "GET" }).handler(async (): 
   const termAssessments = await sql<TermAssessment>`select year_id as "yearId", term_id as "termId", exam_id as "examId", active from term_assessments order by year_id, term_id, exam_id`;
   const markControls = await sql<MarkControl>`select year_id as "yearId", term_id as "termId", exam_id as "examId", entry_allowed as "entryAllowed", edit_allowed as "editAllowed", reason, deadline_at::text as "deadlineAt", admins_can_enter as "adminsCanEnter", subject_teachers_can_enter as "subjectTeachersCanEnter", class_teachers_can_enter as "classTeachersCanEnter", class_teachers_all_subjects as "classTeachersAllSubjects", admins_can_view_marks as "adminsCanViewMarks", subject_teachers_can_view_marks as "subjectTeachersCanViewMarks", class_teachers_can_view_marks as "classTeachersCanViewMarks", admins_can_edit_locked as "adminsCanEditLocked", subject_teachers_can_edit_locked as "subjectTeachersCanEditLocked", class_teachers_can_edit_locked as "classTeachersCanEditLocked", updated_by as "updatedBy", updated_at::text as "updatedAt" from mark_controls`;
   const calendars = await sql<{
-    yearId: string; termId: string; closingDate: string; openingDate: string; reportTitle: string; requirements: string; catNote: string;
+    yearId: string; termId: string; closingDate: string; openingDate: string; reportTitle: string; requirements: string; catNote: string; greeting: string;
   }>`
     select year_id as "yearId", term_id as "termId", closing_date as "closingDate", opening_date as "openingDate",
-      report_title as "reportTitle", requirements, cat_note as "catNote" from term_dates`;
+      report_title as "reportTitle", requirements, cat_note as "catNote", greeting from term_dates`;
 
   let learners = await sql<Learner>`
     select id, roll, full_name as "fullName", gender, grade_id as "gradeId", stream_id as "streamId", status, public_code as "publicCode", admission_number as "admissionNumber", cohort_year as "cohortYear"
@@ -1021,8 +1024,7 @@ export const saveProfile = createServerFn({ method: "POST" })
       update term_dates set
         closing_date = ${data.closingDate.trim()},
         opening_date = ${data.resumptionDate.trim()},
-        report_title = ${data.reportTitle.trim()},
-        requirements = ${data.requirements.trim()}
+        report_title = ${data.reportTitle.trim()}
       where year_id = ${data.activeYearId} and term_id = ${data.activeTermId}`;
     return { ok: true };
   });
@@ -1568,20 +1570,21 @@ export const savePrivileges = createServerFn({ method: "POST" })
   });
 
 export const saveTermDate = createServerFn({ method: "POST" })
-  .validator((input: { yearId: string; termId: string; closingDate: string; openingDate: string; reportTitle: string; requirements: string; catNote: string }) => input)
+  .validator((input: { yearId: string; termId: string; closingDate: string; openingDate: string; reportTitle: string; requirements: string; catNote: string; greeting: string }) => input)
   .handler(async ({ data }) => {
     const me = await requireActor();
     if (!can(me, "calendar")) throw new Error("You cannot change term dates.");
     const sql = await getSql();
     await sql`
-      insert into term_dates (year_id, term_id, closing_date, opening_date, report_title, requirements, cat_note)
-      values (${data.yearId}, ${data.termId}, ${data.closingDate.trim()}, ${data.openingDate.trim()}, ${data.reportTitle.trim()}, ${data.requirements.trim()}, ${data.catNote.trim()})
+      insert into term_dates (year_id, term_id, closing_date, opening_date, report_title, requirements, cat_note, greeting)
+      values (${data.yearId}, ${data.termId}, ${data.closingDate.trim()}, ${data.openingDate.trim()}, ${data.reportTitle.trim()}, ${data.requirements.trim()}, ${data.catNote.trim()}, ${data.greeting.trim()})
       on conflict (year_id, term_id) do update set
         closing_date = ${data.closingDate.trim()},
         opening_date = ${data.openingDate.trim()},
         report_title = ${data.reportTitle.trim()},
         requirements = ${data.requirements.trim()},
-        cat_note = ${data.catNote.trim()}`;
+        cat_note = ${data.catNote.trim()},
+        greeting = ${data.greeting.trim()}`;
     const active = await sql<{ active_year_id: string; active_term_id: string }>`select active_year_id, active_term_id from school_profile where id = 1`;
     if (active[0]?.active_year_id === data.yearId && active[0]?.active_term_id === data.termId) {
       await sql`
@@ -1589,7 +1592,8 @@ export const saveTermDate = createServerFn({ method: "POST" })
           closing_date = ${data.closingDate.trim()},
           resumption_date = ${data.openingDate.trim()},
           report_title = ${data.reportTitle.trim()},
-          requirements = ${data.requirements.trim()}
+          requirements = ${data.requirements.trim()},
+          greeting = ${data.greeting.trim()}
         where id = 1`;
     }
     return { ok: true };
@@ -1603,8 +1607,8 @@ export const setActivePeriod = createServerFn({ method: "POST" })
     const sql = await getSql();
     const year = await sql<{ name: string }>`select name from academic_years where id = ${data.yearId}`;
     const term = await sql<{ name: string }>`select name from terms where id = ${data.termId}`;
-    const dates = await sql<{ closing_date: string; opening_date: string; report_title: string; requirements: string }>`
-      select closing_date, opening_date, report_title, requirements from term_dates where year_id = ${data.yearId} and term_id = ${data.termId}`;
+    const dates = await sql<{ closing_date: string; opening_date: string; report_title: string; requirements: string; greeting: string }>`
+      select closing_date, opening_date, report_title, requirements, greeting from term_dates where year_id = ${data.yearId} and term_id = ${data.termId}`;
     if (!year[0] || !term[0]) throw new Error("Choose a year and a term.");
     await sql`
       update school_profile set
@@ -1615,7 +1619,8 @@ export const setActivePeriod = createServerFn({ method: "POST" })
         closing_date = ${dates[0]?.closing_date ?? ""},
         resumption_date = ${dates[0]?.opening_date ?? ""},
         report_title = ${dates[0]?.report_title || `${term[0].name.toUpperCase()} YEAR ${year[0].name} REPORT CARDS`},
-        requirements = ${dates[0]?.requirements ?? ""}
+        requirements = ${dates[0]?.requirements ?? ""},
+        greeting = ${dates[0]?.greeting ?? ""}
       where id = 1`;
     return { ok: true };
   });
@@ -2037,6 +2042,9 @@ export const restoreSchoolBackup = createServerFn({ method: "POST" })
         ? Object.fromEntries(Object.entries(rawColors as Record<string, unknown>).filter(([code, color]) => /^[A-Z0-9_-]{1,12}$/i.test(code) && typeof color === "string" && /^#[\da-f]{6}$/i.test(color)).slice(0, 100))
         : {};
       await sql`update school_profile set report_level_colors=${JSON.stringify(levelColors)}::jsonb, report_primary_domain=${normalizeReportDomain(profile.report_primary_domain, DEFAULT_REPORT_PRIMARY_DOMAIN)}, report_backup_domain=${normalizeReportDomain(profile.report_backup_domain, DEFAULT_REPORT_BACKUP_DOMAIN)}, show_report_links_on_card=${bool(profile,"show_report_links_on_card",true)} where id=1`;
+      const catPositionColor = /^#[\da-f]{6}$/i.test(text(profile, "report_cat_position_color")) ? text(profile, "report_cat_position_color").toLowerCase() : "#0e2a4a";
+      const catPositionLineStyle = ["solid", "double", "dashed", "dotted"].includes(text(profile, "cat_position_line_style", "solid")) ? text(profile, "cat_position_line_style", "solid") : "solid";
+      await sql`update school_profile set report_cat_position_color=${catPositionColor}, underline_cat_positions=${bool(profile,"underline_cat_positions",true)}, cat_position_line_style=${catPositionLineStyle}, show_report_primary_link=${bool(profile,"show_report_primary_link",true)}, show_report_backup_link=${bool(profile,"show_report_backup_link",true)} where id=1`;
     }
     const welcome = (t.welcome_page ?? [])[0];
     if (welcome) await sql`update welcome_page set title=${text(welcome,"title","Mukuyu Junior School")}, subtitle=${text(welcome,"subtitle","Learner Progress Portal")}, announcement=${text(welcome,"announcement")}, contact=${text(welcome,"contact")}, show_logo=${bool(welcome,"show_logo",true)}, logo_data=${text(welcome,"logo_data")}, background_start=${text(welcome,"background_start","#0e2a4a")}, background_end=${text(welcome,"background_end","#245b82")}, title_size=${num(welcome,"title_size",48)}, animated=${bool(welcome,"animated",true)}, music_enabled=${bool(welcome,"music_enabled")}, music_url=${text(welcome,"music_url")}, highlights=${text(welcome,"highlights")}, certification=${text(welcome,"certification","© 2026 Certified")}, footer_text=${text(welcome,"footer_text")}, appearance_json=${text(welcome,"appearance_json","{}")}, font_family=${text(welcome,"font_family","serif")}, animation_style=${text(welcome,"animation_style","aurora")}, splash_duration_seconds=${Math.max(5,Math.min(30,Math.round(num(welcome,"splash_duration_seconds",10))))} where id=1`;
@@ -2047,7 +2055,7 @@ export const restoreSchoolBackup = createServerFn({ method: "POST" })
       await sql`insert into learners (id, roll, full_name, gender, grade_id, stream_id, status, public_code, admission_number, cohort_year) values (${text(row,"id")}, ${num(row,"roll")}, ${text(row,"full_name")}, ${text(row,"gender")}, ${text(row,"grade_id")}, ${text(row,"stream_id")}, ${text(row,"status","active")}, ${text(row,"public_code")}, ${admission}, ${cohort}) on conflict (id) do update set roll=excluded.roll, full_name=excluded.full_name, gender=excluded.gender, grade_id=excluded.grade_id, stream_id=excluded.stream_id, status=excluded.status, public_code=excluded.public_code, admission_number=excluded.admission_number, cohort_year=excluded.cohort_year`;
       restored.learners++;
     }
-    for (const row of t.term_dates ?? []) await sql`insert into term_dates (year_id, term_id, closing_date, opening_date, report_title, requirements) values (${text(row,"year_id")}, ${text(row,"term_id")}, ${text(row,"closing_date")}, ${text(row,"opening_date")}, ${text(row,"report_title")}, ${text(row,"requirements")}) on conflict (year_id, term_id) do update set closing_date=excluded.closing_date, opening_date=excluded.opening_date, report_title=excluded.report_title, requirements=excluded.requirements`;
+    for (const row of t.term_dates ?? []) await sql`insert into term_dates (year_id, term_id, closing_date, opening_date, report_title, requirements, cat_note, greeting) values (${text(row,"year_id")}, ${text(row,"term_id")}, ${text(row,"closing_date")}, ${text(row,"opening_date")}, ${text(row,"report_title")}, ${text(row,"requirements")}, ${text(row,"cat_note")}, ${text(row,"greeting")}) on conflict (year_id, term_id) do update set closing_date=excluded.closing_date, opening_date=excluded.opening_date, report_title=excluded.report_title, requirements=excluded.requirements, cat_note=excluded.cat_note, greeting=excluded.greeting`;
     for (const row of t.term_assessments ?? []) await sql`insert into term_assessments (id, year_id, term_id, exam_id, active) values (${text(row,"id",newId("tas"))}, ${text(row,"year_id")}, ${text(row,"term_id")}, ${text(row,"exam_id")}, ${bool(row,"active",true)}) on conflict (year_id, term_id, exam_id) do update set active=excluded.active`;
     for (const row of t.timetable_periods ?? []) {
       await sql`insert into timetable_periods (id, year_id, term_id, label, start_time, end_time, sort, is_break) values (${text(row,"id")}, ${text(row,"year_id")}, ${text(row,"term_id")}, ${text(row,"label")}, ${text(row,"start_time")}, ${text(row,"end_time")}, ${num(row,"sort",1)}, ${bool(row,"is_break")}) on conflict (id) do update set year_id=excluded.year_id, term_id=excluded.term_id, label=excluded.label, start_time=excluded.start_time, end_time=excluded.end_time, sort=excluded.sort, is_break=excluded.is_break`;
@@ -2176,6 +2184,8 @@ export const getPublicReport = createServerFn({ method: "GET" })
       term1Color: string; term2Color: string; term3Color: string; whatsappGroupEnabled: boolean; whatsappGroupUrl: string; whatsappGroupLabel: string;
       reportMarksColor: string; reportTotalMarksColor: string; reportPointsColor: string; reportLevelsColor: string; reportPositionColor: string;
       reportLevelColors: Record<string, string>; reportPrimaryDomain: string; reportBackupDomain: string; showReportLinksOnCard: boolean;
+      reportCatPositionColor: string; underlineCatPositions: boolean; catPositionLineStyle: "solid" | "double" | "dashed" | "dotted";
+      showReportPrimaryLink: boolean; showReportBackupLink: boolean;
     }>`
       select name, po_box as "poBox", mission, vision, motto, head_teacher as "headTeacher", dos,
         location, contact, email, academic_year as "academicYear", term_name as "termName",
@@ -2193,8 +2203,11 @@ export const getPublicReport = createServerFn({ method: "GET" })
         report_marks_color as "reportMarksColor", report_total_marks_color as "reportTotalMarksColor",
         report_points_color as "reportPointsColor",
         report_levels_color as "reportLevelsColor", report_position_color as "reportPositionColor",
+        report_cat_position_color as "reportCatPositionColor", underline_cat_positions as "underlineCatPositions",
+        cat_position_line_style as "catPositionLineStyle",
         report_level_colors as "reportLevelColors", report_primary_domain as "reportPrimaryDomain",
         report_backup_domain as "reportBackupDomain", show_report_links_on_card as "showReportLinksOnCard",
+        show_report_primary_link as "showReportPrimaryLink", show_report_backup_link as "showReportBackupLink",
         whatsapp_group_enabled as "whatsappGroupEnabled", whatsapp_group_url as "whatsappGroupUrl", whatsapp_group_label as "whatsappGroupLabel"
       from school_profile where id = 1`;
     const profile = profileRows[0];
@@ -2223,8 +2236,10 @@ export const getPublicReport = createServerFn({ method: "GET" })
     profile.termName = combinedMode
       ? data.showTermNames === false ? "ACADEMIC YEAR" : selectedTermNames.join(", ")
       : selectedTerm[0]?.name ?? profile.termName;
-    const reportCalendar = combinedMode ? [] : await sql<{ closingDate: string; openingDate: string; reportTitle: string; catNote: string }>`select closing_date as "closingDate", opening_date as "openingDate", report_title as "reportTitle", cat_note as "catNote" from term_dates where year_id = ${selectedYearId} and term_id = ${selectedTermId}`;
+    const reportCalendar = combinedMode ? [] : await sql<{ closingDate: string; openingDate: string; reportTitle: string; catNote: string; requirements: string; greeting: string }>`select closing_date as "closingDate", opening_date as "openingDate", report_title as "reportTitle", cat_note as "catNote", requirements, greeting from term_dates where year_id = ${selectedYearId} and term_id = ${selectedTermId}`;
     profile.catNote = combinedMode ? "" : reportCalendar[0]?.catNote ?? "";
+    profile.requirements = combinedMode ? "" : reportCalendar[0]?.requirements ?? "";
+    profile.greeting = combinedMode ? "" : reportCalendar[0]?.greeting ?? "";
     let reportGradeId = learner.gradeId;
     let reportStreamId = learner.streamId;
     let reportSubjects: Subject[];
@@ -2518,10 +2533,15 @@ export const saveReportOptions = createServerFn({ method: "POST" })
     reportPointsColor?: string;
     reportLevelsColor?: string;
     reportPositionColor?: string;
+    reportCatPositionColor?: string;
+    underlineCatPositions?: boolean;
+    catPositionLineStyle?: "solid" | "double" | "dashed" | "dotted";
     reportLevelColors?: Record<string, string>;
     reportPrimaryDomain?: string;
     reportBackupDomain?: string;
     showReportLinksOnCard?: boolean;
+    showReportPrimaryLink?: boolean;
+    showReportBackupLink?: boolean;
     showSubjectSpotlight?: boolean;
     showPreviousTerm?: boolean;
     showAttendance?: boolean;
@@ -2535,6 +2555,8 @@ export const saveReportOptions = createServerFn({ method: "POST" })
     const total = await sql<{ n: number }>`select count(*)::int as n from exams`;
     if (count > (total[0]?.n ?? 0)) throw new Error(`Add at least ${count} CAT/exam entries first in Settings → Exams.`);
     const colors = reportCardColors(data);
+    const catPositionColor = /^#[\da-f]{6}$/i.test(data.reportCatPositionColor || "") ? data.reportCatPositionColor!.toLowerCase() : "#0e2a4a";
+    const catPositionLineStyle = ["solid", "double", "dashed", "dotted"].includes(data.catPositionLineStyle || "") ? data.catPositionLineStyle! : "solid";
     const reportLevelColors = Object.fromEntries(Object.entries(data.reportLevelColors ?? {}).slice(0, 100).flatMap(([rawCode, value]) => {
       const code = rawCode.trim().toUpperCase();
       return /^[A-Z0-9_-]{1,12}$/.test(code) && typeof value === "string" && /^#[\da-f]{6}$/i.test(value) ? [[code, value.toLowerCase()]] : [];
@@ -2553,10 +2575,15 @@ export const saveReportOptions = createServerFn({ method: "POST" })
       report_points_color = ${colors.points},
       report_levels_color = ${colors.levels},
       report_position_color = ${colors.positions},
+      report_cat_position_color = ${catPositionColor},
+      underline_cat_positions = ${data.underlineCatPositions !== false},
+      cat_position_line_style = ${catPositionLineStyle},
       report_level_colors = ${JSON.stringify(reportLevelColors)}::jsonb,
       report_primary_domain = ${primaryDomain},
       report_backup_domain = ${backupDomain},
       show_report_links_on_card = ${data.showReportLinksOnCard !== false},
+      show_report_primary_link = ${data.showReportPrimaryLink !== false},
+      show_report_backup_link = ${data.showReportBackupLink !== false},
       show_subject_spotlight = ${Boolean(data.showSubjectSpotlight)},
       show_previous_term = ${Boolean(data.showPreviousTerm)},
       show_attendance = ${Boolean(data.showAttendance)},

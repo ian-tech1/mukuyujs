@@ -6,7 +6,7 @@ import { chunkMarklistRows } from "@/lib/school/marklist.ts";
 import { meritPdfLetterheadLayout, paginateMeritAnalyticsItems, paginateMeritTextLines, paginateSubjectLevelRows, shouldStartMeritPdfSectionOnNewPage, subjectLevelSubjectColumnWidth, subjectLevelSubjectSections, SUBJECT_LEVEL_ROW_HEIGHT_MM, type MeritPdfLetterheadLineCounts } from "@/lib/school/merit-pdf-layout.ts";
 import { REPORT_CARD_TEACHER_INITIALS_COLUMN_WIDTH_MM } from "@/lib/school/report-card-pdf-layout.ts";
 import { reportCardColors, reportLevelColor, reportLevelColorMap, reportMarkSegments, type ReportCardColors } from "@/lib/school/report-card-presentation";
-import { reportLinks } from "@/lib/school/report-link";
+import { reportLinks, selectReportCardLinks } from "@/lib/school/report-link";
 
 type DrawInput = {
   profile: Profile;
@@ -212,6 +212,7 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
     points: hexRgb(reportColors.points, meritColors.points.text),
     levels: hexRgb(reportColors.levels, meritColors.levels.text),
     positions: hexRgb(reportColors.positions, [14, 42, 74]),
+    catPositions: hexRgb(profile.reportCatPositionColor, hexRgb(reportColors.positions, [14, 42, 74])),
   };
   const exams = input.includeAllExams ? input.exams : input.exams.slice(0, Math.max(1, Math.min(profile.reportExamCount || 2, input.exams.length)));
   const navy: [number, number, number] = [14, 42, 74];
@@ -272,11 +273,15 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
 
   if (profile.showQr && qr) doc.addImage(qr, "PNG", 8, 61, 22, 22);
   if (profile.showReportLinksOnCard !== false) {
-    const links = reportLinks(profile.reportPrimaryDomain || profile.publicBaseUrl, profile.reportBackupDomain || "", row.learner.publicCode);
+    const links = selectReportCardLinks(
+      reportLinks(profile.reportPrimaryDomain || profile.publicBaseUrl, profile.reportBackupDomain || "", row.learner.publicCode),
+      profile.showReportPrimaryLink !== false,
+      profile.showReportBackupLink !== false,
+    );
     doc.setFont("helvetica", "normal");
     doc.setFontSize(4.8);
     doc.setTextColor(...info);
-    links.forEach((url, index) => doc.text(`${index === 0 ? "" : "BACKUP: "}${url}`, 34, 84 + index * 2, { maxWidth: 150 }));
+    links.forEach((url, index) => doc.text(url, 34, 84 + index * 2, { maxWidth: 150 }));
     doc.setTextColor(20, 20, 20);
   }
   doc.setFontSize(7.5);
@@ -409,9 +414,9 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
     exams.forEach((exam) => {
       const slot = row.streamByExam[exam.id];
       const gender = row.genderByExam[exam.id];
-      if (slot) drawEmphasizedPdfText(doc, `${slot.position ?? "—"} out of ${slot.outOf} ${slot.label}`, 8, line, 7.2, reportRgb.positions);
+      if (slot) drawEmphasizedPdfText(doc, `${slot.position ?? "—"} out of ${slot.outOf} ${slot.label}`, 8, line, 7.2, reportRgb.catPositions, reportRgb.catPositions, { underline: profile.underlineCatPositions !== false, lineStyle: profile.catPositionLineStyle || "solid", lineColor: reportRgb.catPositions });
       line += 3.4;
-      if (gender) drawEmphasizedPdfText(doc, `${gender.position ?? "—"} out of ${gender.outOf} ${gender.label} ${exam.name}`, 8, line, 7.2, reportRgb.positions);
+      if (gender) drawEmphasizedPdfText(doc, `${gender.position ?? "—"} out of ${gender.outOf} ${gender.label} ${exam.name}`, 8, line, 7.2, reportRgb.catPositions, reportRgb.catPositions, { underline: profile.underlineCatPositions !== false, lineStyle: profile.catPositionLineStyle || "solid", lineColor: reportRgb.catPositions });
       line += 3.4;
     });
   }
@@ -420,7 +425,7 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   doc.setFontSize(7);
   exams.forEach((exam, index) => {
     const position = row.byExam[exam.id];
-    drawEmphasizedPdfText(doc, `${exam.name} TOTAL: ${row.totals[exam.id] ?? "—"}   POSITION: ${position?.position ?? "—"} / ${position?.outOf ?? row.overall.outOf}`, 78, foot + 5 + index * 4, 7.2, reportRgb.totalMarks, reportRgb.positions);
+    drawEmphasizedPdfText(doc, `${exam.name} TOTAL: ${row.totals[exam.id] ?? "—"}   POSITION: ${position?.position ?? "—"} / ${position?.outOf ?? row.overall.outOf}`, 78, foot + 5 + index * 4, 7.2, reportRgb.totalMarks, reportRgb.catPositions, { underline: profile.underlineCatPositions !== false, lineStyle: profile.catPositionLineStyle || "solid", lineColor: reportRgb.catPositions, positionOnly: true });
   });
   const pathwayY = foot + 5 + exams.length * 4;
   const summaryY = pathwayY;
@@ -461,6 +466,18 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
     doc.setFont("helvetica", "normal");
     doc.text(stream?.classTeacherInitials || "Not recorded", 120, summaryY + 31);
   }
+  const termMessages = [profile.requirements?.trim() ? `REQUIREMENTS: ${profile.requirements.trim()}` : "", profile.greeting?.trim() || ""].filter(Boolean);
+  if (termMessages.length) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(5.4);
+    doc.setTextColor(20, 20, 20);
+    let messageY = Math.max(line + 1, foot + 48);
+    for (const message of termMessages) {
+      const messageLines = doc.splitTextToSize(message, 66) as string[];
+      doc.text(messageLines, 8, messageY);
+      messageY += messageLines.length * 2.3 + 1.2;
+    }
+  }
   doc.setFont("helvetica", "normal");
   doc.text("PARENT'S SIGN  ______________________________", 8, 200);
 
@@ -496,7 +513,9 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   });
 }
 
-function drawEmphasizedPdfText(doc: import("jspdf").jsPDF, text: string, x: number, y: number, fontSize = 7.2, color: [number, number, number] = [20, 20, 20], positionColor: [number, number, number] = color) {
+type PositionUnderlineOptions = { underline: boolean; lineStyle?: "solid" | "double" | "dashed" | "dotted"; lineColor?: [number, number, number]; positionOnly?: boolean };
+
+function drawEmphasizedPdfText(doc: import("jspdf").jsPDF, text: string, x: number, y: number, fontSize = 7.2, color: [number, number, number] = [20, 20, 20], positionColor: [number, number, number] = color, underlineOptions?: PositionUnderlineOptions) {
   doc.setFont("helvetica", "bold");
   doc.setFontSize(fontSize);
   const numericPart = /\d+(?:\.\d+)?/g;
@@ -522,7 +541,7 @@ function drawEmphasizedPdfText(doc: import("jspdf").jsPDF, text: string, x: numb
     doc.setTextColor(20, 20, 20);
     doc.text(tail, cursor, y);
   }
-  underlineNumericPdfParts(doc, text, x, y);
+  underlineNumericPdfParts(doc, text, x, y, underlineOptions);
 }
 
 function drawMetricNumberText(doc: import("jspdf").jsPDF, text: string, x: number, y: number, maxWidth: number, fontSize: number, color: [number, number, number]) {
@@ -583,17 +602,37 @@ function drawFittedPdfText(
   doc.text(text, x, y, charSpace ? { charSpace } : undefined);
 }
 
-function underlineNumericPdfParts(doc: import("jspdf").jsPDF, text: string, x: number, y: number) {
+function underlineNumericPdfParts(doc: import("jspdf").jsPDF, text: string, x: number, y: number, options?: PositionUnderlineOptions) {
   const numericPart = /\d+(?:\.\d+)?/g;
   let cursor = x;
   let match: RegExpExecArray | null;
   let lastIndex = 0;
-  doc.setDrawColor(165, 175, 185);
-  doc.setLineWidth(0.4);
+  if (options?.underline === false) return;
+  const lineColor = options?.lineColor ?? [165, 175, 185];
+  doc.setDrawColor(...lineColor);
+  doc.setLineWidth(0.35);
   while ((match = numericPart.exec(text))) {
+    const prefix = text.slice(0, match.index).toUpperCase();
+    const isPositionNumber = /POSITION:\s*[^\d]*$/.test(prefix) || /POSITION:\s*[\d./ ]*$/.test(prefix);
+    if (options?.positionOnly && !isPositionNumber) {
+      cursor += doc.getTextWidth(text.slice(lastIndex, match.index));
+      cursor += doc.getTextWidth(match[0]);
+      lastIndex = match.index + match[0].length;
+      continue;
+    }
     cursor += doc.getTextWidth(text.slice(lastIndex, match.index));
     const width = doc.getTextWidth(match[0]);
-    doc.line(cursor, y + 1.1, cursor + width, y + 1.1);
+    const style = options?.lineStyle ?? "solid";
+    const drawLine = (lineY: number) => {
+      if (style === "solid" || style === "double") doc.line(cursor, lineY, cursor + width, lineY);
+      else {
+        const step = style === "dotted" ? 0.8 : 2;
+        const segment = style === "dotted" ? 0.15 : 1.1;
+        for (let position = cursor; position < cursor + width; position += step) doc.line(position, lineY, Math.min(cursor + width, position + segment), lineY);
+      }
+    };
+    drawLine(y + 1.1);
+    if (style === "double") drawLine(y + 1.6);
     cursor += width;
     lastIndex = match.index + match[0].length;
   }
