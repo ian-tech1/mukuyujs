@@ -183,7 +183,7 @@ export function ReportSheet({
             <p className="mt-1 text-xs"><span className="font-semibold">CLASS TEACHER: </span>{stream?.classTeacherLabel || "—"}</p>
             {profile.showRemarks ? <p className="mt-1 text-xs"><span className="font-semibold">CLASS TEACHER REMARKS: </span>{row.classRemark}</p> : null}
             {footnote ? <p className="mt-2 text-xs">{footnote}</p> : null}
-            <p className="mt-3 text-xs print:hidden">{profile.requirements}</p>
+            <p className="report-requirements-online-only mt-3 text-xs">{profile.requirements}</p>
             <p className="mt-1 text-xs">{profile.greeting}</p>
             <p className="text-xs italic">{profile.homeNote}</p>
             <p className="mt-4 text-xs">PARENT'S SIGN ________________________________</p>

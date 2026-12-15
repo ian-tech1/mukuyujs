@@ -9,6 +9,7 @@ import { QrParentFeedback } from "@/components/school/qr-parent-feedback";
 import { downloadReportPdf, qrFor } from "@/lib/school/pdf";
 import { liveReportLinks, logoDataUrl } from "@/lib/school/brand";
 import { buildReportExamChoices, reportChoicesForDownload, reportTermIds, type ReportDownloadScope } from "@/lib/school/report-period";
+import { reportProfileForDownload } from "@/lib/school/report-card-download";
 
 type PublicReportData = Extract<Awaited<ReturnType<typeof getPublicReport>>, { profile: unknown }>;
 
@@ -135,7 +136,7 @@ export function PublicReport({ code }: { code: string }) {
       const qr = data.profile.showQr ? await qrFor(url) : "";
       const safeName = data.row.learner.fullName.trim().replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase() || "learner";
       const logo = await logoDataUrl(data.profile.logoData || "");
-      await downloadReportPdf(`${safeName}-${data.profile.academicYear}-${data.profile.termName}-report.pdf`.replace(/[^a-z0-9._-]+/gi, "-"), [{ profile: { ...data.profile, ...activeMarkOptions }, grade: data.grade, stream: data.stream, subjects: data.subjects, bands: data.bands, exams: data.exams, row: data.row, extras: data.extras, closingDate: combined ? "" : data.calendar?.closingDate ?? "", openingDate: combined ? "" : data.calendar?.openingDate ?? "", title: reportTitle, periodLabel, showDates: !combined, includeAllExams: combined, qr, logo }], pdfOrientation);
+      await downloadReportPdf(`${safeName}-${data.profile.academicYear}-${data.profile.termName}-report.pdf`.replace(/[^a-z0-9._-]+/gi, "-"), [{ profile: { ...reportProfileForDownload(data.profile), ...activeMarkOptions }, grade: data.grade, stream: data.stream, subjects: data.subjects, bands: data.bands, exams: data.exams, row: data.row, extras: data.extras, closingDate: combined ? "" : data.calendar?.closingDate ?? "", openingDate: combined ? "" : data.calendar?.openingDate ?? "", title: reportTitle, periodLabel, showDates: !combined, includeAllExams: combined, qr, logo }], pdfOrientation);
     } catch { window.print(); }
     finally { setDownloading(false); }
   }

@@ -11,6 +11,7 @@ import { liveReportLinks, logoDataUrl } from "@/lib/school/brand";
 import { extrasFor } from "@/lib/school/extras";
 import { downloadReportPdf, qrFor } from "@/lib/school/pdf";
 import { buildReportExamChoices, chooseReportExams, filterReportMarksToGrade, remapMarksForReport, reportExamLabel } from "@/lib/school/report-period";
+import { reportProfileForDownload } from "@/lib/school/report-card-download";
 import { savePathwayScores, saveTermNote } from "@/lib/school/api";
 import { canActorAccess } from "@/lib/school/role-access";
 
@@ -101,7 +102,7 @@ export function ReportsView({ ws, flash, refresh, beginActivity }: Gate) {
       termName: selectedTermName || profileForPeriod.termName,
       activeTermId: selectedTerms.at(-1)?.id ?? period.termId,
       catNote: isCurrentTerm ? period.calendar?.catNote ?? "" : "",
-      requirements: isCurrentTerm ? period.calendar?.requirements ?? "" : "",
+      requirements: "",
       greeting: isCurrentTerm ? period.calendar?.greeting ?? "" : "",
     };
     setBusy(true);
@@ -114,7 +115,7 @@ export function ReportsView({ ws, flash, refresh, beginActivity }: Gate) {
         const link = links[0];
         const qr = ws.profile.showQr ? await qrFor(link) : "";
         pages.push({
-          profile: { ...exportProfile, ...markOptions },
+          profile: { ...reportProfileForDownload(exportProfile), ...markOptions },
           grade,
           stream,
           subjects,

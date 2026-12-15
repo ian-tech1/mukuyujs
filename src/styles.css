@@ -951,6 +951,7 @@ html[data-portal-motion="reduced"] .portal-background-scene { animation: none !i
 html[data-portal-motion="reduced"] .portal-nature-scene { transition: none !important; }
 @media print {
   .portal-page-content::before, .portal-page-content::after, .portal-loading::before, .portal-loading::after, .portal-nature-scene { display: none !important; }
+  .report-requirements-online-only { display: none !important; }
   .portal-animated-background, .portal-page-content { background: #fff !important; color: #111827 !important; }
   .portal-page-content :is(h1, h2, h3, h4, .text-navy, .text-ink, .text-muted, .text-info) { color: #111827 !important; }
   .report-print-area { color: #111827 !important; background: #fff !important; background-image: none !important; }
