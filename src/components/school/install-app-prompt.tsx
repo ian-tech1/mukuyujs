@@ -7,9 +7,11 @@ import {
   isStandalonePwa,
   requestPwaInstall,
   subscribePwaInstallState,
+  PWA_INSTALL_PROMPT_SETTING_CHANGE_EVENT,
   type PwaInstallState,
 } from "@/lib/pwa-install";
 import { getAppBuildId, isAppUpdateAvailable } from "@/lib/app-version";
+import { getPwaInstallPopupSetting } from "@/lib/school/api";
 
 type PopupTab = "install" | "update";
 type UpdateStatus = "checking" | "current" | "available" | "unavailable";
@@ -48,6 +50,7 @@ export function InstallAppPrompt() {
   const [installState, setInstallState] = useState<PwaInstallState>(() => getPwaInstallState());
   const inInstalledApp = isStandalonePwa();
   const [ready, setReady] = useState(false);
+  const [installPopupEnabled, setInstallPopupEnabled] = useState(false);
   const [installPromptDismissed, setInstallPromptDismissed] = useState(false);
   const [shortcutDialogOpen, setShortcutDialogOpen] = useState(false);
   const [dismissedUpdateBuildId, setDismissedUpdateBuildId] = useState("");
@@ -64,6 +67,22 @@ export function InstallAppPrompt() {
     const unsubscribe = subscribePwaInstallState(setInstallState);
     setReady(true);
     return unsubscribe;
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void getPwaInstallPopupSetting()
+      .then(({ enabled }) => { if (active) setInstallPopupEnabled(enabled); })
+      .catch(() => { if (active) setInstallPopupEnabled(false); });
+    const handleSettingChange = (event: Event) => {
+      const enabled = (event as CustomEvent<{ enabled?: unknown }>).detail?.enabled;
+      if (typeof enabled === "boolean") setInstallPopupEnabled(enabled);
+    };
+    window.addEventListener(PWA_INSTALL_PROMPT_SETTING_CHANGE_EVENT, handleSettingChange);
+    return () => {
+      active = false;
+      window.removeEventListener(PWA_INSTALL_PROMPT_SETTING_CHANGE_EVENT, handleSettingChange);
+    };
   }, []);
 
   const checkForUpdate = useCallback(async () => {
@@ -106,9 +125,9 @@ export function InstallAppPrompt() {
 
   const updateAvailable = updateStatus === "available" && isAppUpdateAvailable(getAppBuildId(), latestBuildId);
   const showUpdatePopup = inInstalledApp && updateAvailable && latestBuildId !== dismissedUpdateBuildId;
-  const showInstallPopup = !installState.installed && !installPromptDismissed;
-  const shouldShow = ready && (showUpdatePopup || (!installState.installed && (showInstallPopup || shortcutDialogOpen)));
-  const showShortcutLauncher = ready && !installState.installed && !showUpdatePopup && !showInstallPopup && !shortcutDialogOpen;
+  const showInstallPopup = installPopupEnabled && !installState.installed && !installPromptDismissed;
+  const shouldShow = ready && (showUpdatePopup || (installPopupEnabled && !installState.installed && (showInstallPopup || shortcutDialogOpen)));
+  const showShortcutLauncher = ready && installPopupEnabled && !installState.installed && !showUpdatePopup && !showInstallPopup && !shortcutDialogOpen;
 
   useEffect(() => {
     if (showUpdatePopup) setActiveTab("update");

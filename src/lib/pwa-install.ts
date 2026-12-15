@@ -20,6 +20,12 @@ let promptEvent: InstallPromptEvent | null = null;
 let installed = false;
 let captureInitialized = false;
 const subscribers = new Set<(state: PwaInstallState) => void>();
+export const PWA_INSTALL_PROMPT_SETTING_CHANGE_EVENT = "mukuyu-pwa-install-prompt-setting-change";
+
+export function publishPwaInstallPromptSetting(enabled: boolean) {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent(PWA_INSTALL_PROMPT_SETTING_CHANGE_EVENT, { detail: { enabled } }));
+}
 
 function currentState(): PwaInstallState {
   return { available: promptEvent !== null || supportsNativeInstall(), installed: installed || isStandalonePwa() };
