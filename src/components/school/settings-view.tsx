@@ -952,11 +952,16 @@ function ReportOptionsCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "
   const [reportPrimaryDomain, setReportPrimaryDomain] = useState(ws.profile.reportPrimaryDomain || DEFAULT_REPORT_PRIMARY_DOMAIN);
   const [reportBackupDomain, setReportBackupDomain] = useState(ws.profile.reportBackupDomain || DEFAULT_REPORT_BACKUP_DOMAIN);
   const [showReportLinksOnCard, setShowReportLinksOnCard] = useState(ws.profile.showReportLinksOnCard !== false);
+  const [showReportPrimaryLink, setShowReportPrimaryLink] = useState(ws.profile.showReportPrimaryLink !== false);
+  const [showReportBackupLink, setShowReportBackupLink] = useState(ws.profile.showReportBackupLink !== false);
   const [reportMarksColor, setReportMarksColor] = useState(savedColors.marks);
   const [reportTotalMarksColor, setReportTotalMarksColor] = useState(savedColors.totalMarks);
   const [reportPointsColor, setReportPointsColor] = useState(savedColors.points);
   const [reportLevelsColor, setReportLevelsColor] = useState(savedColors.levels);
   const [reportPositionColor, setReportPositionColor] = useState(savedColors.positions);
+  const [reportCatPositionColor, setReportCatPositionColor] = useState(ws.profile.reportCatPositionColor || savedColors.positions);
+  const [underlineCatPositions, setUnderlineCatPositions] = useState(ws.profile.underlineCatPositions !== false);
+  const [catPositionLineStyle, setCatPositionLineStyle] = useState<"solid" | "double" | "dashed" | "dotted">(ws.profile.catPositionLineStyle || "solid");
   const missingInitials = [...new Map(ws.assignments
     .filter((assignment) => (assignment.kind === "subject_teacher" || assignment.kind === "hod") && assignment.subjectId)
     .map((assignment) => {
@@ -979,10 +984,15 @@ function ReportOptionsCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "
         reportPointsColor,
         reportLevelsColor,
         reportPositionColor,
+        reportCatPositionColor,
+        underlineCatPositions,
+        catPositionLineStyle,
         reportLevelColors,
         reportPrimaryDomain,
         reportBackupDomain,
         showReportLinksOnCard,
+        showReportPrimaryLink,
+        showReportBackupLink,
         showSubjectSpotlight: showSpotlight,
         showPreviousTerm: showPrevious,
         showAttendance,
@@ -1023,6 +1033,11 @@ function ReportOptionsCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "
         <ReportColorField label="Subject and total points" value={reportPointsColor} onChange={setReportPointsColor} />
         <ReportColorField label="Subject and summary levels" value={reportLevelsColor} onChange={setReportLevelsColor} />
         <ReportColorField label="Subject and overall positions" value={reportPositionColor} onChange={setReportPositionColor} />
+        <ReportColorField label="CAT stream and gender positions" value={reportCatPositionColor} onChange={setReportCatPositionColor} />
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="flex items-center gap-2 rounded-md border border-line bg-paper/50 p-3 text-sm"><input type="checkbox" checked={underlineCatPositions} onChange={(event) => setUnderlineCatPositions(event.target.checked)} />Underline CAT stream and gender positions</label>
+        <label className="text-sm">CAT-position underline style<select className={`${inputClass} mt-1`} value={catPositionLineStyle} disabled={!underlineCatPositions} onChange={(event) => setCatPositionLineStyle(event.target.value as typeof catPositionLineStyle)}><option value="solid">Solid</option><option value="double">Double</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option></select></label>
       </div>
       <div>
         <h3 className="font-semibold text-navy">Individual grading-level colours</h3>
@@ -1031,16 +1046,20 @@ function ReportOptionsCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "
       </div>
       <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-paper/50 p-3" aria-label="Color preview">
         <span className="text-xs font-semibold text-muted">Preview:</span>
-        {[["CAT marks", reportMarksColor], ["Total marks", reportTotalMarksColor], ["Points", reportPointsColor], ["Levels", reportLevelsColor], ["Positions", reportPositionColor]].map(([label, color]) => <span key={label} className="rounded border border-white px-2 py-1 text-xs font-bold" style={{ color, backgroundColor: `color-mix(in srgb, ${color} 12%, white)` }}>{label}</span>)}
+        {[["CAT marks", reportMarksColor], ["Total marks", reportTotalMarksColor], ["Points", reportPointsColor], ["Levels", reportLevelsColor], ["Subject positions", reportPositionColor], ["CAT positions", reportCatPositionColor]].map(([label, color]) => <span key={label} className="rounded border border-white px-2 py-1 text-xs font-bold" style={{ color, backgroundColor: `color-mix(in srgb, ${color} 12%, white)` }}>{label}</span>)}
       </div>
-      <button className={btnGhost} type="button" onClick={() => { setReportMarksColor(DEFAULT_REPORT_CARD_COLORS.marks); setReportTotalMarksColor(DEFAULT_REPORT_CARD_COLORS.totalMarks); setReportPointsColor(DEFAULT_REPORT_CARD_COLORS.points); setReportLevelsColor(DEFAULT_REPORT_CARD_COLORS.levels); setReportPositionColor(DEFAULT_REPORT_CARD_COLORS.positions); setReportLevelColors(defaultReportLevelColors(levelCodes)); }}>Restore default colours</button>
+      <button className={btnGhost} type="button" onClick={() => { setReportMarksColor(DEFAULT_REPORT_CARD_COLORS.marks); setReportTotalMarksColor(DEFAULT_REPORT_CARD_COLORS.totalMarks); setReportPointsColor(DEFAULT_REPORT_CARD_COLORS.points); setReportLevelsColor(DEFAULT_REPORT_CARD_COLORS.levels); setReportPositionColor(DEFAULT_REPORT_CARD_COLORS.positions); setReportCatPositionColor(DEFAULT_REPORT_CARD_COLORS.positions); setUnderlineCatPositions(true); setCatPositionLineStyle("solid"); setReportLevelColors(defaultReportLevelColors(levelCodes)); }}>Restore default colours</button>
     </section> : <section id="report-links-panel" role="tabpanel" aria-labelledby="report-links-tab" className="space-y-4">
-      <div><h3 className="font-semibold text-navy">Report-card links and domains</h3><p className="mt-1 text-sm text-muted">The primary address is used for QR codes and report links. The backup address is printed and emailed as an alternate so families can use it if the primary domain is unavailable.</p></div>
+      <div><h3 className="font-semibold text-navy">Report-card links and domains</h3><p className="mt-1 text-sm text-muted">Choose which URLs to print on downloaded report cards. The QR code continues to use the first domain; email link behavior is unchanged.</p></div>
       <label className="block max-w-2xl text-sm font-medium">Primary report domain<input className={`${inputClass} mt-1`} type="url" value={reportPrimaryDomain} onChange={(event) => setReportPrimaryDomain(event.target.value)} required placeholder={DEFAULT_REPORT_PRIMARY_DOMAIN} /></label>
       <label className="block max-w-2xl text-sm font-medium">Backup report domain<input className={`${inputClass} mt-1`} type="url" value={reportBackupDomain} onChange={(event) => setReportBackupDomain(event.target.value)} required placeholder={DEFAULT_REPORT_BACKUP_DOMAIN} /></label>
       <p className="text-xs text-muted">Recommended defaults: {DEFAULT_REPORT_PRIMARY_DOMAIN} as primary and {DEFAULT_REPORT_BACKUP_DOMAIN} as backup. Domains are saved without any path, query or fragment.</p>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showReportLinksOnCard} onChange={(event) => setShowReportLinksOnCard(event.target.checked)} />Print readable primary and backup report links on downloaded report cards</label>
-      <p className="text-xs text-muted">This option is independent of the QR-code setting. The QR code points to the primary domain; the printed backup remains available if that host is down.</p>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showReportLinksOnCard} onChange={(event) => setShowReportLinksOnCard(event.target.checked)} />Print report links on downloaded report cards</label>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showReportPrimaryLink} disabled={!showReportLinksOnCard} onChange={(event) => setShowReportPrimaryLink(event.target.checked)} />Show first domain link</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showReportBackupLink} disabled={!showReportLinksOnCard} onChange={(event) => setShowReportBackupLink(event.target.checked)} />Show alternate domain link</label>
+      </div>
+      <p className="text-xs text-muted">These choices affect the preview and downloaded cards only. No link labels are printed. The QR code continues to point to the first domain even if its URL is unchecked.</p>
     </section>}
     <button className={btnClass} type="submit">{reportTab === "colors" ? "Save report colours" : reportTab === "links" ? "Save report links" : "Save report layout"}</button>
   </form>;
@@ -1063,6 +1082,7 @@ function CalendarCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "refre
   const [title, setTitle] = useState(found?.reportTitle ?? "");
   const [requirements, setRequirements] = useState(found?.requirements ?? "");
   const [catNote, setCatNote] = useState(found?.catNote ?? "");
+  const [greeting, setGreeting] = useState(found?.greeting ?? "");
   function load(nextYearId: string, nextTermId: string) {
     const row = ws.calendars.find((item) => item.yearId === nextYearId && item.termId === nextTermId);
     setClosing(row?.closingDate ?? "");
@@ -1070,18 +1090,19 @@ function CalendarCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "refre
     setTitle(row?.reportTitle ?? "");
     setRequirements(row?.requirements ?? "");
     setCatNote(row?.catNote ?? "");
+    setGreeting(row?.greeting ?? "");
   }
   return (
     <form className="space-y-3 rounded-md border border-line bg-card p-4" onSubmit={async (event) => {
       event.preventDefault();
       try {
-        await saveTermDate({ data: { yearId, termId, closingDate: closing, openingDate: opening, reportTitle: title, requirements, catNote } });
-        flash("Term dates and CAT note saved for this year and term.");
+        await saveTermDate({ data: { yearId, termId, closingDate: closing, openingDate: opening, reportTitle: title, requirements, catNote, greeting } });
+        flash("Term dates, greeting, requirements and CAT note saved for this year and term.");
         await refresh();
       } catch (error) { flash(errText(error), true); }
     }}>
       <h2 className="font-serif text-xl text-navy">Report dates for a selected year and term</h2>
-      <p className="text-sm text-muted">Choose an academic year and term below before editing. Dates, report details, requirements, and the CAT note are saved separately for that exact year–term combination. Blank fields stay blank and do not inherit values from the school profile or another term. The current term is what parents see first.</p>
+      <p className="text-sm text-muted">Choose an academic year and term below before editing. Dates, report details, greeting, requirements, and the CAT note are saved separately for that exact year–term combination. Blank fields stay blank and do not inherit values from the school profile or another term. The current term is what parents see first.</p>
       <div className="grid gap-2 sm:grid-cols-2">
         <label className="text-sm font-semibold">Academic year<select className={`${inputClass} mt-1`} value={yearId} onChange={(event) => { setYearId(event.target.value); load(event.target.value, termId); }}>
           {ws.years.map((year) => <option key={year.id} value={year.id}>{year.name}</option>)}
@@ -1094,6 +1115,7 @@ function CalendarCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "refre
       </div>
       <label className="block text-sm">Report title for this term<input className={`${inputClass} mt-1`} value={title} onChange={(event) => setTitle(event.target.value)} /></label>
       <label className="block text-sm">Requirements for this term<textarea className={`${inputClass} mt-1 h-16 py-2`} value={requirements} onChange={(event) => setRequirements(event.target.value)} /></label>
+      <label className="block text-sm">Greeting on report cards for this term<textarea className={`${inputClass} mt-1 h-16 py-2`} value={greeting} onChange={(event) => setGreeting(event.target.value)} placeholder="Example: JS Teachers wish you a Merry Christmas and a Happy New Year!" /></label>
       <label className="block text-sm font-semibold">CAT note for {ws.terms.find((term) => term.id === termId)?.name ?? "this term"} {ws.years.find((year) => year.id === yearId)?.name ?? ""}<textarea className={`${inputClass} mt-1 h-16 py-2`} value={catNote} onChange={(event) => setCatNote(event.target.value)} placeholder="Example: CAT 1 is the end-of-term examination" /></label>
       <div className="flex flex-wrap gap-2">
         <button className={btnClass} type="submit">Save these dates</button>
@@ -1174,7 +1196,7 @@ function ProfileCard({ profile, flash, refresh }: { profile: Profile; flash: Gat
       catch (error) { flash(errText(error), true); }
     }}>
       <h2 className="font-serif text-xl text-navy">Report card and school details</h2>
-      <p className="text-sm text-muted">What you save here is what prints between the two logos. CAT notes are managed separately for each year and term in Term dates. The primary and backup report domains and visible report-link setting are in Advanced report layout → Links &amp; domains. For crisp printing, use an original PNG or JPEG at least 800 pixels wide (up to 1 MB).</p>
+      <p className="text-sm text-muted">What you save here is what prints between the two logos. CAT notes, greetings and requirements are managed separately for each year and term in Term dates. The report domains and visible report-link settings are in Advanced report layout → Links &amp; domains. For crisp printing, use an original PNG or JPEG at least 800 pixels wide (up to 1 MB).</p>
       <div className="flex items-center gap-3">
         <img src={form.logoData || "/logo.png"} alt="" className="size-16 rounded-full bg-white object-contain" />
         <label className="text-sm">Replace logo
@@ -1201,13 +1223,7 @@ function ProfileCard({ profile, flash, refresh }: { profile: Profile; flash: Gat
       <label className="block text-sm">Vision (prints under the school name)
         <textarea className={`${inputClass} mt-1 h-20 py-2`} value={form.vision} onChange={(event) => setForm({ ...form, vision: event.target.value })} />
       </label>
-      <label className="block text-sm">Next-term requirements
-        <textarea className={`${inputClass} mt-1 h-16 py-2`} value={form.requirements} onChange={(event) => setForm({ ...form, requirements: event.target.value })} />
-      </label>
       <div className="grid gap-3 sm:grid-cols-3"><label className="text-sm">Term 1 display colour<input className="mt-1 block h-10 w-full" type="color" value={form.term1Color || "#1d4e89"} onChange={(event) => setForm({ ...form, term1Color: event.target.value })} /></label><label className="text-sm">Term 2 display colour<input className="mt-1 block h-10 w-full" type="color" value={form.term2Color || "#9a7430"} onChange={(event) => setForm({ ...form, term2Color: event.target.value })} /></label><label className="text-sm">Term 3 display colour<input className="mt-1 block h-10 w-full" type="color" value={form.term3Color || "#1f7a4d"} onChange={(event) => setForm({ ...form, term3Color: event.target.value })} /></label></div>
-      <label className="block text-sm">Greeting on the report
-        <input className={`${inputClass} mt-1`} value={form.greeting} onChange={(event) => setForm({ ...form, greeting: event.target.value })} />
-      </label>
       <label className="block text-sm">Note to the learner
         <input className={`${inputClass} mt-1`} value={form.homeNote} onChange={(event) => setForm({ ...form, homeNote: event.target.value })} />
       </label>

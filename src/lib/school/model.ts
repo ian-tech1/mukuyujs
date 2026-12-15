@@ -95,10 +95,15 @@ export type Profile = {
   reportPointsColor?: string;
   reportLevelsColor?: string;
   reportPositionColor?: string;
+  reportCatPositionColor?: string;
+  underlineCatPositions?: boolean;
+  catPositionLineStyle?: "solid" | "double" | "dashed" | "dotted";
   reportLevelColors?: Record<string, string>;
   reportPrimaryDomain?: string;
   reportBackupDomain?: string;
   showReportLinksOnCard?: boolean;
+  showReportPrimaryLink?: boolean;
+  showReportBackupLink?: boolean;
   whatsappGroupEnabled: boolean;
   whatsappGroupUrl: string;
   whatsappGroupLabel: string;
@@ -155,6 +160,7 @@ export type TermDate = {
   reportTitle: string;
   requirements: string;
   catNote: string;
+  greeting: string;
 };
 export type Assignment = {
   id: string;

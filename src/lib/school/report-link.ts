@@ -38,6 +38,11 @@ export function reportLinks(primary: string, backup: string, code: string, origi
   return links;
 }
 
+/** Filter card URLs by the saved visibility settings without changing QR or email links. */
+export function selectReportCardLinks(links: string[], showPrimary = true, showBackup = true) {
+  return links.filter((_, index) => index === 0 ? showPrimary : showBackup);
+}
+
 export function reportLinksEmailText(primary: string, backup: string, code: string, label = "Report") {
   const links = reportLinks(primary, backup, code);
   return `${label}: ${links[0]}\n${label} (backup): ${links[1] ?? links[0]}`;

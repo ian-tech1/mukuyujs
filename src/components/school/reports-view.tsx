@@ -20,7 +20,7 @@ export function ReportsView({ ws, flash, refresh, beginActivity }: Gate) {
   const allExams = [...ws.exams].sort((a, b) => a.sort - b.sort);
   const period = useSchoolPeriod(ws);
   const reportExamChoices = useMemo(() => buildReportExamChoices(period.yearId, ws.terms, allExams, ws.termAssessments), [period.yearId, ws.terms, allExams, ws.termAssessments]);
-  const profileForPeriod = { ...ws.profile, activeYearId: period.yearId, activeTermId: period.termId, academicYear: ws.years.find((year) => year.id === period.yearId)?.name ?? ws.profile.academicYear, termName: ws.terms.find((term) => term.id === period.termId)?.name ?? ws.profile.termName, reportTitle: period.calendar?.reportTitle || ws.profile.reportTitle, catNote: period.calendar?.catNote ?? "" };
+  const profileForPeriod = { ...ws.profile, activeYearId: period.yearId, activeTermId: period.termId, academicYear: ws.years.find((year) => year.id === period.yearId)?.name ?? ws.profile.academicYear, termName: ws.terms.find((term) => term.id === period.termId)?.name ?? ws.profile.termName, reportTitle: period.calendar?.reportTitle || ws.profile.reportTitle, catNote: period.calendar?.catNote ?? "", requirements: period.calendar?.requirements ?? "", greeting: period.calendar?.greeting ?? "" };
   const [markOptions, setMarkOptions] = useState(() => ({ showMarkLevels: ws.profile.showMarkLevels !== false, showMarkPoints: Boolean(ws.profile.showMarkPoints) }));
   const configuredAssessments = ws.termAssessments.filter((item) => item.yearId === period.yearId && item.termId === period.termId);
   const activeExamIds = configuredAssessments.length ? new Set(configuredAssessments.filter((item) => item.active).map((item) => item.examId)) : null;
@@ -101,6 +101,8 @@ export function ReportsView({ ws, flash, refresh, beginActivity }: Gate) {
       termName: selectedTermName || profileForPeriod.termName,
       activeTermId: selectedTerms.at(-1)?.id ?? period.termId,
       catNote: isCurrentTerm ? period.calendar?.catNote ?? "" : "",
+      requirements: isCurrentTerm ? period.calendar?.requirements ?? "" : "",
+      greeting: isCurrentTerm ? period.calendar?.greeting ?? "" : "",
     };
     setBusy(true);
     try {

@@ -5,6 +5,7 @@ import type { Band, Decorated, Exam, Grade, Profile, ReportExtras, Stream, Subje
 import { fmt, formatReportMark } from "@/lib/school/model";
 import { remarkBody, reportFootnote } from "@/lib/school/extras";
 import { reportCardColors, reportLevelColor, reportLevelColorMap, reportMarkSegments, type ReportCardColors } from "@/lib/school/report-card-presentation";
+import { selectReportCardLinks } from "@/lib/school/report-link";
 
 export function ReportSheet({
   profile,
@@ -43,6 +44,7 @@ export function ReportSheet({
   const visibleMarkOptions = markOptions ?? { showMarkLevels: profile.showMarkLevels !== false, showMarkPoints: Boolean(profile.showMarkPoints) };
   const termColor = profile.activeTermId === "t1" ? (profile.term1Color || "#1d4e89") : profile.activeTermId === "t2" ? (profile.term2Color || "#9a7430") : (profile.term3Color || "#1f7a4d");
   const links = liveReportLinks(profile.reportPrimaryDomain || profile.publicBaseUrl, profile.reportBackupDomain || "", row.learner.publicCode || "");
+  const visibleLinks = selectReportCardLinks(links, profile.showReportPrimaryLink !== false, profile.showReportBackupLink !== false);
   const link = links[0];
   const qr = useQr(profile.showQr ? link : "");
   const logo = profile.logoData || "/logo.png";
@@ -92,7 +94,7 @@ export function ReportSheet({
               <p className="mt-1"><span className="text-muted">GENDER: </span>{row.learner.gender} <span className="ml-3 text-muted">GRADE: </span>{grade.level} <span className="ml-3 text-muted">STREAM: </span>{stream?.name}</p>
               {showDates ? <><p className="report-term-date mt-1 text-xs font-semibold text-navy">CLOSING DATE: {closing || "—"}</p><p className="report-term-date text-xs font-semibold text-navy">OPENING DATE: {opening || "—"}</p></> : null}
               <p className="mt-1 text-xs italic text-muted">{profile.catNote}</p>
-              {profile.showReportLinksOnCard !== false ? <div className="mt-1 max-w-full break-all text-[9px] leading-tight text-info" aria-label="Report card links">{links.map((url, index) => <p key={url}>{index === 0 ? null : "Backup: "}<a href={url} target="_blank" rel="noreferrer" className="underline">{url}</a></p>)}</div> : null}
+              {profile.showReportLinksOnCard !== false && visibleLinks.length ? <div className="mt-1 max-w-full break-all text-[9px] leading-tight text-info" aria-label="Report card links">{visibleLinks.map((url) => <p key={url}><a href={url} target="_blank" rel="noreferrer" className="underline">{url}</a></p>)}</div> : null}
             </div>
           </div>
           {profile.showChart ? <MiniChart subjects={subjects} exams={exams} row={row} /> : null}
@@ -164,7 +166,7 @@ export function ReportSheet({
               <div className="space-y-0.5 text-xs">
                 {exams.map((exam) => (
                   <p key={exam.id}>
-                    <NumberColorText text={`${row.streamByExam[exam.id]?.position ?? "—"} out of ${row.streamByExam[exam.id]?.outOf ?? "—"} ${row.streamByExam[exam.id]?.label ?? ""} · ${row.genderByExam[exam.id]?.position ?? "—"} out of ${row.genderByExam[exam.id]?.outOf ?? "—"} ${row.genderByExam[exam.id]?.label ?? ""} ${exam.name}`} color={reportColors.positions} />
+                    <NumberColorText text={`${row.streamByExam[exam.id]?.position ?? "—"} out of ${row.streamByExam[exam.id]?.outOf ?? "—"} ${row.streamByExam[exam.id]?.label ?? ""} · ${row.genderByExam[exam.id]?.position ?? "—"} out of ${row.genderByExam[exam.id]?.outOf ?? "—"} ${row.genderByExam[exam.id]?.label ?? ""} ${exam.name}`} color={profile.reportCatPositionColor || reportColors.positions} underline={profile.underlineCatPositions !== false} lineStyle={profile.catPositionLineStyle || "solid"} />
                   </p>
                 ))}
               </div>
@@ -217,9 +219,9 @@ function Row({ k, v, color }: { k: string; v: string; color?: string }) {
   );
 }
 
-function NumberColorText({ text, color }: { text: string; color?: string }) {
+function NumberColorText({ text, color, underline = false, lineStyle = "solid" }: { text: string; color?: string; underline?: boolean; lineStyle?: "solid" | "double" | "dashed" | "dotted" }) {
   const parts = text.split(/(\d+(?:\.\d+)?)/g);
-  return <>{parts.map((part, index) => /^\d/.test(part) && color ? <span key={index} style={{ color }}>{part}</span> : <span key={index} className="text-black">{part}</span>)}</>;
+  return <>{parts.map((part, index) => /^\d/.test(part) && color ? <span key={index} style={{ color, textDecoration: underline ? `underline ${lineStyle}` : "none", textDecorationColor: color, textUnderlineOffset: "2px" }}>{part}</span> : <span key={index} className="text-black">{part}</span>)}</>;
 }
 
 function ReportMarkValue({ value, colors, levelColors }: { value: string; colors: ReportCardColors; levelColors: Record<string, string> }) {
