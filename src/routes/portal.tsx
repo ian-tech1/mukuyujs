@@ -32,6 +32,7 @@ import { visibleViews, type Workspace } from "@/lib/school/model";
 import { parseMusicSetting, type MusicOptions } from "@/lib/school/music";
 import { normalizeWelcomeDisplay } from "@/lib/school/welcome-display";
 import { applyDisplayPreferences, applyPortalBackdropColors, DEFAULT_DISPLAY_PREFERENCES, DISPLAY_PALETTES, NATURE_BACKDROP_SCENES, NATURE_BACKDROP_SCENE_LABELS, readDisplayPreferences, saveDisplayPreferences, type LocalDisplayPreferences } from "@/lib/school/display";
+import { shouldNavigateFromPortalNavEvent } from "@/lib/school/portal-navigation";
 import { isNativeAndroidApp } from "@/lib/pwa-install";
 
 const LABELS: Record<string, string> = {
@@ -662,11 +663,8 @@ function PortalPage() {
               type="button"
               className={`portal-nav-item flex h-14 w-full items-center rounded-xl px-4 text-left text-xl font-bold ${current === item ? "portal-nav-item-active text-paper" : "text-paper/90"}`}
               aria-current={current === item ? "page" : undefined}
-              onPointerDown={(event) => {
-                if (event.pointerType) navigateToView(item);
-              }}
               onClick={(event) => {
-                if (event.detail === 0) navigateToView(item);
+                if (shouldNavigateFromPortalNavEvent(event.type)) navigateToView(item);
               }}
             >
               <span>{LABELS[item] ?? item}</span>
