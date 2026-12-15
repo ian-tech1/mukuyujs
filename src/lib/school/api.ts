@@ -2048,6 +2048,7 @@ export const restoreSchoolBackup = createServerFn({ method: "POST" })
     }
     const welcome = (t.welcome_page ?? [])[0];
     if (welcome) await sql`update welcome_page set title=${text(welcome,"title","Mukuyu Junior School")}, subtitle=${text(welcome,"subtitle","Learner Progress Portal")}, announcement=${text(welcome,"announcement")}, contact=${text(welcome,"contact")}, show_logo=${bool(welcome,"show_logo",true)}, logo_data=${text(welcome,"logo_data")}, background_start=${text(welcome,"background_start","#0e2a4a")}, background_end=${text(welcome,"background_end","#245b82")}, title_size=${num(welcome,"title_size",48)}, animated=${bool(welcome,"animated",true)}, music_enabled=${bool(welcome,"music_enabled")}, music_url=${text(welcome,"music_url")}, highlights=${text(welcome,"highlights")}, certification=${text(welcome,"certification","© 2026 Certified")}, footer_text=${text(welcome,"footer_text")}, appearance_json=${text(welcome,"appearance_json","{}")}, font_family=${text(welcome,"font_family","serif")}, animation_style=${text(welcome,"animation_style","aurora")}, splash_duration_seconds=${Math.max(5,Math.min(30,Math.round(num(welcome,"splash_duration_seconds",10))))} where id=1`;
+    if (welcome) await sql`update welcome_page set pwa_install_prompt_enabled=${bool(welcome,"pwa_install_prompt_enabled",true)} where id=1`;
     for (const row of t.timetable_rooms ?? []) { await sql`insert into timetable_rooms (id, name, capacity, room_type, features, active) values (${text(row,"id")}, ${text(row,"name")}, ${num(row,"capacity")}, ${text(row,"room_type")}, ${text(row,"features")}, ${bool(row,"active",true)}) on conflict (id) do update set name=excluded.name, capacity=excluded.capacity, room_type=excluded.room_type, features=excluded.features, active=excluded.active`; restored.timetableRooms++; }
     for (const row of t.learners ?? []) {
       const admission = text(row, "admission_number").trim() || await freshAdmissionNumber(sql);
@@ -3129,6 +3130,25 @@ export const saveSuperAdminAppIcon = createServerFn({ method: "POST" })
     const sql = await getSql();
     await sql`update welcome_page set app_icon_data = ${resetToDefault ? "" : data.appIconData}, updated_at = now() where id = 1`;
     return { ok: true, appIconData: resetToDefault ? "" : data.appIconData };
+  });
+
+export const getPwaInstallPopupSetting = createServerFn({ method: "GET" })
+  .handler(async () => {
+    await requireActor();
+    const sql = await getSql();
+    const rows = await sql<{ enabled: boolean }>`select pwa_install_prompt_enabled as enabled from welcome_page where id = 1`;
+    return { enabled: rows[0]?.enabled ?? true };
+  });
+
+export const savePwaInstallPopupSetting = createServerFn({ method: "POST" })
+  .validator((input: { enabled: boolean }) => input)
+  .handler(async ({ data }) => {
+    const me = await requireActor();
+    if (me.role !== "super_admin") throw new Error("Only the super admin can control the PWA install popup.");
+    if (typeof data.enabled !== "boolean") throw new Error("Choose whether the PWA install popup should be shown.");
+    const sql = await getSql();
+    await sql`update welcome_page set pwa_install_prompt_enabled = ${data.enabled}, updated_at = now() where id = 1`;
+    return { ok: true, enabled: data.enabled };
   });
 
 export const saveWelcomePage = createServerFn({ method: "POST" })

@@ -8,7 +8,7 @@ import { ACCESS_AREAS, ACCESS_GROUPS, canActorAccess, type AccessArea, type Acce
 import { DEFAULT_APPEARANCE, can, isAdmin } from "@/lib/school/model";
 import { DEFAULT_WELCOME_DISPLAY, hexToRgba, normalizeWelcomeDisplay, type WelcomeDisplayOptions } from "@/lib/school/welcome-display";
 import { applyPortalBackdropColors, DISPLAY_PALETTES, NATURE_BACKDROP_SCENE_LABELS, PORTAL_BACKDROP_THEMES } from "@/lib/school/display";
-import { addExam, addSubject, deleteSubject, addYear, changePassword, deleteStream, deleteExam, deleteYear, exportParentContacts, exportSchoolBackup, getWelcomePage, getSuperAdminAppIcon, listBackupSnapshots, restoreSchoolBackup, saveAppearance, saveBands, saveExams, saveProfile, saveSchoolName, saveReportOptions, saveStream, saveSubjects, saveTermAssessments, saveTermDate, saveWelcomePage, saveSuperAdminAppIcon, setActivePeriod, getMarkAuditHistory, saveMarkControl, saveRoleAccessPolicy, getParentLoginAudit, getPortalColorTypes, savePortalColorType, createDesktopSyncPairingCode, getDesktopSyncDevices, revokeDesktopSyncDevice, getDesktopLocalSyncChanges, applyDesktopRemoteSyncResponse, getDesktopLocalSyncConflicts, resolveDesktopLocalSyncConflict } from "@/lib/school/api";
+import { addExam, addSubject, deleteSubject, addYear, changePassword, deleteStream, deleteExam, deleteYear, exportParentContacts, exportSchoolBackup, getWelcomePage, getSuperAdminAppIcon, listBackupSnapshots, restoreSchoolBackup, saveAppearance, saveBands, saveExams, saveProfile, saveSchoolName, saveReportOptions, saveStream, saveSubjects, saveTermAssessments, saveTermDate, saveWelcomePage, saveSuperAdminAppIcon, setActivePeriod, getMarkAuditHistory, saveMarkControl, saveRoleAccessPolicy, getParentLoginAudit, getPortalColorTypes, savePortalColorType, createDesktopSyncPairingCode, getDesktopSyncDevices, revokeDesktopSyncDevice, getDesktopLocalSyncChanges, applyDesktopRemoteSyncResponse, getDesktopLocalSyncConflicts, resolveDesktopLocalSyncConflict, getPwaInstallPopupSetting, savePwaInstallPopupSetting } from "@/lib/school/api";
 import { DEFAULT_MUSIC_OPTIONS, formatPlaylistText, normalizeMusicOptions, parseMusicSetting, parsePlaylistText, type MusicOptions } from "@/lib/school/music";
 import { MusicStudioCard } from "@/components/school/music-studio";
 import { AdminAutomationCards } from "@/components/school/admin-automation-cards";
@@ -16,7 +16,7 @@ import { DEFAULT_ADMISSION_NUMBER_SETTINGS, formatAdmissionNumberExample, type A
 import { getAdmissionNumberSettings, saveAdmissionNumberSettings } from "@/lib/school/api";
 import { MAX_GZIPPED_BACKUP_BYTES, MAX_WEB_BACKUP_JSON_BYTES } from "@/lib/school/backup-format";
 import { isValidSchoolAppIconDataUrl, MAX_SCHOOL_APP_ICON_BYTES } from "@/lib/school/app-icon";
-import { isNativeAndroidApp } from "@/lib/pwa-install";
+import { isNativeAndroidApp, publishPwaInstallPromptSetting } from "@/lib/pwa-install";
 import { DEFAULT_REPORT_CARD_COLORS, defaultReportLevelColors, reportCardColors, reportLevelColorMap } from "@/lib/school/report-card-presentation";
 import { DEFAULT_REPORT_BACKUP_DOMAIN, DEFAULT_REPORT_PRIMARY_DOMAIN } from "@/lib/school/report-link";
 
@@ -57,6 +57,7 @@ export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChang
       {ws.me.role === "super_admin" ? <SchoolNameCard name={ws.profile.name} flash={flash} refresh={refresh} /> : null}
       {ws.me.role === "super_admin" ? <WelcomePageCard flash={flash} refresh={refresh} beginActivity={beginActivity} onWelcomeChange={onWelcomeChange} /> : null}
       {ws.me.role === "super_admin" ? <AppIconCard flash={flash} /> : null}
+      {ws.me.role === "super_admin" ? <PwaInstallPopupCard flash={flash} /> : null}
       {ws.me.role === "super_admin" ? <AppearanceColorsCard flash={flash} /> : null}
       {ws.me.role === "super_admin" ? <AdminAutomationCards flash={flash} /> : null}
       {ws.me.role === "super_admin" ? <WhatsAppGroupCard profile={ws.profile} flash={flash} refresh={refresh} /> : null}
@@ -602,6 +603,58 @@ function AppIconCard({ flash }: Pick<Gate, "flash">) {
     <label className="block text-sm">Upload custom app icon<input className="mt-2 block w-full text-sm" type="file" accept="image/png,.png" onChange={(event) => { uploadAppIcon(event.currentTarget.files?.[0]); event.currentTarget.value = ""; }} /></label>
     <button className={btnClass} type="submit" disabled={!loaded || saving || iconData === savedIconData}>{saving ? "Saving app icon…" : "Save app icon"}</button>
   </form>;
+}
+
+function PwaInstallPopupCard({ flash }: Pick<Gate, "flash">) {
+  const [enabled, setEnabled] = useState(true);
+  const [savedEnabled, setSavedEnabled] = useState(true);
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoaded(false);
+    setLoadError(false);
+    try {
+      const setting = await getPwaInstallPopupSetting();
+      setEnabled(setting.enabled);
+      setSavedEnabled(setting.enabled);
+    } catch (error) {
+      setLoadError(true);
+      flash(errText(error), true);
+    } finally {
+      setLoaded(true);
+    }
+  }, [flash]);
+  useEffect(() => { void load(); }, [load]);
+
+  async function save() {
+    setSaving(true);
+    try {
+      const result = await savePwaInstallPopupSetting({ data: { enabled } });
+      setEnabled(result.enabled);
+      setSavedEnabled(result.enabled);
+      publishPwaInstallPromptSetting(result.enabled);
+      flash(`PWA installation popup ${result.enabled ? "enabled" : "disabled"} for the school.`);
+    } catch (error) {
+      flash(errText(error), true);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <section className="space-y-3 rounded-md border border-line bg-card p-4" aria-labelledby="pwa-install-popup-title">
+    <div>
+      <h2 id="pwa-install-popup-title" className="font-serif text-xl text-navy">PWA installation popup</h2>
+      <p className="mt-1 text-sm text-muted">Super Admin only. This school-wide setting controls the prompt inviting users to install the portal as an app. When disabled, both the popup and its install shortcut button are hidden; update notices for already-installed apps are not affected. Other users receive the setting the next time they open the portal.</p>
+    </div>
+    {loadError ? <div role="alert" className="rounded-md border border-rose-300 bg-rose-50 p-3 text-sm text-rose-900">The PWA popup setting could not be loaded, so saving is disabled. <button className={btnGhost} type="button" onClick={() => void load()}>Retry</button></div> : null}
+    <label className="flex items-start gap-3 rounded-lg border border-line bg-paper p-3 text-sm">
+      <input className="mt-1 size-4" type="checkbox" checked={enabled} disabled={!loaded || saving || loadError} onChange={(event) => setEnabled(event.target.checked)} />
+      <span><strong className="block text-navy">Show the PWA download/install popup</strong><span className="block text-xs text-muted">Enabled by default. Turn this off to stop the app-download invitation from appearing across the school portal.</span></span>
+    </label>
+    <button className={btnClass} type="button" disabled={!loaded || saving || loadError || enabled === savedEnabled} onClick={() => void save()}>{saving ? "Saving setting…" : "Save PWA popup setting"}</button>
+  </section>;
 }
 
 type WelcomeForm = { title: string; subtitle: string; announcement: string; contact: string; logoData: string; backgroundStart: string; backgroundEnd: string; titleSize: number; fontFamily: string; animationStyle: string; animated: boolean; musicEnabled: boolean; musicUrl: string; highlights: string; certification: string; footerText: string; paragraphColoursEnabled: boolean; paragraphColourInterval: number; splashDurationSeconds: number; portalBackgroundDurationSeconds: number; display: WelcomeDisplayOptions };
