@@ -92,7 +92,7 @@ export function ReportSheet({
               <p className="mt-1"><span className="text-muted">GENDER: </span>{row.learner.gender} <span className="ml-3 text-muted">GRADE: </span>{grade.level} <span className="ml-3 text-muted">STREAM: </span>{stream?.name}</p>
               {showDates ? <><p className="report-term-date mt-1 text-xs font-semibold text-navy">CLOSING DATE: {closing || "—"}</p><p className="report-term-date text-xs font-semibold text-navy">OPENING DATE: {opening || "—"}</p></> : null}
               <p className="mt-1 text-xs italic text-muted">{profile.catNote}</p>
-              {profile.showReportLinksOnCard !== false ? <div className="mt-1 max-w-full break-all text-[9px] leading-tight text-info" aria-label="Report card links">{links.map((url, index) => <p key={url}>{index === 0 ? "Primary" : "Backup"}: <a href={url} target="_blank" rel="noreferrer" className="underline">{url}</a></p>)}</div> : null}
+              {profile.showReportLinksOnCard !== false ? <div className="mt-1 max-w-full break-all text-[9px] leading-tight text-info" aria-label="Report card links">{links.map((url, index) => <p key={url}>{index === 0 ? null : "Backup: "}<a href={url} target="_blank" rel="noreferrer" className="underline">{url}</a></p>)}</div> : null}
             </div>
           </div>
           {profile.showChart ? <MiniChart subjects={subjects} exams={exams} row={row} /> : null}

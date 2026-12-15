@@ -196,8 +196,8 @@ export function ReportsView({ ws, flash, refresh, beginActivity }: Gate) {
           {canDownload ? <button className={btnGhost} type="button" disabled={!current} onClick={async () => {
             if (!current) return;
             const links = liveReportLinks(ws.profile.reportPrimaryDomain || ws.profile.publicBaseUrl, ws.profile.reportBackupDomain || "", current.learner.publicCode);
-            const text = `Primary report link: ${links[0]}\nBackup report link: ${links[1] ?? links[0]}`;
-            try { await navigator.clipboard.writeText(text); flash("Primary and backup report links copied."); }
+            const text = `Report link: ${links[0]}\nBackup report link: ${links[1] ?? links[0]}`;
+            try { await navigator.clipboard.writeText(text); flash("Report and backup links copied."); }
             catch { flash(text); }
           }}>Copy report links</button> : null}
           {canDownload ? <button className={`${btnGhost} print-action-button`} type="button" disabled={!current} onClick={() => window.print()}>Print this card</button> : null}

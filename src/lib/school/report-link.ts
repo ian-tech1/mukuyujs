@@ -40,5 +40,5 @@ export function reportLinks(primary: string, backup: string, code: string, origi
 
 export function reportLinksEmailText(primary: string, backup: string, code: string, label = "Report") {
   const links = reportLinks(primary, backup, code);
-  return `${label} (primary): ${links[0]}\n${label} (backup): ${links[1] ?? links[0]}`;
+  return `${label}: ${links[0]}\n${label} (backup): ${links[1] ?? links[0]}`;
 }

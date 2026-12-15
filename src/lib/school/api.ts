@@ -1351,7 +1351,7 @@ async function schoolPortalUrl(sql: Awaited<ReturnType<typeof getSql>>) {
 
 async function schoolPortalEmailFooter(sql: Awaited<ReturnType<typeof getSql>>) {
   const { primary, backup } = await schoolPortalDomains(sql);
-  return `Primary portal: ${primary}\nBackup portal (use if the primary is unavailable): ${backup}`;
+  return `Portal: ${primary}\nBackup portal (use if the first link is unavailable): ${backup}`;
 }
 
 async function parentReportLinks(sql: Awaited<ReturnType<typeof getSql>>, parentUserId: string) {
