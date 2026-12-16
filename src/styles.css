@@ -2027,6 +2027,12 @@ html[data-portal-motion="reduced"] .portal-opening-link .portal-loading-card::af
 .portal-loading-tab-opening[data-activity-view="settings"],
 .portal-loading-action-feedback[data-activity-view="students-progress"],
 .portal-loading-tab-opening[data-activity-view="students-progress"] { --activity-glow-a: rgba(35, 193, 158, .3); --activity-glow-b: rgba(93, 110, 224, .2); --activity-glow-c: rgba(220, 119, 203, .17); }
+.portal-loading-action-feedback[data-activity-view="notifications"],
+.portal-loading-tab-opening[data-activity-view="notifications"] { --activity-glow-a: rgba(42, 168, 225, .34); --activity-glow-b: rgba(72, 104, 226, .22); --activity-glow-c: rgba(255, 201, 84, .18); }
+.portal-loading-action-feedback[data-activity-view="newsletters"],
+.portal-loading-tab-opening[data-activity-view="newsletters"] { --activity-glow-a: rgba(224, 91, 168, .32); --activity-glow-b: rgba(131, 88, 221, .22); --activity-glow-c: rgba(255, 180, 88, .18); }
+.portal-loading-action-feedback[data-activity-view="textbooks"],
+.portal-loading-tab-opening[data-activity-view="textbooks"] { --activity-glow-a: rgba(42, 188, 153, .32); --activity-glow-b: rgba(46, 139, 205, .2); --activity-glow-c: rgba(242, 210, 104, .18); }
 
 @media (prefers-reduced-motion: reduce) {
   .welcome-hero::before,

@@ -32,7 +32,7 @@ import { visibleViews, type Workspace } from "@/lib/school/model";
 import { parseMusicSetting, type MusicOptions } from "@/lib/school/music";
 import { normalizeWelcomeDisplay } from "@/lib/school/welcome-display";
 import { applyDisplayPreferences, applyPortalBackdropColors, DEFAULT_DISPLAY_PREFERENCES, DISPLAY_PALETTES, NATURE_BACKDROP_SCENES, NATURE_BACKDROP_SCENE_LABELS, readDisplayPreferences, saveDisplayPreferences, type LocalDisplayPreferences } from "@/lib/school/display";
-import { shouldNavigateFromPortalNavEvent } from "@/lib/school/portal-navigation";
+import { shouldNavigateFromPortalNavEvent, shouldShowPortalTabOpeningBackground } from "@/lib/school/portal-navigation";
 import { isNativeAndroidApp } from "@/lib/pwa-install";
 
 const LABELS: Record<string, string> = {
@@ -54,26 +54,6 @@ const LABELS: Record<string, string> = {
   results: "My results",
   textbooks: "Textbooks",
 };
-
-const MAIN_TAB_OPENING_VIEWS = new Set([
-  "home",
-  "learners",
-  "marks",
-  "timetable",
-  "services",
-  "parent-feedback",
-  "analysis",
-  "reports",
-  "marklists",
-  "students-progress",
-  "staff",
-  "mail",
-  "notifications",
-  "newsletters",
-  "settings",
-  "results",
-  "textbooks",
-]);
 
 const ACTIVITY_NOTES: Record<string, string> = {
   home: "Gathering schoolwide results, learner counts and progress.",
@@ -172,6 +152,7 @@ function PortalPage() {
   const [backdropScene, setBackdropScene] = useState(0);
   const [backdropTheme, setBackdropTheme] = useState("auto-sections");
   const [tabOpeningBackgroundsEnabled, setTabOpeningBackgroundsEnabled] = useState(true);
+  const [tabOpeningSettingsLoaded, setTabOpeningSettingsLoaded] = useState(false);
   const [systemReducedMotion, setSystemReducedMotion] = useState(false);
   const [activityMessage, setActivityMessage] = useState("");
   const displayControlsRef = useRef<HTMLDivElement>(null);
@@ -394,13 +375,17 @@ function PortalPage() {
       setDashboardPanelColorsEnabled(normalizeWelcomeDisplay(settings.display).dashboardPanelColorsEnabled);
       setBackdropTheme(settings.appearance.backdropTheme || "auto-sections");
       setTabOpeningBackgroundsEnabled(settings.appearance.tabOpeningBackgrounds !== false);
+      setTabOpeningSettingsLoaded(true);
       setStaffMusic({ enabled: Boolean(settings.musicEnabled), url: settings.musicUrl || "", options: music.options });
       document.documentElement.dataset.schoolAppearance = JSON.stringify(settings.appearance);
       document.documentElement.dataset.portalTextContrast = settings.appearance.autoTextContrast === false ? "off" : "on";
       document.documentElement.dataset.portalTextCycle = settings.appearance.textColorCycle === false ? "off" : "on";
       applyDisplayPreferences(readDisplayPreferences());
       applyPortalBackdropColors(settings.appearance);
-    }).catch(() => undefined);
+    }).catch(() => {
+      setTabOpeningBackgroundsEnabled(true);
+      setTabOpeningSettingsLoaded(true);
+    });
   }, [loadLocalWorkspace, refresh, navigate]);
 
   useEffect(() => {
@@ -638,7 +623,13 @@ function PortalPage() {
       if (open) closeNavigationDrawer();
       return;
     }
-    const showTabOpeningBackground = tabOpeningBackgroundsEnabled && MAIN_TAB_OPENING_VIEWS.has(item);
+    const showTabOpeningBackground = shouldShowPortalTabOpeningBackground({
+      view: item,
+      currentView: current,
+      enabled: tabOpeningBackgroundsEnabled,
+      settingsLoaded: tabOpeningSettingsLoaded,
+      reducedMotion: systemReducedMotion,
+    });
     if (showTabOpeningBackground) {
       flushSync(() => setTabOpeningView(item));
     }

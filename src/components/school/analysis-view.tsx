@@ -6,7 +6,7 @@ import { errText } from "@/components/school/error-text";
 import { logoDataUrl } from "@/lib/school/brand";
 import { writeXlsxFromMatrix } from "@/lib/school/sheet";
 import { downloadMeritListPdf, downloadSubjectLevelMeritListPdf, type MeritPdfAnalytics } from "@/lib/school/pdf";
-import { rankMeritRows, selectMeritExportRows, totalMarksForMode } from "@/lib/school/analysis-merit-rows";
+import { firstRankByScore, rankMeritRows, selectMeritExportRows, totalMarksForMode } from "@/lib/school/analysis-merit-rows";
 import { summarizeLearnersByLevel } from "@/lib/school/analysis-level-distribution";
 import { PeriodBar } from "@/components/school/period-bar";
 import { useSchoolPeriod } from "@/components/school/use-school-period";
@@ -328,9 +328,10 @@ export function AnalysisView({ ws, flash }: Gate) {
   };
   const downloadRows = selectMeritExportRows(rankedAll, exportSettings.includeUnmarked);
   const downloadLevelDistribution = summarizeLearnersByLevel(downloadRows.map((row) => ({ level: row.level, gender: row.learner.gender })));
+  const downloadRankByScore = firstRankByScore(downloadRows, valueOf);
   const downloadRankOf = (row: Decorated) => {
     const score = valueOf(row);
-    return score == null ? "—" : String(downloadRows.findIndex((item) => valueOf(item) === score) + 1);
+    return score == null ? "—" : String(downloadRankByScore.get(score) ?? "—");
   };
   const downloadStreamSummary = streams.map((stream) => {
     const group = downloadRows.filter((row) => row.learner.streamId === stream.id);

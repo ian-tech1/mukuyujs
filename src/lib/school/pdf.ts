@@ -115,7 +115,9 @@ function drawReportMarkSegments(doc: import("jspdf").jsPDF, value: string, x: nu
 export async function downloadReportPdf(fileName: string, pages: DrawInput[], orientation: "landscape" | "portrait" = "landscape") {
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ orientation, unit: "mm", format: "a4" });
-  pages.forEach((page, index) => {
+  for (const [index, page] of pages.entries()) {
+    // Let the browser paint progress and respond to input during large class exports.
+    if (index > 0 && index % 4 === 0) await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
     if (index) doc.addPage();
     if (orientation === "portrait") {
       const scaleX = doc.internal.pageSize.getWidth() / 297;
@@ -127,7 +129,7 @@ export async function downloadReportPdf(fileName: string, pages: DrawInput[], or
     } else {
       drawReport(doc, page);
     }
-  });
+  }
   doc.save(fileName);
 }
 
