@@ -54,6 +54,7 @@ export function extrasFor(
   termId: string,
   subjects: Subject[],
   exams: Exam[],
+  learnerMarks: Mark[] = ws.marks,
 ): ReportExtras {
   const initials: Record<string, string> = {};
   for (const subject of subjects) {
@@ -68,10 +69,10 @@ export function extrasFor(
   }
   const prev = previousPeriod(ws.years, ws.terms, yearId, termId);
   const pathway = ws.pathwayScores.find((item) => item.learnerId === learner.id && item.yearId === yearId && item.termId === termId);
-  const pathwayEstimate = calculatePathwayEstimate({ learnerId: learner.id, marks: ws.marks, subjects: ws.subjects, grades: ws.grades, placements: ws.placements });
+  const pathwayEstimate = calculatePathwayEstimate({ learnerId: learner.id, marks: learnerMarks, subjects: ws.subjects, grades: ws.grades, placements: ws.placements });
   return {
     initials,
-    previousMean: prev ? meanForPeriod(learner, ws.marks, prev.yearId, prev.termId, subjects, exams, ws.bands) : null,
+    previousMean: prev ? meanForPeriod(learner, learnerMarks, prev.yearId, prev.termId, subjects, exams, ws.bands) : null,
     termNote: ws.termNotes.find((note) => note.learnerId === learner.id && note.yearId === yearId && note.termId === termId) ?? null,
     customRemarks,
     pathwayScores: pathway ? { artsSports: pathway.artsSports, socialSciences: pathway.socialSciences, stem: pathway.stem } : null,
