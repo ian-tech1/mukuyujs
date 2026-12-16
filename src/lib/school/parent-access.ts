@@ -5,6 +5,30 @@ export function normalizeParentEmail(value: string) {
   return value.trim().toLowerCase();
 }
 
+export type GuardianContact = { name: string; phone: string; email?: string | null };
+
+function normalizeGuardianName(value: string) {
+  return normalizeLearnerName(value).replace(/^(?:mr|mrs|ms|miss|dr|rev)\s+/, "");
+}
+
+function normalizePhone(value: string) {
+  const digits = value.replace(/\D/g, "");
+  return digits.startsWith("265") && digits.length === 12 ? `0${digits.slice(3)}` : digits;
+}
+
+/** A learner-name match alone must never authorize a parent-to-learner link. */
+export function matchesGuardianContact(input: { parentName: string; phoneNumber: string; email: string }, contacts: GuardianContact[]) {
+  const parentName = normalizeGuardianName(input.parentName);
+  const parentPhone = normalizePhone(input.phoneNumber);
+  if (parentName.length < 2 || parentPhone.length < 6) return false;
+
+  return contacts.some((contact) => {
+    if (normalizeGuardianName(contact.name) !== parentName || normalizePhone(contact.phone) !== parentPhone) return false;
+    const recordedEmail = contact.email?.trim();
+    return !recordedEmail || normalizeParentEmail(recordedEmail) === normalizeParentEmail(input.email);
+  });
+}
+
 export function normalizeLearnerName(value: string) {
   return value
     .normalize("NFKD")

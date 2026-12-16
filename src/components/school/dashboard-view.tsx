@@ -496,10 +496,15 @@ export function DashboardView({ ws: sourceWs, refresh, flash, beginActivity, unr
                 <XAxis dataKey="name" tick={{ fill: "#6b6258", fontSize: 12 }} />
                 <YAxis domain={[0, 100]} tick={{ fill: "#6b6258", fontSize: 12 }} />
                 <Tooltip />
-                <Bar dataKey="mean" fill="#1d4e89" radius={3} />
+              <Bar dataKey="mean" fill="#1d4e89" radius={3} />
               </BarChart>
             </ResponsiveContainer>
           </div>
+          <table className="sr-only">
+            <caption>{focusGrade?.grade.name ?? "Grade"} subject means</caption>
+            <thead><tr><th scope="col">Subject</th><th scope="col">Mean</th></tr></thead>
+            <tbody>{chart.map((item) => <tr key={item.name}><th scope="row">{item.name}</th><td>{fmt(item.mean)}</td></tr>)}</tbody>
+          </table>
         </article>
         <article className="rounded-md border border-line bg-card p-4 shadow-card">
           <h2 className="font-serif text-xl text-navy">Leading learner</h2>

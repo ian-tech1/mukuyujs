@@ -15,6 +15,7 @@ import { canActorAccess } from "@/lib/school/role-access";
 import { bandFor, buildBoards, decorate, fmt, meanOf, periodMarks, sortByPerformance, type Decorated, learnersForYear } from "@/lib/school/model";
 import { rankSubjectsByMean } from "@/lib/school/subject-position";
 import { reportLevelColor } from "@/lib/school/report-card-presentation";
+import { spreadsheetCsvCell } from "@/lib/school/csv";
 
 function notifyDownloadReady() {
   window.dispatchEvent(new Event("mukuyu-download-ready"));
@@ -118,7 +119,6 @@ export function AnalysisView({ ws, flash }: Gate) {
   function download() {
     if (!canDownload) return;
     const header = ["Position", "Roll", "Admission Number", "Name", "Gender", "Stream", ...subjects.map((subject) => subject.shortName), "Mean", "Total Points", "Total Marks", "Level"];
-    const csvCell = (value: unknown) => `"${String(value ?? "").replaceAll('"', '""').replaceAll("\r", " ").replaceAll("\n", " ")}"`;
     const lines = downloadRows.map((row) => {
       const stream = ws.streams.find((item) => item.id === row.learner.streamId)?.name ?? "";
       const scores = subjects.map((subject) => {
@@ -126,12 +126,12 @@ export function AnalysisView({ ws, flash }: Gate) {
         const score = currentMode === "avg" ? cell?.avg : cell?.byExam[currentMode];
         return score == null ? "" : score.toFixed(2);
       });
-      return [downloadRankOf(row), row.learner.roll, row.learner.admissionNumber ?? "", row.learner.fullName, row.learner.gender, stream, ...scores, valueOf(row)?.toFixed(2) ?? "", row.totalPoints ?? "", totalMarksForMode(row, currentMode) ?? "", row.level ?? ""].map(csvCell).join(",");
+      return [downloadRankOf(row), row.learner.roll, row.learner.admissionNumber ?? "", row.learner.fullName, row.learner.gender, stream, ...scores, valueOf(row)?.toFixed(2) ?? "", row.totalPoints ?? "", totalMarksForMode(row, currentMode) ?? "", row.level ?? ""].map(spreadsheetCsvCell).join(",");
     });
     // Keep the learner table rectangular: the header is first and each learner is one complete CSV row.
-    const metadata = [["School", ws.profile.name], ["Report", meritTitle], ["Period", meritPeriod]].map((row) => row.map(csvCell).join(","));
-    const streamLines = ["", ["STREAM PERFORMANCE SUMMARY", "", "", ""].map(csvCell).join(","), ["Stream", "Learners", "Mean", "Top learner"].map(csvCell).join(","), ...downloadStreamSummary.map((item) => [item.name, item.learnerCount, item.meanLabel, item.topLearner].map(csvCell).join(","))];
-    const blob = new Blob(["\uFEFF" + [header.map(csvCell).join(","), ...lines, ...metadata, ...streamLines].join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" });
+    const metadata = [["School", ws.profile.name], ["Report", meritTitle], ["Period", meritPeriod]].map((row) => row.map(spreadsheetCsvCell).join(","));
+    const streamLines = ["", ["STREAM PERFORMANCE SUMMARY", "", "", ""].map(spreadsheetCsvCell).join(","), ["Stream", "Learners", "Mean", "Top learner"].map(spreadsheetCsvCell).join(","), ...downloadStreamSummary.map((item) => [item.name, item.learnerCount, item.meanLabel, item.topLearner].map(spreadsheetCsvCell).join(","))];
+    const blob = new Blob(["\uFEFF" + [header.map(spreadsheetCsvCell).join(","), ...lines, ...metadata, ...streamLines].join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" });
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
     link.download = `${grade?.name ?? "class"}-${currentMode}-merit.csv`;

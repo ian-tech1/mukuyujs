@@ -18,7 +18,7 @@ import { DEFAULT_ADMISSION_NUMBER_SETTINGS, normalizeAdmissionNumberSettings, va
 import { DEFAULT_ROLE_ACCESS, normalizeRoleAccess, canActorAccess, type RoleAccessPolicy } from "@/lib/school/role-access";
 import { normalizeReportCode, resolveReportCode } from "@/lib/school/report-code";
 import { buildReportExamChoices, filterReportMarksToGrade, remapMarksForReport, reportExamLabel, validateReportExamSelection } from "@/lib/school/report-period";
-import { isValidParentEmail, matchLearnerName, normalizeLearnerName, normalizeParentEmail } from "@/lib/school/parent-access";
+import { isValidParentEmail, matchLearnerName, matchesGuardianContact, normalizeLearnerName, normalizeParentEmail } from "@/lib/school/parent-access";
 import { resolveSubjectHeader } from "@/lib/school/subject-header";
 import { reportCardColors } from "@/lib/school/report-card-presentation";
 import { DEFAULT_REPORT_BACKUP_DOMAIN, DEFAULT_REPORT_PRIMARY_DOMAIN, normalizeReportDomain, reportLinksEmailText } from "@/lib/school/report-link";
@@ -578,6 +578,10 @@ export const requestParentLoginCode = createServerFn({ method: "POST" })
       const learners = await sql<{ id: string; fullName: string }>`select id, full_name as "fullName" from learners where status = 'active'`;
       if (!learners.length) return { matched: false, reason: "roster_unavailable" as const };
       matched = matchLearnerName(learnerName, learners);
+      if (matched) {
+        const contacts = await sql<{ name: string; phone: string; email: string }>`select name, phone, email from guardian_contacts where learner_id = ${matched.id}`;
+        if (!matchesGuardianContact({ parentName, phoneNumber, email }, contacts)) return { matched: false, reason: "access_unavailable" as const };
+      }
     } catch {
       return { matched: false, reason: "database_unavailable" as const };
     }
@@ -611,6 +615,11 @@ export const verifyParentLoginCode = createServerFn({ method: "POST" })
       }
       const linkedLearners = await tx<{ id: string }>`select id from learners where id = any(${challenge.learner_ids}::text[]) and status = 'active'`;
       if (linkedLearners.length !== 1) {
+        await tx`update parent_login_codes set consumed_at = now() where id = ${challenge.id}`;
+        return null;
+      }
+      const guardianContacts = await tx<{ name: string; phone: string; email: string }>`select name, phone, email from guardian_contacts where learner_id = ${linkedLearners[0].id}`;
+      if (!matchesGuardianContact({ parentName: challenge.parent_name, phoneNumber: challenge.parent_phone ?? "", email }, guardianContacts)) {
         await tx`update parent_login_codes set consumed_at = now() where id = ${challenge.id}`;
         return null;
       }
@@ -2164,12 +2173,10 @@ export const getPublicReport = createServerFn({ method: "GET" })
     const sql = await getSql();
     const roleAccess = await readRoleAccess(sql);
     if (!canActorAccess(roleAccess, "qr_guest", "reports", "view")) return { status: "disabled" as const };
-    const numericValue = Number(code);
-    const numericRoll = /^\d+$/.test(code) && Number.isSafeInteger(numericValue) && numericValue <= 2_147_483_647 ? numericValue : null;
     const learnerRows = await sql<Learner>`
       select id, roll, full_name as "fullName", gender, grade_id as "gradeId", stream_id as "streamId", status, public_code as "publicCode", admission_number as "admissionNumber", cohort_year as "cohortYear"
-      from learners where status = 'active' and (public_code = ${code} or (${numericRoll}::int is not null and roll = ${numericRoll}))
-      order by case when public_code = ${code} then 0 else 1 end limit 2`;
+      from learners where status = 'active' and public_code = ${code}
+      limit 2`;
     const learner = resolveReportCode(learnerRows, code);
     if (!learner) return null;
     const profileRows = await sql<{
@@ -3526,6 +3533,11 @@ export const saveTimetableEntry = createServerFn({ method: "POST" })
     const locked = Boolean(data.locked);
     const sql = await getSql();
     await ensureTimetableDraft(sql, data.yearId, data.termId);
+    if (data.id) {
+      const current = await sql<{ year_id: string; term_id: string }>`select year_id, term_id from timetable_entries where id = ${data.id}`;
+      if (!current[0]) throw new Error("Timetable entry not found.");
+      await ensureTimetableDraft(sql, current[0].year_id, current[0].term_id);
+    }
     const periodRows = await sql<{ id: string; sort: number; is_break: boolean; label: string; start_time: string }>`select id, sort, is_break, label, start_time from timetable_periods where year_id = ${data.yearId} and term_id = ${data.termId} order by sort`;
     const periodIndex = periodRows.findIndex((period) => period.id === data.periodId);
     const blockPeriods = periodRows.slice(periodIndex, periodIndex + blockLength);
@@ -3598,13 +3610,23 @@ export const saveTimetableEntry = createServerFn({ method: "POST" })
     const classStreamIds = (await sql<{ id: string }>`select id from streams where grade_id = ${data.gradeId}`).map((stream) => stream.id);
     if (unavailable.some((item) => (item.level || "off") === "off" && blockPeriods.some((period) => period.id === item.period_id) && ((item.entity_type === "teacher" && item.entity_id === data.teacherUserId) || (item.entity_type === "grade" && item.entity_id === data.gradeId) || (item.entity_type === "stream" && (item.entity_id === streamId || (streamId === null && classStreamIds.includes(item.entity_id)))) || (item.entity_type === "room" && item.entity_id === roomRecord[0]?.id) || (item.entity_type === "subject" && item.entity_id === data.subjectId)))) throw new Error("This lesson overlaps a teacher, class, stream, room, or subject off-time.");
     if (data.id) {
-      const existing = await sql`select id from timetable_entries where id = ${data.id}`;
-      if (!existing[0]) throw new Error("Timetable entry not found.");
-      await sql`update timetable_entries set year_id = ${data.yearId}, term_id = ${data.termId}, day_of_week = ${dayOfWeek}, period_id = ${data.periodId}, grade_id = ${data.gradeId}, stream_id = ${streamId}, subject_id = ${data.subjectId}, teacher_user_id = ${data.teacherUserId}, room = ${room}, notes = ${notes}, block_length = ${blockLength}, locked = ${locked}, updated_at = now() where id = ${data.id}`;
+      await sql.transaction(async (tx) => {
+        const existing = await tx<{ year_id: string; term_id: string }>`select year_id, term_id from timetable_entries where id = ${data.id} for update`;
+        if (!existing[0]) throw new Error("Timetable entry not found.");
+        const scopes = [
+          { yearId: existing[0].year_id, termId: existing[0].term_id },
+          { yearId: data.yearId, termId: data.termId },
+        ].sort((left, right) => `${left.yearId}:${left.termId}`.localeCompare(`${right.yearId}:${right.termId}`));
+        for (const scope of scopes) await ensureTimetableDraft(tx, scope.yearId, scope.termId);
+        await tx`update timetable_entries set year_id = ${data.yearId}, term_id = ${data.termId}, day_of_week = ${dayOfWeek}, period_id = ${data.periodId}, grade_id = ${data.gradeId}, stream_id = ${streamId}, subject_id = ${data.subjectId}, teacher_user_id = ${data.teacherUserId}, room = ${room}, notes = ${notes}, block_length = ${blockLength}, locked = ${locked}, updated_at = now() where id = ${data.id}`;
+      });
       return { ok: true, id: data.id };
     }
     const id = newId("tte");
-    await sql`insert into timetable_entries (id, year_id, term_id, day_of_week, period_id, grade_id, stream_id, subject_id, teacher_user_id, room, notes, block_length, locked, created_by) values (${id}, ${data.yearId}, ${data.termId}, ${dayOfWeek}, ${data.periodId}, ${data.gradeId}, ${streamId}, ${data.subjectId}, ${data.teacherUserId}, ${room}, ${notes}, ${blockLength}, ${locked}, ${me.id})`;
+    await sql.transaction(async (tx) => {
+      await ensureTimetableDraft(tx, data.yearId, data.termId);
+      await tx`insert into timetable_entries (id, year_id, term_id, day_of_week, period_id, grade_id, stream_id, subject_id, teacher_user_id, room, notes, block_length, locked, created_by) values (${id}, ${data.yearId}, ${data.termId}, ${dayOfWeek}, ${data.periodId}, ${data.gradeId}, ${streamId}, ${data.subjectId}, ${data.teacherUserId}, ${room}, ${notes}, ${blockLength}, ${locked}, ${me.id})`;
+    });
     return { ok: true, id };
   });
 
@@ -4233,7 +4255,8 @@ async function captureTimetableVersion(sql: Sql, yearId: string, termId: string,
 }
 
 async function ensureTimetableDraft(sql: Sql, yearId: string, termId: string) {
-  const state = await sql`select published from timetable_state where year_id = ${yearId} and term_id = ${termId}`;
+  await sql`insert into timetable_state (year_id, term_id, published) values (${yearId}, ${termId}, false) on conflict (year_id, term_id) do nothing`;
+  const state = await sql`select published from timetable_state where year_id = ${yearId} and term_id = ${termId} for update`;
   if (state[0]?.published) throw new Error("This timetable is published and read-only. Unpublish it before making changes.");
 }
 
@@ -5016,16 +5039,26 @@ export const saveDailyAttendance = createServerFn({ method: "POST" })
   .validator((input: { date:string; yearId:string; termId:string; records:Array<{learnerId:string;status:"present"|"absent"|"late"|"excused";note?:string}> }) => input)
   .handler(async ({ data }) => {
     const me = await requireActor(); const sql = await getSql(); const assignments = await serviceAssignments(sql, me);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(data.date) || data.records.length > 500) throw new Error("Choose a valid date and a class list under 500 learners.");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(data.date) || !Array.isArray(data.records) || data.records.length > 500) throw new Error("Choose a valid date and a class list under 500 learners.");
     const written = new Set<string>();
-    for (const record of data.records) {
-      if (!new Set(["present","absent","late","excused"]).has(record.status)) throw new Error("Invalid attendance status.");
-      const learner = await sql<{gradeId:string;streamId:string}>`select grade_id as "gradeId",stream_id as "streamId" from learners where id=${record.learnerId} and status='active'`;
-      if (!learner[0] || !serviceCanStream(me, assignments, learner[0].streamId, undefined, true)) throw new Error("You do not have attendance access to one or more learners in this class.");
-      await sql`insert into daily_attendance (id,learner_id,attendance_date,year_id,term_id,grade_id,stream_id,status,note,recorded_by) values (${newId("att")},${record.learnerId},${data.date}::date,${data.yearId},${data.termId},${learner[0].gradeId},${learner[0].streamId},${record.status},${(record.note ?? "").slice(0,300)},${me.id}) on conflict (learner_id,attendance_date) do update set year_id=excluded.year_id,term_id=excluded.term_id,grade_id=excluded.grade_id,stream_id=excluded.stream_id,status=excluded.status,note=excluded.note,recorded_by=excluded.recorded_by,updated_at=now()`;
-      written.add(learner[0].streamId);
-    }
-    await writeServiceAudit(sql, me, "attendance_saved", "daily_attendance", data.date, `${data.records.length} attendance record(s) saved.`);
+    await sql.transaction(async (tx) => {
+      const resolved: Array<{ learnerId: string; gradeId: string; streamId: string; status: "present" | "absent" | "late" | "excused"; note: string }> = [];
+      const seenLearners = new Set<string>();
+      const statuses = new Set(["present", "absent", "late", "excused"]);
+      for (const record of data.records) {
+        if (!record || typeof record.learnerId !== "string" || !record.learnerId || seenLearners.has(record.learnerId)) throw new Error("Each learner can appear only once in an attendance batch.");
+        if (!statuses.has(record.status)) throw new Error("Invalid attendance status.");
+        seenLearners.add(record.learnerId);
+        const learner = await tx<{gradeId:string;streamId:string}>`select grade_id as "gradeId",stream_id as "streamId" from learners where id=${record.learnerId} and status='active'`;
+        if (!learner[0] || !serviceCanStream(me, assignments, learner[0].streamId, undefined, true)) throw new Error("You do not have attendance access to one or more learners in this class.");
+        resolved.push({ learnerId: record.learnerId, gradeId: learner[0].gradeId, streamId: learner[0].streamId, status: record.status, note: typeof record.note === "string" ? record.note.slice(0, 300) : "" });
+      }
+      for (const record of resolved) {
+        await tx`insert into daily_attendance (id,learner_id,attendance_date,year_id,term_id,grade_id,stream_id,status,note,recorded_by) values (${newId("att")},${record.learnerId},${data.date}::date,${data.yearId},${data.termId},${record.gradeId},${record.streamId},${record.status},${record.note},${me.id}) on conflict (learner_id,attendance_date) do update set year_id=excluded.year_id,term_id=excluded.term_id,grade_id=excluded.grade_id,stream_id=excluded.stream_id,status=excluded.status,note=excluded.note,recorded_by=excluded.recorded_by,updated_at=now()`;
+        written.add(record.streamId);
+      }
+      await writeServiceAudit(tx, me, "attendance_saved", "daily_attendance", data.date, `${resolved.length} attendance record(s) saved.`);
+    });
     return { saved:data.records.length, streams:[...written] };
   });
 
@@ -5048,8 +5081,21 @@ export const setHomeworkProgress = createServerFn({ method: "POST" })
   .handler(async({data})=>{ const me=await requireActor(); const sql=await getSql(); const task=await sql<{gradeId:string;streamId:string|null;subjectId:string}>`select grade_id as "gradeId",stream_id as "streamId",subject_id as "subjectId" from homework_tasks where id=${data.taskId}`; if(!task[0]) throw new Error("Homework item not found."); const links=await linkedFamilyLearnerIds(sql,me); const learner=await sql<{streamId:string;gradeId:string}>`select stream_id as "streamId",grade_id as "gradeId" from learners where id=${data.learnerId} and status='active'`; if(!learner[0]||learner[0].gradeId!==task[0].gradeId||(task[0].streamId&&learner[0].streamId!==task[0].streamId)) throw new Error("This learner is not assigned this homework."); const own=(me.role==="student"&&me.learnerId===data.learnerId)||(me.role==="parent"&&links.includes(data.learnerId)); const assignments=await serviceAssignments(sql,me); const staff=serviceCanStream(me,assignments,learner[0].streamId,task[0].subjectId); if(!own&&!staff&&!isAdmin(me.role)) throw new Error("You do not have access to this homework record."); await sql`insert into homework_progress(task_id,learner_id,status,updated_by) values(${data.taskId},${data.learnerId},${data.status},${me.id}) on conflict(task_id,learner_id) do update set status=excluded.status,updated_by=excluded.updated_by,updated_at=now()`; return {ok:true}; });
 
 export const createSchoolEvent = createServerFn({ method: "POST" })
- .validator((input:{title:string;eventDate:string;audience:"all"|"parents"|"students"|"teachers"|"staff";venue:string;details:string})=>input)
- .handler(async({data})=>{const me=await requireActor();if(!can(me,"calendar"))throw new Error("You do not have calendar permission.");if(!data.title.trim()||data.title.length>140||!/^\d{4}-\d{2}-\d{2}$/.test(data.eventDate)||data.details.length>2000)throw new Error("Enter a title, valid date, and concise event details.");const sql=await getSql();const id=newId("evt");await sql`insert into school_events(id,title,event_date,audience,venue,details,created_by) values(${id},${data.title.trim()},${data.eventDate}::date,${data.audience},${data.venue.slice(0,160)},${data.details.trim()},${me.id})`;await writeServiceAudit(sql,me,"event_created","event",id,data.title.trim());return{id};});
+  .validator((input: { title: string; eventDate: string; audience: "all" | "parents" | "students" | "teachers" | "staff"; venue: string; details: string }) => input)
+  .handler(async ({ data }) => {
+    const me = await requireActor();
+    if (!can(me, "calendar")) throw new Error("You do not have calendar permission.");
+    const audiences: readonly string[] = ["all", "parents", "students", "teachers", "staff"];
+    if (!audiences.includes(data.audience)) throw new Error("Choose a valid event audience.");
+    if (!data.title.trim() || data.title.length > 140 || !/^\d{4}-\d{2}-\d{2}$/.test(data.eventDate) || data.details.length > 2000) {
+      throw new Error("Enter a title, valid date, and concise event details.");
+    }
+    const sql = await getSql();
+    const id = newId("evt");
+    await sql`insert into school_events(id,title,event_date,audience,venue,details,created_by) values(${id},${data.title.trim()},${data.eventDate}::date,${data.audience},${data.venue.slice(0,160)},${data.details.trim()},${me.id})`;
+    await writeServiceAudit(sql, me, "event_created", "event", id, data.title.trim());
+    return { id };
+  });
 
 async function requireLearnerContactAccess(sql:SqlHandle,me:Me,learnerId:string){const learner=await sql<{streamId:string}>`select stream_id as "streamId" from learners where id=${learnerId} and status='active'`;if(!learner[0])throw new Error("Active learner not found.");const assignments=await serviceAssignments(sql,me);if(!serviceCanStream(me,assignments,learner[0].streamId,undefined,true))throw new Error("Only school admins and the assigned class teacher can access this learner's contact information.");return learner[0];}
 export const saveGuardianContact = createServerFn({method:"POST"}).validator((input:{id?:string;learnerId:string;name:string;relationship:string;phone:string;email:string;preferredChannel:"phone"|"email"|"in_person";notes:string})=>input).handler(async({data})=>{const me=await requireActor();const sql=await getSql();await requireLearnerContactAccess(sql,me,data.learnerId);if(!data.name.trim()||data.name.length>120||data.notes.length>500)throw new Error("Enter a contact name and keep notes under 500 characters.");const id=data.id||newId("gct");if(data.id){const own=await sql`select id from guardian_contacts where id=${data.id} and learner_id=${data.learnerId}`;if(!own[0])throw new Error("Contact not found.");await sql`update guardian_contacts set name=${data.name.trim()},relationship=${data.relationship.slice(0,80)},phone=${data.phone.slice(0,60)},email=${data.email.slice(0,160)},preferred_channel=${data.preferredChannel},notes=${data.notes.trim()},updated_at=now() where id=${id}`;}else await sql`insert into guardian_contacts(id,learner_id,name,relationship,phone,email,preferred_channel,notes,created_by) values(${id},${data.learnerId},${data.name.trim()},${data.relationship.slice(0,80)},${data.phone.slice(0,60)},${data.email.slice(0,160)},${data.preferredChannel},${data.notes.trim()},${me.id})`;await writeServiceAudit(sql,me,"guardian_contact_saved","learner",data.learnerId,"Guardian contact record updated.");return{id};});

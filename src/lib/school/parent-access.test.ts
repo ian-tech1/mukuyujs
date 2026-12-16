@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isValidParentEmail, matchLearnerName, normalizeLearnerName, normalizeParentEmail } from "./parent-access.ts";
+import { isValidParentEmail, matchLearnerName, matchesGuardianContact, normalizeLearnerName, normalizeParentEmail } from "./parent-access.ts";
 
 const learners = [
   { id: "a", fullName: "Amina Njeri" },
@@ -13,6 +13,20 @@ test("normalizes parent email and learner case, accents, punctuation, and spacin
   assert.equal(normalizeLearnerName("  JOSÉ   O’Neil-Mwangi "), "jose o neil mwangi");
   assert.equal(isValidParentEmail(" parent@example.com "), false);
   assert.equal(isValidParentEmail("parent@example.com"), true);
+});
+
+test("requires a matching school-recorded guardian name and phone before linking", () => {
+  const contact = [{ name: "Mrs. Amina Njeri", phone: "099 123-4567", email: "" }];
+  assert.equal(matchesGuardianContact({ parentName: "Amina Njeri", phoneNumber: "+265991234567", email: "parent@example.com" }, contact), true);
+  assert.equal(matchesGuardianContact({ parentName: "Amina Njeri", phoneNumber: "0990000000", email: "parent@example.com" }, contact), false);
+  assert.equal(matchesGuardianContact({ parentName: "Someone Else", phoneNumber: "+265991234567", email: "parent@example.com" }, contact), false);
+  assert.equal(matchesGuardianContact({ parentName: "Amina Njeri", phoneNumber: "+265991234567", email: "parent@example.com" }, []), false);
+});
+
+test("requires a recorded guardian email when the school has one", () => {
+  const contact = [{ name: "Amina Njeri", phone: "0991234567", email: "guardian@example.com" }];
+  assert.equal(matchesGuardianContact({ parentName: "Amina Njeri", phoneNumber: "+265991234567", email: "GUARDIAN@example.com" }, contact), true);
+  assert.equal(matchesGuardianContact({ parentName: "Amina Njeri", phoneNumber: "+265991234567", email: "attacker@example.com" }, contact), false);
 });
 
 test("matches one full learner name despite a small typo or adjacent transposition", () => {

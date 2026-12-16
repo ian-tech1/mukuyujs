@@ -484,13 +484,34 @@ function PortalPage() {
 
   useEffect(() => {
     if (!open) return;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setOpen(false);
-      navigationMenuButtonRef.current?.focus();
+    const drawer = navigationDrawerRef.current;
+    const focusableElements = () => Array.from(drawer?.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])') ?? []);
+    focusableElements()[0]?.focus();
+    const handleDrawerKeys = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        closeNavigationDrawer();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const items = focusableElements();
+      const first = items[0];
+      const last = items.at(-1);
+      if (!first || !last) {
+        event.preventDefault();
+        drawer?.focus();
+      } else if (!drawer?.contains(document.activeElement)) {
+        event.preventDefault();
+        first.focus();
+      } else if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
-    document.addEventListener("keydown", closeOnEscape);
-    return () => document.removeEventListener("keydown", closeOnEscape);
+    document.addEventListener("keydown", handleDrawerKeys);
+    return () => document.removeEventListener("keydown", handleDrawerKeys);
   }, [open]);
 
   useEffect(() => () => {
@@ -608,13 +629,20 @@ function PortalPage() {
   const views = visibleViews(ws.me, ws.roleAccess);
   const requestedView = pendingView ?? view;
   const current = views.includes(requestedView) ? requestedView : views[0];
+  function closeNavigationDrawer() {
+    setOpen(false);
+    window.requestAnimationFrame(() => navigationMenuButtonRef.current?.focus());
+  }
   function navigateToView(item: string) {
-    if (item === current) return;
+    if (item === current) {
+      if (open) closeNavigationDrawer();
+      return;
+    }
     const showTabOpeningBackground = tabOpeningBackgroundsEnabled && MAIN_TAB_OPENING_VIEWS.has(item);
     if (showTabOpeningBackground) {
       flushSync(() => setTabOpeningView(item));
     }
-    setOpen(false);
+    if (open) closeNavigationDrawer();
     setDisplaySettingsOpen(false);
     window.scrollTo(0, 0);
     if (!showTabOpeningBackground) {
@@ -637,14 +665,15 @@ function PortalPage() {
 
   return (
     <div className={`portal-animated-background min-h-screen w-full min-w-0 max-w-none overflow-x-clip bg-paper${tabOpeningView ? " portal-tab-opening-active" : ""}`} data-portal-section={current}>
-      <InstallAppPrompt />
+      <div inert={open}><InstallAppPrompt /></div>
       {open ? <button
         type="button"
         className="fixed inset-0 z-40 cursor-default bg-black/50"
-        aria-label="Close main navigation"
-        onClick={() => { setOpen(false); navigationMenuButtonRef.current?.focus(); }}
+        aria-hidden="true"
+        tabIndex={-1}
+        onClick={closeNavigationDrawer}
       /> : null}
-      <aside ref={navigationDrawerRef} id="portal-navigation" aria-label="Main navigation" aria-hidden={!open} style={{ display: open ? "flex" : "none" }} className="portal-navigation-drawer portal-mobile-drawer fixed inset-y-0 left-0 z-50 min-h-screen w-80 max-w-[calc(100vw-1rem)] flex-col overflow-y-auto bg-navy text-paper shadow-2xl">
+      <aside ref={navigationDrawerRef} id="portal-navigation" role={open ? "dialog" : undefined} aria-label="Main navigation" aria-modal={open ? true : undefined} aria-hidden={!open} tabIndex={-1} style={{ display: open ? "flex" : "none" }} className="portal-navigation-drawer portal-mobile-drawer fixed inset-y-0 left-0 z-50 min-h-screen w-80 max-w-[calc(100vw-1rem)] flex-col overflow-y-auto bg-navy text-paper shadow-2xl">
         <div className="flex items-center justify-between border-b border-white/10 px-5 py-5">
           <div className="flex items-center gap-2">
             <SchoolLogo className="size-12" />
@@ -654,7 +683,7 @@ function PortalPage() {
               <p className="text-base text-brass-soft">Exam portal</p>
             </div>
           </div>
-          <button type="button" className="grid size-10 place-items-center rounded-lg text-paper hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brass-soft" aria-label="Close main navigation" onClick={() => { setOpen(false); navigationMenuButtonRef.current?.focus(); }}><X size={22} aria-hidden="true" /></button>
+          <button type="button" className="grid size-10 place-items-center rounded-lg text-paper hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brass-soft" aria-label="Close main navigation" onClick={closeNavigationDrawer}><X size={22} aria-hidden="true" /></button>
         </div>
         <nav className="space-y-2 px-4 py-4">
           {views.map((item) => (
@@ -691,7 +720,7 @@ function PortalPage() {
           </button>
         </div>
       </aside>
-      <div>
+      <div inert={open}>
         <header className="relative flex items-center justify-between border-b border-line bg-card px-4 py-3 lg:px-8">
           <button ref={navigationMenuButtonRef} className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-line bg-card text-navy shadow-sm hover:bg-paper focus-visible:outline focus-visible:outline-2 focus-visible:outline-info" type="button" onClick={() => { setDisplaySettingsOpen(false); setOpen(true); }} aria-label="Open main navigation" aria-expanded={open} aria-controls="portal-navigation">
             <Menu />
@@ -786,8 +815,8 @@ function PortalPage() {
           </fieldset>
         </main>
       </div>
-      {ws.me.active ? <StaffMusicDock url={staffMusic.enabled ? staffMusic.url : ""} options={staffMusic.options || {}} /> : null}
-      {activityMessage ? <div className="portal-loading portal-loading-action-feedback fixed inset-0 z-[2147483000] grid min-h-[100svh] w-full place-items-center overflow-hidden px-4" data-activity-view={current} role="status" aria-live="polite" aria-atomic="true">
+      {ws.me.active ? <div inert={open}><StaffMusicDock url={staffMusic.enabled ? staffMusic.url : ""} options={staffMusic.options || {}} /></div> : null}
+      {activityMessage ? <div inert={open} className="portal-loading portal-loading-action-feedback fixed inset-0 z-[2147483000] grid min-h-[100svh] w-full place-items-center overflow-hidden px-4" data-activity-view={current} role="status" aria-live="polite" aria-atomic="true">
         <PortalLoadingBackdrop />
         <div className="portal-loading-center-shade" aria-hidden="true" />
         <section className="portal-loading-card portal-loading-action-card text-center">
@@ -798,7 +827,7 @@ function PortalPage() {
           <div className="portal-loading-track mt-5" aria-hidden="true"><span /></div>
         </section>
       </div> : null}
-      {tabOpeningView ? <div className="portal-loading portal-loading-tab-opening portal-tab-opening-feedback fixed inset-0 z-[2147482999] grid min-h-[100svh] w-full place-items-center overflow-hidden px-4" data-activity-view={tabOpeningView} aria-hidden="true">
+      {tabOpeningView ? <div inert={open} className="portal-loading portal-loading-tab-opening portal-tab-opening-feedback fixed inset-0 z-[2147482999] grid min-h-[100svh] w-full place-items-center overflow-hidden px-4" data-activity-view={tabOpeningView} aria-hidden="true">
         <PortalLoadingBackdrop />
         <div className="portal-loading-center-shade" aria-hidden="true" />
         <section className="portal-loading-card portal-loading-action-card text-center">

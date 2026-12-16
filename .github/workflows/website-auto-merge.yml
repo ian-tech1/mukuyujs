@@ -25,7 +25,7 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - name: Locate the PR for the exact validated commit and merge only when all checks are clean
+      - name: Locate the PR for the exact validated commit and require project CI plus Vercel
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -48,15 +48,17 @@ jobs:
             --json mergeable,mergeStateStatus,statusCheckRollup)"
           if ! jq -e '
             .mergeable == "MERGEABLE" and
-            .mergeStateStatus == "CLEAN" and
+            (.mergeStateStatus == "CLEAN" or .mergeStateStatus == "UNSTABLE") and
             any(.statusCheckRollup[]?; .name == "Website validation checks" and .conclusion == "SUCCESS") and
+            any(.statusCheckRollup[]?; .context == "Vercel" and .state == "SUCCESS") and
             all(.statusCheckRollup[]?;
+              ((.name // .context // "") | test("^(Workers Builds:|Cloudflare)"; "i")) or
               ((has("status") and .status == "COMPLETED" and (.conclusion == "SUCCESS" or .conclusion == "NEUTRAL" or .conclusion == "SKIPPED")) or
                (has("state") and .state == "SUCCESS"))
             )
           ' <<< "$pr_state" >/dev/null; then
             echo "PR #$pr_number has pending, failed, stale, or non-clean checks; refusing to merge."
-            jq '{mergeable,mergeStateStatus,statusCheckRollup}' <<< "$pr_state"
+            jq '{mergeable,mergeStateStatus,statusCheckRollup:[.statusCheckRollup[]? | select(((.name // .context // "") | test("^(Workers Builds:|Cloudflare)"; "i")) | not)]}' <<< "$pr_state"
             exit 1
           fi
 

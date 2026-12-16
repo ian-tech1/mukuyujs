@@ -11,14 +11,16 @@ test("stable public codes resolve as before, ignoring case and surrounding white
   assert.equal(resolveReportCode(learners, " AB12CD34 ")?.id, "learner-a");
 });
 
-test("legacy numeric report links resolve when the roll number is unique", () => {
-  assert.equal(normalizeReportCode("7"), "7");
-  assert.equal(resolveReportCode(learners, " 7 ")?.id, "learner-a");
+test("roll numbers are not accepted as public report links", () => {
+  assert.equal(normalizeReportCode("7"), null);
+  assert.equal(resolveReportCode(learners, " 7 "), null);
 });
 
-test("duplicate roll numbers are rejected instead of showing the wrong learner", () => {
-  const duplicate = [...learners, { id: "learner-c", publicCode: "ij90kl12", roll: 7 }];
-  assert.equal(resolveReportCode(duplicate, "7"), null);
+test("numeric public codes resolve by code, never by matching roll", () => {
+  const numericCodeLearner = { id: "learner-c", publicCode: "12345678", roll: 999 };
+  assert.equal(normalizeReportCode("12345678"), "12345678");
+  assert.equal(resolveReportCode([...learners, numericCodeLearner], "12345678")?.id, "learner-c");
+  assert.equal(resolveReportCode(learners, "00000007"), null);
 });
 
 test("unknown and malformed codes do not resolve", () => {
