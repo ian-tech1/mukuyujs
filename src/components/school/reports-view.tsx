@@ -107,14 +107,25 @@ export function ReportsView({ ws, flash, refresh, beginActivity }: Gate) {
     };
     setBusy(true);
     try {
-      const logo = await logoDataUrl(ws.profile.logoData);
-      const pages = [];
-      for (const row of pack) {
+      const generateQrValues = async () => {
+        if (!ws.profile.showQr) return pack.map(() => "");
+        const values: string[] = [];
+        for (let start = 0; start < pack.length; start += 12) {
+          const batch = pack.slice(start, start + 12);
+          values.push(...await Promise.all(batch.map((row) => {
+            const link = liveReportLinks(ws.profile.reportPrimaryDomain || ws.profile.publicBaseUrl, ws.profile.reportBackupDomain || "", row.learner.publicCode)[0];
+            return qrFor(link);
+          })));
+        }
+        return values;
+      };
+      const [logo, qrValues] = await Promise.all([
+        logoDataUrl(ws.profile.logoData),
+        generateQrValues(),
+      ]);
+      const pages = pack.map((row, index) => {
         const stream = ws.streams.find((item) => item.id === row.learner.streamId);
-        const links = liveReportLinks(ws.profile.reportPrimaryDomain || ws.profile.publicBaseUrl, ws.profile.reportBackupDomain || "", row.learner.publicCode);
-        const link = links[0];
-        const qr = ws.profile.showQr ? await qrFor(link) : "";
-        pages.push({
+        return {
           profile: { ...reportProfileForDownload(exportProfile), ...markOptions },
           grade,
           stream,
@@ -122,7 +133,7 @@ export function ReportsView({ ws, flash, refresh, beginActivity }: Gate) {
           bands: ws.bands,
           exams: exportExams,
           row,
-          qr,
+          qr: qrValues[index] ?? "",
           logo,
           closingDate: isCurrentTerm ? period.calendar?.closingDate ?? "" : "",
           openingDate: isCurrentTerm ? period.calendar?.openingDate ?? "" : "",
@@ -138,8 +149,8 @@ export function ReportsView({ ws, flash, refresh, beginActivity }: Gate) {
                 const extras = extrasFor(ws, row.learner, period.yearId, latestTermId, subjects, allExams);
                 return { ...extras, previousMean: null, termNote: null, customRemarks: {} };
               })(),
-        });
-      }
+        };
+      });
       const name = which === "one"
         ? `${selectedRow?.learner.fullName ?? "report"}.pdf`
         : `${grade.name}-${streamId || "all"}-${downloadScope}-${yearName}-best-to-lowest.pdf`;

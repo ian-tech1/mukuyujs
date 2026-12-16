@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { rankMeritRows, selectMeritExportRows, totalMarksForMode } from "./analysis-merit-rows.ts";
+import { firstRankByScore, rankMeritRows, selectMeritExportRows, totalMarksForMode } from "./analysis-merit-rows.ts";
 
 test("merit ranking keeps every roster learner and places unscored learners after scored learners", () => {
   const roster = [
@@ -24,6 +24,11 @@ test("export roster includes wholly unmarked learners by default and excludes th
 
   assert.deepEqual(selectMeritExportRows(roster).map((row) => row.id), ["scored", "unmarked"]);
   assert.deepEqual(selectMeritExportRows(roster, false).map((row) => row.id), ["scored"]);
+});
+
+test("rank index shares the first position for ties and omits unscored rows", () => {
+  const rows = [{ score: 92 }, { score: 80 }, { score: 80 }, { score: null }];
+  assert.deepEqual([...firstRankByScore(rows, (row) => row.score)], [[92, 1], [80, 2]]);
 });
 
 test("Total Marks follows the selected mode and is distinct from total points", () => {

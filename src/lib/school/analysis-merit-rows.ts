@@ -8,6 +8,16 @@ export function selectMeritExportRows<T extends { avgMean: number | null }>(rows
   return rows.filter((row) => includeUnmarked || row.avgMean != null);
 }
 
+/** Index the first exported rank for each recorded score, preserving tie behavior in O(n). */
+export function firstRankByScore<T>(rows: readonly T[], scoreOf: (row: T) => number | null | undefined): Map<number, number> {
+  const ranks = new Map<number, number>();
+  rows.forEach((row, index) => {
+    const score = scoreOf(row);
+    if (score != null && !ranks.has(score)) ranks.set(score, index + 1);
+  });
+  return ranks;
+}
+
 /** Return the sum of subject marks for the selected assessment mode, never the learner's grading points. */
 export function totalMarksForMode<T extends { avgTotal: number | null; totals: Record<string, number> }>(row: T, mode: string): number | null {
   return mode === "avg" ? row.avgTotal : row.totals[mode] ?? null;
