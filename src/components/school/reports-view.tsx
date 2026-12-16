@@ -123,8 +123,17 @@ export function ReportsView({ ws, flash, refresh, beginActivity }: Gate) {
         logoDataUrl(ws.profile.logoData),
         generateQrValues(),
       ]);
+      const marksByLearner = pack.length > 1 ? new Map<string, typeof ws.marks>() : null;
+      if (marksByLearner) {
+        for (const mark of ws.marks) {
+          const learnerMarks = marksByLearner.get(mark.learnerId) ?? [];
+          learnerMarks.push(mark);
+          marksByLearner.set(mark.learnerId, learnerMarks);
+        }
+      }
       const pages = pack.map((row, index) => {
         const stream = ws.streams.find((item) => item.id === row.learner.streamId);
+        const learnerMarks = marksByLearner ? marksByLearner.get(row.learner.id) ?? [] : ws.marks.filter((mark) => mark.learnerId === row.learner.id);
         return {
           profile: { ...reportProfileForDownload(exportProfile), ...markOptions },
           grade,
@@ -143,10 +152,10 @@ export function ReportsView({ ws, flash, refresh, beginActivity }: Gate) {
           includeAllExams: !isCurrentTerm,
           showPathwayEstimate: includePathwayEstimateInDownload,
           extras: isCurrentTerm
-            ? extrasFor(ws, row.learner, period.yearId, period.termId, subjects, exams)
+            ? extrasFor(ws, row.learner, period.yearId, period.termId, subjects, exams, learnerMarks)
             : (() => {
                 const latestTermId = selectedTerms.at(-1)?.id ?? period.termId;
-                const extras = extrasFor(ws, row.learner, period.yearId, latestTermId, subjects, allExams);
+                const extras = extrasFor(ws, row.learner, period.yearId, latestTermId, subjects, allExams, learnerMarks);
                 return { ...extras, previousMean: null, termNote: null, customRemarks: {} };
               })(),
         };

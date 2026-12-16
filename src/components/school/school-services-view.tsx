@@ -6,6 +6,7 @@ import { cacheNativeModule, readNativeModule } from "@/lib/school/native-module-
 import { mergeSchoolServicesCache, partitionSchoolServices } from "@/lib/school/school-services-offline-cache";
 import { btnDownload } from "@/components/school/download-button";
 import { can, isAdmin } from "@/lib/school/model";
+import { buildLongitudinalProgressCsv } from "@/lib/school/progress-export";
 import { createHomeworkTask, createParentMeetingRequest, createSchoolEvent, createStaffAbsenceRequest, getSchoolServices, logGuardianContact, respondParentMeeting, reviewStaffAbsenceRequest, saveDailyAttendance, saveGuardianContact, saveLearnerEmergencyProfile, saveLearnerSupportEvent, setHomeworkProgress } from "@/lib/school/api";
 
 type ServiceLearner = { id: string; fullName: string; roll: number; gradeId: string; streamId: string; gender: string; admissionNumber: string | null };
@@ -157,28 +158,8 @@ export function SchoolServicesView({ ws, refresh, flash, beginActivity }: Gate) 
     const finish = beginActivity?.("Preparing learner progress CSV…");
     const learner = learners.find((row) => row.id === selectedChild);
     if (!learner) { flash("Choose a learner first.", true); finish?.("Choose a learner first."); return; }
-    const rows = ws.marks.filter((mark) => mark.learnerId === learner.id).sort((a, b) => (ws.years.find((y) => y.id === a.yearId)?.sort ?? 0) - (ws.years.find((y) => y.id === b.yearId)?.sort ?? 0) || (ws.terms.find((t) => t.id === a.termId)?.sort ?? 0) - (ws.terms.find((t) => t.id === b.termId)?.sort ?? 0));
-    if (!rows.length) { flash("There are no recorded marks for this learner yet.", true); finish?.("No recorded marks were found."); return; }
-    const periods = [...new Map(rows.map((r) => [`${r.yearId}|${r.termId}`, { yearId: r.yearId, termId: r.termId }])).values()];
-    const csv: string[][] = [["Learner", "Admission number", "Academic year", "Term", "Grade at assessment", "Stream at assessment", "Subject", "Mean score", "Overall period mean", "Change from previous recorded period"]];
-    let priorOverall: number | null = null;
-    for (const period of periods) {
-      const periodRows = rows.filter((r) => r.yearId === period.yearId && r.termId === period.termId);
-      const subjectIds = [...new Set(ws.subjects.map((subject) => subject.id).concat(periodRows.map((r) => r.subjectId)))];
-      const means = subjectIds.map((subjectId) => { const values = periodRows.filter((r) => r.subjectId === subjectId).map((r) => r.score); return values.length ? values.reduce((a, b) => a + b, 0) / values.length : null; });
-      const recorded = means.filter((value): value is number => value !== null);
-      const overall = recorded.length ? recorded.reduce((a, b) => a + b, 0) / recorded.length : null;
-      const first = periodRows[0];
-      const placement = ws.placements.find((p) => p.learnerId === learner.id && p.yearId === period.yearId);
-      const gradeId = placement?.gradeId ?? first?.gradeId ?? learner.gradeId;
-      const streamId = placement?.streamId ?? first?.streamId ?? learner.streamId;
-      for (let index = 0; index < subjectIds.length; index += 1) {
-        const score = means[index];
-        const subject = ws.subjects.find((s) => s.id === subjectIds[index]);
-        csv.push([learner.fullName, learner.admissionNumber ?? "", ws.years.find((y) => y.id === period.yearId)?.name ?? period.yearId, ws.terms.find((t) => t.id === period.termId)?.name ?? period.termId, ws.grades.find((g) => g.id === gradeId)?.name ?? gradeId, ws.streams.find((s) => s.id === streamId)?.name ?? streamId, subject?.name ?? subjectIds[index], score == null ? "Not recorded" : score.toFixed(1), overall == null ? "Not recorded" : overall.toFixed(1), priorOverall == null || overall == null ? "" : (overall - priorOverall).toFixed(1)]);
-      }
-      priorOverall = overall;
-    }
+    const csv = buildLongitudinalProgressCsv({ learner, marks: ws.marks, years: ws.years, terms: ws.terms, subjects: ws.subjects, grades: ws.grades, streams: ws.streams, placements: ws.placements });
+    if (csv.length === 1) { flash("There are no recorded marks for this learner yet.", true); finish?.("No recorded marks were found."); return; }
     const content = csv.map((row) => row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(",")).join("\r\n");
     const url = URL.createObjectURL(new Blob([content], { type: "text/csv;charset=utf-8" }));
     const anchor = document.createElement("a"); anchor.href = url; anchor.download = `mukuyu-progress-${learner.fullName.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.csv`; anchor.click();
