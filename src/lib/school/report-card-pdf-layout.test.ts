@@ -40,12 +40,13 @@ test("report-card CAT values with only marks or points still receive the right c
   ]);
 });
 
-test("downloaded report cards omit requirements but retain the term greeting", () => {
+test("downloaded report cards omit both online-only requirements and term greetings", () => {
   assert.deepEqual(reportCardPdfMessages({
     requirements: "Calculator | Geometrical set | Log table",
     greeting: "  JS Teachers wish you a Merry Christmas!  ",
-  }), ["JS Teachers wish you a Merry Christmas!"]);
+  }), []);
   assert.deepEqual(reportCardPdfMessages({ requirements: "Term-specific items" }), []);
+  assert.deepEqual(reportCardPdfMessages({ greeting: "Term-specific greeting" }), []);
 });
 
 test("report-card colors default safely when saved values are missing or invalid", () => {

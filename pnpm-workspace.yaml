@@ -1,3 +1,6 @@
 allowBuilds:
   core-js: true
   electron-winstaller: false
+overrides:
+  nf3: 0.3.17
+  dompurify: 3.5.0

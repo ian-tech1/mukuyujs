@@ -282,7 +282,7 @@ function LoginPage() {
         } else if (result.reason === "rate_limited") {
           setParentError("Too many parent sign-in requests were made recently. Please wait before trying again, or contact the school office.");
         } else if (result.reason === "access_unavailable") {
-          setParentError("This email cannot be used for parent access. Please contact the school office.");
+          setParentError("We could not verify these details against the school’s parent or guardian contact records. Please ask the school office to confirm or update the learner’s contact details.");
         } else {
           setParentError("We could not confidently match that learner. The name must reach at least 60% spelling similarity; a single-name entry must uniquely identify one learner. Check the spelling, try the learner’s full name, or contact the school office.");
         }

@@ -9,6 +9,7 @@ import { bandFor, buildBoards, canEditMark, canEnterMark, learnersForYear, markC
 import { approveMarksPeriod, clearBulkResults, importMarksExcel, saveMarks, saveSubjectRemarks } from "@/lib/school/api";
 import { parseEnteredScore, parseMarkSpreadsheet, marksFromDelimited, type MarkSheetRow } from "@/lib/school/sheet";
 import { resolveSubjectHeader } from "@/lib/school/subject-header";
+import { spreadsheetCsvCell } from "@/lib/school/csv";
 
 export function MarksView({ ws, refresh, flash, beginActivity }: Gate) {
   const [, refreshDeadlineClock] = useState(0);
@@ -124,12 +125,12 @@ export function MarksView({ ws, refresh, flash, beginActivity }: Gate) {
   function downloadCsv() {
     const subject = subjects.find((item) => item.id === subjectId);
     const exam = exams.find((item) => item.id === examId);
-    const lines = [["Admission number", "Learner", "Roll", subject?.name ?? "Score", "Level"].join(",")];
+    const lines = [["Admission number", "Learner", "Roll", subject?.name ?? "Score", "Level"].map(spreadsheetCsvCell).join(",")];
     for (const learner of learners) {
       const raw = scores[learner.id] ?? "";
       const numeric = raw.trim() === "" ? null : Number(raw);
       const band = numeric != null && !Number.isNaN(numeric) ? bandFor(numeric, ws.bands) : null;
-      lines.push([csvCell(learner.admissionNumber), csvCell(learner.fullName), String(learner.roll), csvCell(raw), csvCell(band?.code ?? "")].join(","));
+      lines.push([learner.admissionNumber, learner.fullName, learner.roll, raw, band?.code ?? ""].map(spreadsheetCsvCell).join(","));
     }
     const blob = new Blob([lines.join("\n")], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
@@ -348,12 +349,6 @@ export function MarksView({ ws, refresh, flash, beginActivity }: Gate) {
       </section>
     </div>
   );
-}
-
-function csvCell(value: string | number | null | undefined) {
-  const text = value == null ? "" : String(value);
-  if (/[",\n]/.test(text)) return `"${text.replaceAll('"', '""')}"`;
-  return text;
 }
 
 function ClearBulkResultsCard({ ws, gradeId, streamId, yearId, termId, examId, flash, refresh }: {

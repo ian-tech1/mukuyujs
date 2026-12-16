@@ -7,7 +7,8 @@
   "main": "desktop/main.cjs",
   "packageManager": "pnpm@11.25.0",
   "overrides": {
-    "nf3": "0.3.17"
+    "nf3": "0.3.17",
+    "dompurify": "3.5.0"
   },
   "scripts": {
     "dev": "node scripts/with-app-env.mjs vite dev --host 0.0.0.0 --port 8080",
@@ -64,7 +65,7 @@
     "@tanstack/react-table": "^8.21.0",
     "@tanstack/router-plugin": "^1.168.0",
     "@vitejs/plugin-react": "^5.2.0",
-    "better-auth": "~1.6.30",
+    "better-auth": "^1.7.7",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
