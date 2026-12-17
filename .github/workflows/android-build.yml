@@ -52,8 +52,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          app_sha="$(curl --fail --silent --show-error -H 'Accept: application/vnd.github+json' https://api.github.com/repos/ian-tech1/mukuyu-school-android-app/commits/main | jq -r '.sha')"
-          site_sha="$(curl --fail --silent --show-error -H 'Accept: application/vnd.github+json' https://api.github.com/repos/ian-tech1/mukuyujs/commits/main | jq -r '.sha')"
+          app_sha="$(git ls-remote https://github.com/ian-tech1/mukuyu-school-android-app.git refs/heads/main | awk 'NR == 1 {print $1}')"
+          site_sha="$(git ls-remote https://github.com/ian-tech1/mukuyujs.git refs/heads/main | awk 'NR == 1 {print $1}')"
           [[ "$app_sha" =~ ^[0-9a-f]{40}$ && "$site_sha" =~ ^[0-9a-f]{40}$ ]]
           should_build=true
           if [[ "$GITHUB_EVENT_NAME" == 'schedule' || "$GITHUB_EVENT_NAME" == 'push' ]]; then
@@ -117,10 +117,7 @@ jobs:
           elif [[ -n "$WEBSITE_SHA_EVENT" ]]; then
             website_sha="$WEBSITE_SHA_EVENT"
           else
-            website_sha="$(curl --fail --silent --show-error \
-              -H 'Accept: application/vnd.github+json' \
-              -H "Authorization: Bearer $GH_TOKEN" \
-              https://api.github.com/repos/ian-tech1/mukuyujs/commits/main | jq -r '.sha')"
+            website_sha="$(git ls-remote https://github.com/ian-tech1/mukuyujs.git refs/heads/main | awk 'NR == 1 {print $1}')"
           fi
           [[ "$website_sha" =~ ^[0-9a-f]{40}$ ]]
           echo "WEBSITE_SHA=$website_sha" >> "$GITHUB_ENV"
