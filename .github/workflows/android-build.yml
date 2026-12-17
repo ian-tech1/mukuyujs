@@ -4,7 +4,6 @@ on:
   push:
     branches: [main]
     paths:
-      - 'android-app/**'
       - '.github/workflows/android-build.yml'
       - 'src/**'
       - 'public/**'
@@ -17,7 +16,6 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - 'android-app/**'
       - '.github/workflows/android-build.yml'
   workflow_dispatch:
     inputs:
@@ -29,21 +27,68 @@ on:
         description: 'Reason for this build'
         required: false
         type: string
+  schedule:
+    - cron: '13 * * * *'
+
+concurrency:
+  group: mukuyujs-android-release
+  cancel-in-progress: false
 
 permissions:
   contents: write
   actions: read
 
 jobs:
+  check-source:
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.compare.outputs.should_build }}
+      app_source_sha: ${{ steps.compare.outputs.app_source_sha }}
+    steps:
+      - name: Compare app source with the last legacy-channel release
+        id: compare
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          app_sha="$(curl --fail --silent --show-error -H 'Accept: application/vnd.github+json' https://api.github.com/repos/ian-tech1/mukuyu-school-android-app/commits/main | jq -r '.sha')"
+          site_sha="$(curl --fail --silent --show-error -H 'Accept: application/vnd.github+json' https://api.github.com/repos/ian-tech1/mukuyujs/commits/main | jq -r '.sha')"
+          [[ "$app_sha" =~ ^[0-9a-f]{40}$ && "$site_sha" =~ ^[0-9a-f]{40}$ ]]
+          should_build=true
+          if [[ "$GITHUB_EVENT_NAME" == 'schedule' || "$GITHUB_EVENT_NAME" == 'push' ]]; then
+            latest_tag="$(gh release list --repo ian-tech1/mukuyujs --limit 100 --json tagName --jq '[.[] | select(.tagName | startswith("android-v"))][0].tagName // empty')"
+            if [[ -n "$latest_tag" ]]; then
+              latest_body="$(gh release view "$latest_tag" --repo ian-tech1/mukuyujs --json body --jq '.body // ""')"
+              if grep -Fq "App source commit: $app_sha" <<< "$latest_body" && grep -Fq "Website commit: $site_sha" <<< "$latest_body"; then should_build=false; fi
+            fi
+          fi
+          echo "app_source_sha=$app_sha" >> "$GITHUB_OUTPUT"
+          echo "should_build=$should_build" >> "$GITHUB_OUTPUT"
+          echo "Standalone app source $app_sha; legacy APK release needed: $should_build"
+
   build:
+    needs: check-source
+    if: needs.check-source.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 50
+    env:
+      APP_SOURCE_SHA: ${{ needs.check-source.outputs.app_source_sha }}
     defaults:
       run:
         working-directory: android-app
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+      - name: Check out standalone Android app source
+        shell: bash
+        working-directory: .
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/ian-tech1/mukuyu-school-android-app.git android-app
+          APP_SOURCE_SHA="$(git -C android-app rev-parse HEAD)"
+          echo "APP_SOURCE_SHA=$APP_SOURCE_SHA" >> "$GITHUB_ENV"
+          echo "Building Android app source commit: $APP_SOURCE_SHA"
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
@@ -93,7 +138,7 @@ jobs:
           SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort | tail -n 1)"
           "$SDKMANAGER" "emulator" "system-images;android-23;default;x86_64" "system-images;android-26;google_apis;x86_64"
       - name: Decode release signing key
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -104,7 +149,7 @@ jobs:
           chmod 600 "$RUNNER_TEMP/android-signing/release.jks"
           echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/android-signing/release.jks" >> "$GITHUB_ENV"
       - name: Validate release signing credentials
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
         shell: bash
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -133,13 +178,13 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
       - name: Run Android unit tests
-        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest
+        run: ./gradlew --no-daemon --stacktrace -PupdateRepository=ian-tech1/mukuyujs testDebugUnitTest
       - name: Assemble unsigned release APK
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
         run: |
-          ./gradlew --no-daemon --stacktrace assembleRelease
+          ./gradlew --no-daemon --stacktrace -PupdateRepository=ian-tech1/mukuyujs assembleRelease
       - name: Zipalign, sign, and verify the final APK
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
         shell: bash
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -179,7 +224,7 @@ jobs:
           grep -F "sdkVersion:'23'" "$RUNNER_TEMP/release-badging.txt"
           (cd release-assets && sha256sum Mukuyu-Junior-School.apk > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
       - name: Fetch and verify the previous release for upgrade testing
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -259,7 +304,7 @@ jobs:
           set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
           ADB="$SDK_ROOT/platform-tools/adb"
-          ./gradlew --no-daemon --stacktrace connectedDebugAndroidTest
+          ./gradlew --no-daemon --stacktrace -PupdateRepository=ian-tech1/mukuyujs connectedDebugAndroidTest
           # Remove the debug-signed test target so the following release install remains a clean install.
           "$ADB" uninstall com.mukuyujuniorschool.portal || true
           "$ADB" uninstall com.mukuyujuniorschool.portal.test || true
@@ -299,11 +344,11 @@ jobs:
           "$ADB" shell settings put global window_animation_scale 0
           "$ADB" shell settings put global transition_animation_scale 0
           "$ADB" shell settings put global animator_duration_scale 0
-          ./gradlew --no-daemon --stacktrace connectedDebugAndroidTest
+          ./gradlew --no-daemon --stacktrace -PupdateRepository=ian-tech1/mukuyujs connectedDebugAndroidTest
           "$ADB" uninstall com.mukuyujuniorschool.portal || true
           "$ADB" uninstall com.mukuyujuniorschool.portal.test || true
       - name: Restart Android 6 emulator for upgrade test
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && env.HAS_PREVIOUS_ANDROID_RELEASE == 'true'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && env.HAS_PREVIOUS_ANDROID_RELEASE == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -329,7 +374,7 @@ jobs:
           "$ADB" shell settings put global transition_animation_scale 0
           "$ADB" shell settings put global animator_duration_scale 0
       - name: Test clean install and same-certificate upgrade on Android 6
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && env.HAS_PREVIOUS_ANDROID_RELEASE == 'true'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && env.HAS_PREVIOUS_ANDROID_RELEASE == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -359,10 +404,10 @@ jobs:
           # top when the emulator has no validated internet connection.
           grep -F "$package" <<< "$resumed_output"
       - name: Assemble installable debug APK
-        if: github.ref != 'refs/heads/main' || (github.event_name != 'push' && github.event_name != 'workflow_dispatch')
-        run: ./gradlew --no-daemon --stacktrace assembleDebug
+        if: github.ref != 'refs/heads/main' || (github.event_name != 'push' && github.event_name != 'workflow_dispatch' && github.event_name != 'schedule')
+        run: ./gradlew --no-daemon --stacktrace -PupdateRepository=ian-tech1/mukuyujs assembleDebug
       - name: Upload signed APK build artifact
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
         uses: actions/upload-artifact@v4
         with:
           name: mukuyu-junior-school-android-release-apk
@@ -372,7 +417,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Upload debug APK build artifact
-        if: github.ref != 'refs/heads/main' || (github.event_name != 'push' && github.event_name != 'workflow_dispatch')
+        if: github.ref != 'refs/heads/main' || (github.event_name != 'push' && github.event_name != 'workflow_dispatch' && github.event_name != 'schedule')
         uses: actions/upload-artifact@v4
         with:
           name: mukuyu-junior-school-android-debug-apk
@@ -382,7 +427,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Publish permanent APK release
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -395,7 +440,7 @@ jobs:
             --draft \
             --repo "$GITHUB_REPOSITORY" \
             --title "MUKUYU JUNIOR SCHOOL Android ${ANDROID_VERSION_NAME}" \
-            --notes "Release-signed Android APK verified with APK Signature Schemes v1 and v2 (v3 disabled for compatibility with devices reporting v3 content-digest failures). Zipalign, APK integrity, package ID, SHA-256, clean Android 6 installation and same-certificate upgrade were tested before publication. Website commit: ${WEBSITE_SHA}. Source repository: https://github.com/ian-tech1/mukuyujs/commit/${WEBSITE_SHA}. Install Mukuyu-Junior-School.apk on the device. This repository is public, so the APK and SHA256SUMS.txt can be downloaded without GitHub sign-in."
+            --notes "Release-signed Android APK verified with APK Signature Schemes v1 and v2 (v3 disabled for compatibility with devices reporting v3 content-digest failures). Zipalign, APK integrity, package ID, SHA-256, clean Android 6 installation and same-certificate upgrade were tested before publication. App source commit: ${APP_SOURCE_SHA}. Application source: https://github.com/ian-tech1/mukuyu-school-android-app/commit/${APP_SOURCE_SHA}. Website commit: ${WEBSITE_SHA}. Website source: https://github.com/ian-tech1/mukuyujs/commit/${WEBSITE_SHA}. Install Mukuyu-Junior-School.apk on the device. This repository is public, so the APK and SHA256SUMS.txt can be downloaded without GitHub sign-in."
           published_dir="$RUNNER_TEMP/published-release"
           mkdir -p "$published_dir"
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern 'Mukuyu-Junior-School.apk' --pattern 'SHA256SUMS.txt' --dir "$published_dir"
