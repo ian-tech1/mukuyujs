@@ -364,14 +364,14 @@ const rootRouteChildren: RootRouteChildren = {
   ApiOfflineSyncEnrollRoute: ApiOfflineSyncEnrollRoute,
   ApiOfflineSyncPairRoute: ApiOfflineSyncPairRoute,
   ApiOfflineSyncIndexRoute: ApiOfflineSyncIndexRoute,
-  ApiNativeV1CapabilitiesRoute: ApiNativeV1CapabilitiesRoute
-  ApiNativeV1MeRoute: ApiNativeV1MeRoute
-  ApiNativeV1AuthLoginRoute: ApiNativeV1AuthLoginRoute
-  ApiNativeV1AuthRefreshRoute: ApiNativeV1AuthRefreshRoute
-  ApiNativeV1AuthLogoutRoute: ApiNativeV1AuthLogoutRoute
-  ApiNativeV1DevicesIndexRoute: ApiNativeV1DevicesIndexRoute
-  ApiNativeV1DevicesRevokeAllRoute: ApiNativeV1DevicesRevokeAllRoute
-  ApiNativeV1DevicesDeviceIdRevokeRoute: ApiNativeV1DevicesDeviceIdRevokeRoute
+  ApiNativeV1CapabilitiesRoute: ApiNativeV1CapabilitiesRoute,
+  ApiNativeV1MeRoute: ApiNativeV1MeRoute,
+  ApiNativeV1AuthLoginRoute: ApiNativeV1AuthLoginRoute,
+  ApiNativeV1AuthRefreshRoute: ApiNativeV1AuthRefreshRoute,
+  ApiNativeV1AuthLogoutRoute: ApiNativeV1AuthLogoutRoute,
+  ApiNativeV1DevicesIndexRoute: ApiNativeV1DevicesIndexRoute,
+  ApiNativeV1DevicesRevokeAllRoute: ApiNativeV1DevicesRevokeAllRoute,
+  ApiNativeV1DevicesDeviceIdRevokeRoute: ApiNativeV1DevicesDeviceIdRevokeRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
