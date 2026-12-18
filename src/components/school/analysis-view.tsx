@@ -40,6 +40,20 @@ const ANALYSIS_EXPORT_FORMATS: Array<{ value: AnalysisExportFormat; label: strin
   { value: "merit-csv", label: "Merit list · CSV" },
 ];
 
+const ANALYSIS_VIEW_SETTINGS_KEY = "mukuyu.analysis.view.settings";
+
+function readAnalysisViewSettings(): { mode?: string; rankingMode?: AnalysisRankingMode } {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(ANALYSIS_VIEW_SETTINGS_KEY) ?? "null") as { mode?: unknown; rankingMode?: unknown } | null;
+    return {
+      mode: typeof saved?.mode === "string" ? saved.mode : undefined,
+      rankingMode: saved?.rankingMode === "points" ? "points" : saved?.rankingMode === "marks" ? "marks" : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
 export function AnalysisView({ ws, flash }: Gate) {
   const canDownload = canActorAccess(ws.roleAccess, ws.me.role, "analysis", "download");
   const subjects = [...ws.subjects].sort((a, b) => a.sort - b.sort);
@@ -50,7 +64,7 @@ export function AnalysisView({ ws, flash }: Gate) {
   const exams = allExams.filter((exam) => !activeExamIds || activeExamIds.has(exam.id));
   const [gradeId, setGradeId] = useState(ws.grades[1]?.id ?? ws.grades[0]?.id ?? "");
   const [streamId, setStreamId] = useState("");
-  const [mode, setMode] = useState(exams[0]?.id ?? "avg");
+  const [mode, setMode] = useState(() => readAnalysisViewSettings().mode ?? exams[0]?.id ?? "avg");
   const currentMode = mode === "avg" || exams.some((exam) => exam.id === mode) ? mode : exams[0]?.id ?? "avg";
   useEffect(() => {
     if (mode !== currentMode) setMode(currentMode);
@@ -58,7 +72,8 @@ export function AnalysisView({ ws, flash }: Gate) {
   const [learnerSearch, setLearnerSearch] = useState("");
   const [levelFilter, setLevelFilter] = useState("all");
   const [rankSort, setRankSort] = useState<"performance" | "name" | "roll">("performance");
-  const [rankingMode, setRankingMode] = useState<AnalysisRankingMode>("marks");
+  const [rankingMode, setRankingMode] = useState<AnalysisRankingMode>(() => readAnalysisViewSettings().rankingMode ?? "marks");
+  const [viewSettingsSaved, setViewSettingsSaved] = useState(false);
   const [showAdmission, setShowAdmission] = useState(true);
   const grade = ws.grades.find((item) => item.id === gradeId);
   const yearLearners = useMemo(() => learnersForYear(ws, period.yearId), [ws, period.yearId]);
@@ -84,6 +99,8 @@ export function AnalysisView({ ws, flash }: Gate) {
     const score = rankingScoreOf(row);
     return score == null ? "—" : String(rankByScore.get(score) ?? "—");
   };
+  const rankingMean = meanOf(rankedAll.map(rankingScoreOf));
+  const rankingLabel = rankingMode === "marks" ? "Total marks" : "Total subject points";
   const topScoringLearner = rankedAll.find((row) => valueOf(row) != null);
   const classMean = meanOf(rankedAll.map(valueOf));
   const subjectChart = subjects.map((subject) => {
@@ -112,6 +129,16 @@ export function AnalysisView({ ws, flash }: Gate) {
   const bestStream = [...streamCompare].sort((a, b) => b.mean - a.mean)[0];
   const girls = meanOf(rankedAll.filter((row) => row.learner.gender === "FEMALE").map(valueOf));
   const boys = meanOf(rankedAll.filter((row) => row.learner.gender === "MALE").map(valueOf));
+
+  function saveViewSettings() {
+    try {
+      window.localStorage.setItem(ANALYSIS_VIEW_SETTINGS_KEY, JSON.stringify({ mode: currentMode, rankingMode }));
+      setViewSettingsSaved(true);
+      window.setTimeout(() => setViewSettingsSaved(false), 2500);
+    } catch {
+      setViewSettingsSaved(false);
+    }
+  }
 
   const meritTitle = `CLASS ANALYSIS / MERIT LIST — ${grade?.name ?? "Class"}${streamId ? ` · ${ws.streams.find((item) => item.id === streamId)?.name ?? ""}` : " · All streams"}`;
   const meritPeriod = `${ws.terms.find((item) => item.id === period.termId)?.name ?? ws.profile.termName} · ${ws.years.find((item) => item.id === period.yearId)?.name ?? ws.profile.academicYear}`;
@@ -747,6 +774,7 @@ export function AnalysisView({ ws, flash }: Gate) {
             <option value="points">Total subject points</option>
           </select>
         </label>
+        <button type="button" className="h-9 rounded-md bg-navy px-3 text-sm font-semibold text-paper" onClick={saveViewSettings}>{viewSettingsSaved ? "Settings saved" : "Save analysis settings"}</button>
       </div>
       <section className="no-print flex flex-wrap items-end gap-3 rounded-md border border-line bg-card p-3">
         <label className="min-w-[13rem] flex-1 text-xs font-semibold text-muted">Find learner
@@ -768,8 +796,8 @@ export function AnalysisView({ ws, flash }: Gate) {
         <p className="w-full text-xs text-muted">Showing {ranked.length} of {rankedAll.length} learners. Positions use {rankingMode === "marks" ? "total marks" : "total subject points"} for the selected assessment mode; total marks is the default. Search and level filters affect this table only; downloads and grade-wide counts include everyone in the selected grade/stream, including learners without recorded marks.</p>
       </section>
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Info label="Class mean" value={fmt(classMean)} />
-        <Info label="Top learner" value={topScoringLearner?.learner.fullName ?? "—"} hint={topScoringLearner ? fmt(valueOf(topScoringLearner)) : "No recorded marks"} />
+        <Info label={`${rankingLabel} mean`} value={fmt(rankingMean, rankingMode === "points" ? 0 : 2)} />
+        <Info label="Top learner" value={topScoringLearner?.learner.fullName ?? "—"} hint={topScoringLearner ? `${rankingLabel}: ${fmt(rankingScoreOf(topScoringLearner), rankingMode === "points" ? 0 : 2)}` : "No recorded marks"} />
         <Info label="Top stream" value={bestStream?.name ?? "—"} hint={bestStream ? fmt(bestStream.mean) : ""} />
         <Info label="Girls / boys" value={`${fmt(girls)} / ${fmt(boys)}`} />
       </section>
@@ -807,13 +835,11 @@ export function AnalysisView({ ws, flash }: Gate) {
             <tr>
               <th className="px-2 py-2">Pos</th><th className="px-2 py-2">No.</th>{showAdmission && <th className="px-2 py-2">Admission No.</th>}<th className="px-2 py-2">Learner</th><th className="px-2 py-2">Stream</th>
               {subjects.map((subject) => <th key={subject.id} className="px-2 py-2">{subject.shortName}</th>)}
-              <th className="px-2 py-2">Mean</th><th className="px-2 py-2">Dev</th><th className="px-2 py-2">Level</th>
+              <th className="px-2 py-2">{rankingLabel}</th><th className="px-2 py-2">Dev</th><th className="px-2 py-2">Level</th>
             </tr>
           </thead>
           <tbody>
-            {ranked.map((row) => {
-              const score = valueOf(row);
-              return (
+            {ranked.map((row) => (
                 <tr key={row.learner.id} className="border-t border-line">
                   <td className="px-2 py-1.5 font-semibold">{rankOf(row)}</td>
                   <td className="px-2 py-1.5">{row.learner.roll}</td>
@@ -825,12 +851,11 @@ export function AnalysisView({ ws, flash }: Gate) {
                     const cellScore = currentMode === "avg" ? cell?.avg : cell?.byExam[currentMode];
                     return <td key={subject.id} className="bg-blue-50/70 px-2 py-1.5 text-blue-800">{cellScore == null ? "—" : currentMode === "avg" ? cellScore.toFixed(0) : cellScore}</td>;
                   })}
-                  <td className="bg-blue-50 px-2 py-1.5 font-semibold text-blue-800">{fmt(score)}</td>
-                  <td className="px-2 py-1.5">{score == null || classMean == null ? "—" : (score - classMean).toFixed(1)}</td>
+                  <td className="bg-blue-50 px-2 py-1.5 font-semibold text-blue-800">{fmt(rankingScoreOf(row), rankingMode === "points" ? 0 : 2)}</td>
+                  <td className="px-2 py-1.5">{rankingScoreOf(row) == null || rankingMean == null ? "—" : (rankingScoreOf(row)! - rankingMean).toFixed(1)}</td>
                   <td className="bg-orange-50 px-2 py-1.5 font-semibold" style={{ color: reportLevelColor(row.level ?? "", ws.profile as { reportLevelColors?: Record<string, string> }, ws.bands.map((band) => band.code)) }}>{row.level ?? "—"}</td>
                 </tr>
-              );
-            })}
+            ))}
           </tbody>
         </table>
       </div>
