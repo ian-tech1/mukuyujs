@@ -18,6 +18,9 @@ import { Route as ApiDesktopHealthRouteImport } from './routes/api/desktop-healt
 import { Route as ApiOfflineSyncIndexRouteImport } from './routes/api/offline-sync/index'
 import { Route as ApiOfflineSyncEnrollRouteImport } from './routes/api/offline-sync/enroll'
 import { Route as ApiOfflineSyncPairRouteImport } from './routes/api/offline-sync/pair'
+import { Route as ApiNativeV1SyncCheckpointRouteImport } from './routes/api/native/v1/sync/checkpoint'
+import { Route as ApiNativeV1SyncPullRouteImport } from './routes/api/native/v1/sync/pull'
+import { Route as ApiNativeV1SyncBootstrapRouteImport } from './routes/api/native/v1/sync/bootstrap'
 import { Route as ApiNativeV1DevicesDeviceIdRevokeRouteImport } from './routes/api/native/v1/devices/$deviceId/revoke'
 import { Route as ApiNativeV1DevicesRevokeAllRouteImport } from './routes/api/native/v1/devices/revoke-all'
 import { Route as ApiNativeV1DevicesIndexRouteImport } from './routes/api/native/v1/devices/index'
@@ -70,6 +73,21 @@ const ApiOfflineSyncEnrollRoute = ApiOfflineSyncEnrollRouteImport.update({
 const ApiOfflineSyncPairRoute = ApiOfflineSyncPairRouteImport.update({
   id: '/api/offline-sync/pair',
   path: '/api/offline-sync/pair',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiNativeV1SyncCheckpointRoute = ApiNativeV1SyncCheckpointRouteImport.update({
+  id: '/api/native/v1/sync/checkpoint',
+  path: '/api/native/v1/sync/checkpoint',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiNativeV1SyncPullRoute = ApiNativeV1SyncPullRouteImport.update({
+  id: '/api/native/v1/sync/pull',
+  path: '/api/native/v1/sync/pull',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiNativeV1SyncBootstrapRoute = ApiNativeV1SyncBootstrapRouteImport.update({
+  id: '/api/native/v1/sync/bootstrap',
+  path: '/api/native/v1/sync/bootstrap',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiNativeV1DevicesDeviceIdRevokeRoute = ApiNativeV1DevicesDeviceIdRevokeRouteImport.update({
@@ -131,6 +149,9 @@ export interface FileRoutesByFullPath {
   '/api/native/v1/devices/': typeof ApiNativeV1DevicesIndexRoute
   '/api/native/v1/devices/revoke-all': typeof ApiNativeV1DevicesRevokeAllRoute
   '/api/native/v1/devices/$deviceId/revoke': typeof ApiNativeV1DevicesDeviceIdRevokeRoute
+  '/api/native/v1/sync/bootstrap': typeof ApiNativeV1SyncBootstrapRoute
+  '/api/native/v1/sync/pull': typeof ApiNativeV1SyncPullRoute
+  '/api/native/v1/sync/checkpoint': typeof ApiNativeV1SyncCheckpointRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -150,6 +171,9 @@ export interface FileRoutesByTo {
   '/api/native/v1/devices': typeof ApiNativeV1DevicesIndexRoute
   '/api/native/v1/devices/revoke-all': typeof ApiNativeV1DevicesRevokeAllRoute
   '/api/native/v1/devices/$deviceId/revoke': typeof ApiNativeV1DevicesDeviceIdRevokeRoute
+  '/api/native/v1/sync/bootstrap': typeof ApiNativeV1SyncBootstrapRoute
+  '/api/native/v1/sync/pull': typeof ApiNativeV1SyncPullRoute
+  '/api/native/v1/sync/checkpoint': typeof ApiNativeV1SyncCheckpointRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -170,6 +194,9 @@ export interface FileRoutesById {
   '/api/native/v1/devices/': typeof ApiNativeV1DevicesIndexRoute
   '/api/native/v1/devices/revoke-all': typeof ApiNativeV1DevicesRevokeAllRoute
   '/api/native/v1/devices/$deviceId/revoke': typeof ApiNativeV1DevicesDeviceIdRevokeRoute
+  '/api/native/v1/sync/bootstrap': typeof ApiNativeV1SyncBootstrapRoute
+  '/api/native/v1/sync/pull': typeof ApiNativeV1SyncPullRoute
+  '/api/native/v1/sync/checkpoint': typeof ApiNativeV1SyncCheckpointRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -228,6 +255,9 @@ export interface RootRouteChildren {
   ApiNativeV1DevicesIndexRoute: typeof ApiNativeV1DevicesIndexRoute
   ApiNativeV1DevicesRevokeAllRoute: typeof ApiNativeV1DevicesRevokeAllRoute
   ApiNativeV1DevicesDeviceIdRevokeRoute: typeof ApiNativeV1DevicesDeviceIdRevokeRoute
+  ApiNativeV1SyncBootstrapRoute: typeof ApiNativeV1SyncBootstrapRoute
+  ApiNativeV1SyncPullRoute: typeof ApiNativeV1SyncPullRoute
+  ApiNativeV1SyncCheckpointRoute: typeof ApiNativeV1SyncCheckpointRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -293,6 +323,27 @@ declare module '@tanstack/react-router' {
       path: '/api/offline-sync/pair'
       fullPath: '/api/offline-sync/pair'
       preLoaderRoute: typeof ApiOfflineSyncPairRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/native/v1/sync/checkpoint': {
+      id: '/api/native/v1/sync/checkpoint'
+      path: '/api/native/v1/sync/checkpoint'
+      fullPath: '/api/native/v1/sync/checkpoint'
+      preLoaderRoute: typeof ApiNativeV1SyncCheckpointRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/native/v1/sync/pull': {
+      id: '/api/native/v1/sync/pull'
+      path: '/api/native/v1/sync/pull'
+      fullPath: '/api/native/v1/sync/pull'
+      preLoaderRoute: typeof ApiNativeV1SyncPullRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/native/v1/sync/bootstrap': {
+      id: '/api/native/v1/sync/bootstrap'
+      path: '/api/native/v1/sync/bootstrap'
+      fullPath: '/api/native/v1/sync/bootstrap'
+      preLoaderRoute: typeof ApiNativeV1SyncBootstrapRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/native/v1/devices/$deviceId/revoke': {
@@ -372,6 +423,9 @@ const rootRouteChildren: RootRouteChildren = {
   ApiNativeV1DevicesIndexRoute: ApiNativeV1DevicesIndexRoute,
   ApiNativeV1DevicesRevokeAllRoute: ApiNativeV1DevicesRevokeAllRoute,
   ApiNativeV1DevicesDeviceIdRevokeRoute: ApiNativeV1DevicesDeviceIdRevokeRoute,
+  ApiNativeV1SyncBootstrapRoute: ApiNativeV1SyncBootstrapRoute,
+  ApiNativeV1SyncPullRoute: ApiNativeV1SyncPullRoute,
+  ApiNativeV1SyncCheckpointRoute: ApiNativeV1SyncCheckpointRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
