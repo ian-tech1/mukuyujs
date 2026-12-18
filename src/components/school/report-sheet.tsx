@@ -190,7 +190,7 @@ export function ReportSheet({
           </div>
           <aside className="border border-navy p-3 text-sm">
             <Row k="POSITION" v={String(row.overall.position ?? "—")} color={reportColors.positions} />
-            <Row k="POINTS" v={String(row.levelPoints ?? "—")} color={reportColors.points} />
+            <Row k="TOTAL POINTS" v={String(row.totalPoints ?? "—")} color={reportColors.points} />
             <Row k="LEVEL" v={row.level ?? "—"} color={reportLevelColor(row.level ?? "", profile, bands.map((band) => band.code))} />
             <Row k="REMARKS" v={profile.showRemarks ? row.headRemark ?? "—" : "—"} />
           </aside>

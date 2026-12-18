@@ -1479,7 +1479,7 @@ function BandsCard({ bands, flash, refresh }: { bands: Band[]; flash: Gate["flas
               <tr key={band.code + index}>
                 {(["minScore", "code", "points", "subjectRemark", "headRemark", "classRemark"] as const).map((key) => (
                   <td key={key} className="py-1 pr-2">
-                    <input className={inputClass} value={String(band[key])} onChange={(event) => edit(index, { [key]: key === "minScore" || key === "points" ? Number(event.target.value) : event.target.value })} />
+                    <input className={inputClass} type={key === "minScore" || key === "points" ? "number" : "text"} min={key === "minScore" ? 0 : undefined} max={key === "minScore" ? 100 : undefined} step={key === "minScore" || key === "points" ? "1" : undefined} value={String(band[key])} onChange={(event) => edit(index, { [key]: key === "minScore" || key === "points" ? Number(event.target.value) : event.target.value })} />
                   </td>
                 ))}
               </tr>

@@ -72,12 +72,12 @@ function drawMeritSemanticText(
     size -= 0.2;
     doc.setFontSize(size);
   }
-  let cursor = x + 0.5;
+  let cursor = x + Math.max(0.5, (width - totalWidth()) / 2);
   parts.forEach((part, index) => {
     if (index) {
       doc.setTextColor(120, 120, 120);
       doc.text("·", cursor, y);
-      cursor += doc.getTextWidth("· ");
+      cursor += doc.getTextWidth(joiner);
     }
     const textColor = part.kind === "levels" && part.levelCode && levelColors[part.levelCode]
       ? hexRgb(levelColors[part.levelCode], meritColors.levels.text)
@@ -88,6 +88,16 @@ function drawMeritSemanticText(
   });
   doc.setFont("helvetica", "normal");
   doc.setTextColor(20, 20, 20);
+}
+
+function drawMeritFittedText(doc: import("jspdf").jsPDF, value: string, x: number, y: number, width: number, fontSize: number, align: "left" | "center" = "left") {
+  let size = fontSize;
+  doc.setFontSize(size);
+  while (size > 3.8 && doc.getTextWidth(value) > width) {
+    size -= 0.2;
+    doc.setFontSize(size);
+  }
+  doc.text(value, align === "center" ? x + width / 2 : x + 0.5, y, { align, maxWidth: Math.max(1, width - 1) });
 }
 
 function drawReportMarkSegments(doc: import("jspdf").jsPDF, value: string, x: number, y: number, width: number, fontSize: number, colors: ReportCardColors, levelColors: Record<string, string>) {
@@ -488,7 +498,7 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   doc.rect(226, foot + 4, 62, 27);
   const summary = [
     ["POSITION", row.overall.position == null ? "—" : String(row.overall.position)],
-    ["POINTS", row.levelPoints == null ? "—" : String(row.levelPoints)],
+    ["TOTAL POINTS", row.totalPoints == null ? "—" : String(row.totalPoints)],
     ["LEVEL", row.level ?? "—"],
     ["REMARKS", row.headRemark ?? "—"],
   ];
@@ -1108,7 +1118,7 @@ export async function downloadMeritListPdf(options: {
     ...(showTotalMarks ? [totalMarksWidth] : []),
     ...(showLevel ? [base.level] : []),
   ];
-  const subjectW = Math.max(1, Math.min(16, (pageW - 10 - identityWidths.reduce((a, b) => a + b, 0) - endingWidths.reduce((a, b) => a + b, 0)) / Math.max(subjects.length, 1)));
+  const subjectW = Math.max(1, (pageW - 10 - identityWidths.reduce((a, b) => a + b, 0) - endingWidths.reduce((a, b) => a + b, 0)) / Math.max(subjects.length, 1));
   const widths = [...identityWidths, ...subjects.map(() => subjectW), ...endingWidths];
   const xs: number[] = [];
   let cursor = left;
@@ -1138,8 +1148,11 @@ export async function downloadMeritListPdf(options: {
     });
     doc.setTextColor(255, 255, 255);
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(options.compactPointsLayout ? 5.2 : orientation === "portrait" ? 5 : 6.5);
-    heads.forEach((head, i) => doc.text(String(head).slice(0, (showTotalPoints && head === options.totalPointsHeader) || (showTotalMarks && head === options.totalMarksHeader) ? 12 : options.compactPointsLayout ? 8 : orientation === "portrait" ? 6 : 12), xs[i] + 0.5, y, { maxWidth: Math.max(1, widths[i] - 1) }));
+    const headerSize = options.compactPointsLayout ? 5.8 : orientation === "portrait" ? 5.8 : 7;
+    heads.forEach((head, i) => {
+      const label = String(head).slice(0, (showTotalPoints && head === options.totalPointsHeader) || (showTotalMarks && head === options.totalMarksHeader) ? 12 : options.compactPointsLayout ? 8 : orientation === "portrait" ? 8 : 12);
+      drawMeritFittedText(doc, label, xs[i], y, widths[i], headerSize, i >= 5 ? "center" : "left");
+    });
     doc.setTextColor(20, 20, 20);
     doc.setFont("helvetica", "normal");
   };
@@ -1157,19 +1170,20 @@ export async function downloadMeritListPdf(options: {
       doc.setFillColor(246, 244, 238);
       doc.rect(left, y - 3.8, tableRight - left, rowH, "F");
     }
-    doc.setFontSize(options.compactPointsLayout ? 5.2 : orientation === "portrait" ? 5 : 6.5);
+    const rowFontSize = options.compactPointsLayout ? 5.8 : orientation === "portrait" ? 5.8 : 7;
+    doc.setFontSize(rowFontSize);
     const cells = [row.position, String(row.roll), row.admission || "—", row.name, row.stream, ...row.scores, ...(showMean ? [row.mean] : []), ...(showTotalPoints ? [row.totalPoints ?? "—"] : []), ...(showTotalMarks ? [row.totalMarks ?? "—"] : []), ...(showLevel ? [row.level] : [])];
     cells.forEach((cell, i) => {
       const kind = semanticKindAt(i);
       if (!kind) {
         doc.setTextColor(20, 20, 20);
-        doc.text(String(cell), xs[i] + 0.5, y, { maxWidth: Math.max(1, widths[i] - 1) });
+        drawMeritFittedText(doc, String(cell), xs[i], y, widths[i], rowFontSize, i === 0 || i === 1 ? "center" : "left");
         return;
       }
       doc.setFillColor(...meritColors[kind].fill);
       doc.rect(xs[i], y - 3.8, widths[i], rowH, "F");
       const isCombinedCell = options.compactPointsLayout && ((i >= 5 && i < 5 + subjects.length) || kind === "levels");
-      drawMeritSemanticText(doc, String(cell), xs[i], y, widths[i] - 1, kind, options.compactPointsLayout ? 5.2 : 6.5, isCombinedCell, levelColors);
+      drawMeritSemanticText(doc, String(cell), xs[i], y, widths[i] - 1, kind, rowFontSize, isCombinedCell, levelColors);
     });
     y += rowH;
   });
@@ -1426,7 +1440,7 @@ export async function downloadSubjectLevelMeritListPdf(options: {
     const subjectWidth = subjectLevelSubjectColumnWidth(tableW, identityWidths, section.length);
     const widths = [...identityWidths.slice(0, 5), ...section.map(() => subjectWidth), ...identityWidths.slice(5)];
     const subjectHeaderLimit = orientation === "portrait" ? Math.max(3, Math.floor(subjectWidth * 0.72)) : 12;
-    const subjectFontSize = orientation === "portrait" ? Math.max(4.5, Math.min(6.1, subjectWidth * 0.72)) : 6.1;
+    const subjectFontSize = orientation === "portrait" ? Math.max(4.8, Math.min(6.8, subjectWidth * 0.82)) : 6.8;
     const identityHeads = orientation === "portrait" ? ["POS", "NO.", "ADM", "LEARNER", "STR"] : ["POS", "NO.", "ADM NO.", "LEARNER", "STREAM"];
     const endingHeads = orientation === "portrait" ? ["TOTAL PTS", "TOTAL MARKS", "MEAN", "OVR"] : ["TOTAL POINTS", "TOTAL MARKS", "MEAN", "OVERALL"];
     const heads = [...identityHeads, ...section.map((subject) => (subject.shortName || subject.name).slice(0, subjectHeaderLimit)), ...endingHeads];
@@ -1447,11 +1461,12 @@ export async function downloadSubjectLevelMeritListPdf(options: {
         doc.rect(xPositions[endingStart + index], tableTop - 4.2, widths[endingStart + index], 6.2, "F");
       });
       doc.setFont("helvetica", "bold");
-      doc.setFontSize(orientation === "portrait" ? Math.min(5.8, subjectFontSize) : 5.8);
+      const headerFontSize = orientation === "portrait" ? Math.min(6.4, subjectFontSize) : 6.6;
+      doc.setFontSize(headerFontSize);
       doc.setTextColor(255, 255, 255);
       heads.forEach((head, index) => {
         const centered = index >= 5;
-        doc.text(head, centered ? xPositions[index] + widths[index] / 2 : xPositions[index] + 1, tableTop, { align: centered ? "center" : "left", maxWidth: Math.max(4, widths[index] - 1.5) });
+        drawMeritFittedText(doc, head, xPositions[index], tableTop, widths[index], headerFontSize, centered ? "center" : "left");
       });
       pageRows.forEach((row, rowIndex) => {
         const y = tableTop + 5.8 + rowIndex * rowHeight;
@@ -1482,7 +1497,7 @@ export async function downloadSubjectLevelMeritListPdf(options: {
               return;
             }
             if (index === 3) doc.setFont("helvetica", "bold");
-            doc.text(value, xPositions[index] + 1, y, { maxWidth: widths[index] - 2 });
+            drawMeritFittedText(doc, value, xPositions[index], y, widths[index], orientation === "portrait" ? subjectFontSize : 6.8, index === 0 || index === 1 ? "center" : "left");
             if (index === 3) doc.setFont("helvetica", "normal");
           }
         });
