@@ -215,9 +215,9 @@ export async function nativeCapabilities(sql: Sql, options: NativeSyncOptions = 
     enrolment: settings.enrolment,
     features: {
       nativeAuth: settings.syncEnabled,
-      // Bootstrap/pull land in S5, push in S7; never advertise them early.
-      bootstrap: false,
-      pull: false,
+      // Bootstrap/pull land in S5, push in S7; never advertise push early.
+      bootstrap: settings.syncEnabled,
+      pull: settings.syncEnabled,
       push: false,
     },
   };
@@ -1101,7 +1101,7 @@ export async function authenticateNativeDevice(
   return { device, actor, usedPreviousToken };
 }
 
-async function requireEnabledDevice(
+export async function requireEnabledDevice(
   sql: Sql,
   token: string,
   options: NativeSyncOptions,

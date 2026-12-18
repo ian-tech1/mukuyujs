@@ -1,0 +1,555 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomBytes, scryptSync } from "node:crypto";
+import { PGlite } from "@electric-sql/pglite";
+import type { Sql } from "../db.ts";
+import { SYNC_REGISTRY } from "../school/sync-registry.ts";
+import { nativeLogin } from "./auth.ts";
+import { nativeBootstrap, type BootstrapRow } from "./bootstrap.ts";
+import { NativeSyncError } from "./errors.ts";
+import { nativeCheckpoint, nativePull } from "./pull.ts";
+
+/**
+ * S5 bootstrap/pull tests on embedded PGlite (DATABASE_URL unset).
+ * Domain tables are generated from the sync registry allow-lists (the real
+ * schema is migrations/*.sql); native tables mirror 0062/0063 without FKs.
+ * All accounts/records are fake fixtures. Enrolment flags are opened only
+ * inside this throwaway test database to exercise scope rules per role.
+ */
+
+function pgliteSql(pg: PGlite): Sql {
+  const make = (runner: {
+    query: (statement: string, params?: unknown[]) => Promise<{ rows: unknown[] }>;
+  }): Sql => {
+    const sql = ((strings: TemplateStringsArray, ...values: unknown[]) => {
+      let statement = strings[0];
+      for (let index = 0; index < values.length; index += 1) {
+        statement += `$${index + 1}${strings[index + 1]}`;
+      }
+      return runner.query(statement, values).then((result) => result.rows);
+    }) as unknown as Sql;
+    sql.query = async <T = Record<string, unknown>>(
+      statement: string,
+      params: unknown[] = [],
+    ) => (await runner.query(statement, params)).rows as T[];
+    sql.transaction = (work) => pg.transaction(async (tx) => work(make(tx as never)));
+    return sql;
+  };
+  return make(pg as never);
+}
+
+function hashPassword(password: string): string {
+  const salt = randomBytes(16).toString("hex");
+  return `${salt}:${scryptSync(password, salt, 32).toString("hex")}`;
+}
+
+const ENV_ON = {
+  NATIVE_SYNC_ENABLED: "true",
+  SESSION_SECRET: "test-only-session-secret",
+  NODE_ENV: "test",
+};
+const ENV_OFF = { SESSION_SECRET: "test-only-session-secret", NODE_ENV: "test" };
+
+const TYPE_SQL: Record<string, string> = {
+  string: "text",
+  number: "numeric",
+  boolean: "boolean",
+  date: "date",
+  timestamp: "timestamptz",
+  json: "jsonb",
+};
+
+async function setup() {
+  const pg = new PGlite();
+  const ddl: string[] = [];
+  for (const def of Object.values(SYNC_REGISTRY)) {
+    if (def.table === "users") continue;
+    const columns = def.fields
+      .map((f) => `${f.column} ${TYPE_SQL[f.type]}`)
+      .join(", ");
+    ddl.push(`create table ${def.table} (${columns});`);
+  }
+  await pg.exec(`
+    create table users (
+      id text primary key, email text not null unique, password_hash text not null,
+      full_name text not null, role text not null, active boolean not null default true,
+      learner_id text, session_version int not null default 1, initials text,
+      priv_settings boolean not null default false, priv_staff boolean not null default false,
+      priv_import boolean not null default false, priv_calendar boolean not null default false,
+      is_deputy boolean not null default false,
+      delegated_responsibilities text[] not null default array['settings','staff','import','calendar'],
+      must_change_password boolean not null default false);
+    create table parent_links (parent_user_id text not null, learner_id text not null,
+      primary key (parent_user_id, learner_id));
+    create table login_attempt_limits (
+      key text primary key, window_started_at timestamptz not null default now(),
+      failure_count int not null default 0, locked_until timestamptz,
+      last_locked_at timestamptz, updated_at timestamptz not null default now());
+    create table native_devices (
+      id text primary key, owner_id text not null, installation_id_hash char(64) not null,
+      name text not null default '', platform text not null default 'android',
+      app_version_code int, protocol_version int not null default 1,
+      token_hash char(64) not null unique, previous_token_hash char(64),
+      previous_token_valid_until timestamptz,
+      token_issued_at timestamptz not null default now(), token_expires_at timestamptz,
+      offline_grant_id text, offline_grant_valid_until timestamptz,
+      data_scope_version text, capability_version text, bootstrap_epoch bigint,
+      last_acked_seq bigint not null default 0, last_seen_at timestamptz,
+      last_sync_at timestamptz, revoked_at timestamptz, revoked_by text,
+      revoke_reason text, created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now());
+    create unique index native_devices_owner_installation_active_idx
+      on native_devices (owner_id, installation_id_hash) where revoked_at is null;
+    create table native_sync_settings (
+      id smallint primary key, sync_enabled boolean not null default true,
+      enrolment_super_admin boolean not null default true,
+      enrolment_admin boolean not null default true,
+      enrolment_teacher boolean not null default true,
+      enrolment_parent boolean not null default true,
+      enrolment_student boolean not null default true,
+      offline_window_staff_days int not null default 30,
+      offline_window_family_days int not null default 14,
+      min_protocol_version int not null default 1,
+      min_app_version_code int not null default 0,
+      change_log_retention_days int not null default 180);
+    insert into native_sync_settings (id) values (1);
+    create table native_sync_state (
+      id smallint primary key, epoch bigint not null default 1,
+      min_available_seq bigint not null default 0, registry_version int not null default 1);
+    insert into native_sync_state (id) values (1);
+    create table native_sync_change_log (
+      seq bigserial primary key, school_id int not null default 1,
+      epoch bigint not null default 1, entity_type text not null, entity_key text not null,
+      operation text not null, row_version bigint, row_hash char(64), payload jsonb,
+      learner_id text, grade_id text, stream_id text, subject_id text,
+      owner_user_id text, audience text, actor_id text, device_id text,
+      operation_id text, origin text not null default 'web',
+      created_at timestamptz not null default now());
+    create table native_sync_row_state (
+      entity_type text not null, entity_key text not null, school_id int not null default 1,
+      version bigint not null, row_hash char(64), last_seq bigint, deleted_at timestamptz,
+      learner_id text, grade_id text, stream_id text, subject_id text,
+      owner_user_id text, audience text, updated_at timestamptz not null default now(),
+      primary key (entity_type, entity_key));
+    create table native_device_events (
+      id bigserial primary key, device_id text, owner_id text,
+      event_type text not null, detail jsonb not null default '{}'::jsonb,
+      created_at timestamptz not null default now());
+    create table native_sync_rate_limits (
+      bucket_key_hash char(64) not null, window_start timestamptz not null,
+      request_count int not null default 0, expires_at timestamptz,
+      updated_at timestamptz not null default now(),
+      primary key (bucket_key_hash, window_start));
+    ${ddl.join("\n")}
+  `);
+  const sql = pgliteSql(pg);
+
+  const insert = async (entity: string, data: Record<string, unknown>) => {
+    const def = SYNC_REGISTRY[entity];
+    const fields = def.fields.filter((f) => data[f.name] !== undefined);
+    const columns = fields.map((f) => f.column).join(", ");
+    const placeholders = fields
+      .map((f, index) => (f.type === "json" ? `$${index + 1}::jsonb` : `$${index + 1}`))
+      .join(", ");
+    await sql.query(
+      `insert into ${def.table} (${columns}) values (${placeholders})`,
+      fields.map((f) =>
+        f.type === "json" ? JSON.stringify(data[f.name]) : data[f.name],
+      ),
+    );
+  };
+
+  const users: [string, string, string, string | null][] = [
+    ["usr_sa", "sa@example.test", "super_admin", null],
+    ["usr_admin", "admin@example.test", "admin", null],
+    ["usr_teacher", "teacher@example.test", "teacher", null],
+    ["usr_parent", "parent@example.test", "parent", null],
+    ["usr_student", "student@example.test", "student", "lrn_a"],
+  ];
+  for (const [id, email, role, learnerId] of users) {
+    await sql.query(
+      `insert into users (id, email, password_hash, full_name, role, learner_id, initials)
+       values ($1, $2, $3, $4, $5, $6, 'T')`,
+      [id, email, hashPassword("correct-test-password"), `Test ${role}`, role, learnerId],
+    );
+  }
+  await sql.query(
+    "insert into parent_links (parent_user_id, learner_id) values ('usr_parent', 'lrn_a')",
+  );
+  await insert("assignments", {
+    id: "asg_1", userId: "usr_teacher", kind: "subject_teacher",
+    gradeId: "grd_1", streamId: "str_1", subjectId: "sub_1",
+  });
+
+  await insert("grades", { id: "grd_1", name: "Grade 1", level: 1, reportTitle: "G1" });
+  await insert("grades", { id: "grd_2", name: "Grade 2", level: 2, reportTitle: "G2" });
+  await insert("streams", { id: "str_1", gradeId: "grd_1", name: "A", classTeacherLabel: "", sort: 1 });
+  await insert("streams", { id: "str_2", gradeId: "grd_2", name: "B", classTeacherLabel: "", sort: 1 });
+  await insert("subjects", { id: "sub_1", name: "Maths", shortName: "MAT", sort: 1 });
+  await insert("subjects", { id: "sub_2", name: "English", shortName: "ENG", sort: 2 });
+  await insert("exams", { id: "exm_1", name: "CAT", code: "CAT", sort: 1 });
+  await insert("academic_years", { id: "yr_1", name: "2026", sort: 1 });
+  await insert("terms", { id: "trm_1", name: "Term 1", sort: 1 });
+
+  const learner = (id: string, gradeId: string, streamId: string, roll: number) => ({
+    id, roll, fullName: `Learner ${id}`, gender: "F", gradeId, streamId,
+    status: "active", admissionNumber: `ADM-${id}`, cohortYear: "yr_1",
+  });
+  await insert("learners", learner("lrn_a", "grd_1", "str_1", 1));
+  await insert("learners", learner("lrn_b", "grd_2", "str_2", 2));
+  await insert("learners", learner("lrn_c", "grd_1", "str_1", 3));
+
+  const mark = (learnerId: string, gradeId: string, streamId: string, score: number) => ({
+    learnerId, subjectId: "sub_1", examId: "exm_1", score, yearId: "yr_1",
+    termId: "trm_1", gradeId, streamId, status: "recorded",
+  });
+  await insert("marks", mark("lrn_a", "grd_1", "str_1", 80));
+  await insert("marks", mark("lrn_b", "grd_2", "str_2", 70));
+  await insert("marks", mark("lrn_c", "grd_1", "str_1", 60));
+  await insert("daily_attendance", {
+    learnerId: "lrn_a", attendanceDate: "2026-01-05", yearId: "yr_1", termId: "trm_1",
+    gradeId: "grd_1", streamId: "str_1", status: "present", note: "",
+  });
+  await insert("daily_attendance", {
+    learnerId: "lrn_b", attendanceDate: "2026-01-05", yearId: "yr_1", termId: "trm_1",
+    gradeId: "grd_2", streamId: "str_2", status: "absent", note: "",
+  });
+  await insert("term_notes", {
+    learnerId: "lrn_a", yearId: "yr_1", termId: "trm_1",
+    daysPresent: 10, daysExpected: 12, conduct: "Good", comment: "Well done",
+  });
+  await insert("term_notes", {
+    learnerId: "lrn_b", yearId: "yr_1", termId: "trm_1",
+    daysPresent: 8, daysExpected: 12, conduct: "Fair", comment: "Keep trying",
+  });
+  await insert("subject_remarks", {
+    learnerId: "lrn_a", subjectId: "sub_1", yearId: "yr_1", termId: "trm_1", remark: "Strong",
+  });
+  await insert("subject_remarks", {
+    learnerId: "lrn_b", subjectId: "sub_1", yearId: "yr_1", termId: "trm_1", remark: "Improving",
+  });
+
+  const login = async (email: string, installationId: string) =>
+    nativeLogin(
+      sql,
+      {
+        protocolVersion: 1, email, password: "correct-test-password",
+        installationId, deviceName: "Test phone", appVersionCode: 100, platform: "android",
+      },
+      { env: ENV_ON },
+    );
+  const tokens = {
+    sa: (await login("sa@example.test", "install-sa01")).deviceToken,
+    admin: (await login("admin@example.test", "install-ad01")).deviceToken,
+    teacher: (await login("teacher@example.test", "install-te01")).deviceToken,
+    parent: (await login("parent@example.test", "install-pa01")).deviceToken,
+    student: (await login("student@example.test", "install-st01")).deviceToken,
+  };
+  return { pg, sql, insert, tokens };
+}
+
+async function bootstrapAll(
+  sql: Sql,
+  token: string,
+  pageSize = 3,
+): Promise<{ rows: BootstrapRow[]; counts: Record<string, number>; manifestHash: string; snapshotSeq: number }> {
+  const rows: BootstrapRow[] = [];
+  let cursor: string | undefined;
+  let counts: Record<string, number> = {};
+  let manifestHash = "";
+  let snapshotSeq = 0;
+  for (let page = 0; page < 100; page += 1) {
+    const result = await nativeBootstrap(sql, token, { cursor, pageSize }, { env: ENV_ON });
+    rows.push(...result.rows);
+    counts = result.counts;
+    manifestHash = result.manifestHash;
+    snapshotSeq = result.snapshotSeq;
+    assert.match(result.pageHash, /^[a-f0-9]{64}$/);
+    if (result.complete) {
+      assert.equal(result.nextCursor, null);
+      return { rows, counts, manifestHash, snapshotSeq };
+    }
+    assert.ok(result.nextCursor);
+    cursor = result.nextCursor ?? undefined;
+  }
+  throw new Error("bootstrap did not complete");
+}
+
+function keysOf(rows: BootstrapRow[], entity: string): string[] {
+  return rows.filter((row) => row.entity === entity).map((row) => row.key).sort();
+}
+
+function codeOf(error: unknown): string {
+  assert.ok(error instanceof NativeSyncError, String(error));
+  return error.code;
+}
+
+test("bootstrap scope: parent own children only, no staff entities", async () => {
+  const { pg, sql, tokens } = await setup();
+  try {
+    const { rows, counts, manifestHash } = await bootstrapAll(sql, tokens.parent);
+    assert.deepEqual(keysOf(rows, "learners"), ["lrn_a"]);
+    assert.deepEqual(keysOf(rows, "marks"), ["lrn_a|sub_1|exm_1|yr_1|trm_1"]);
+    assert.deepEqual(keysOf(rows, "daily_attendance"), ["lrn_a|2026-01-05"]);
+    assert.deepEqual(keysOf(rows, "term_notes"), ["lrn_a|yr_1|trm_1"]);
+    assert.deepEqual(keysOf(rows, "subject_remarks"), ["lrn_a|sub_1|yr_1|trm_1"]);
+    // Structure is school-wide; staff entities never reach a parent device.
+    assert.deepEqual(keysOf(rows, "grades"), ["grd_1", "grd_2"]);
+    assert.deepEqual(keysOf(rows, "staff_directory"), []);
+    assert.deepEqual(keysOf(rows, "assignments"), []);
+    assert.deepEqual(keysOf(rows, "role_access_policy"), []);
+    assert.equal(counts.learners, 1);
+    assert.equal(counts.marks, 1);
+    assert.match(manifestHash, /^[a-f0-9]{64}$/);
+    // No other learner's identity anywhere in the payload.
+    assert.ok(!JSON.stringify(rows).includes("lrn_b"));
+    assert.ok(!JSON.stringify(rows).includes("lrn_c"));
+  } finally {
+    await pg.close();
+  }
+});
+
+test("bootstrap scope: student self only; teacher assigned scope only", async () => {
+  const { pg, sql, tokens } = await setup();
+  try {
+    const student = await bootstrapAll(sql, tokens.student);
+    assert.deepEqual(keysOf(student.rows, "learners"), ["lrn_a"]);
+    assert.deepEqual(keysOf(student.rows, "marks"), ["lrn_a|sub_1|exm_1|yr_1|trm_1"]);
+    assert.deepEqual(keysOf(student.rows, "staff_directory"), []);
+
+    const teacher = await bootstrapAll(sql, tokens.teacher);
+    assert.deepEqual(keysOf(teacher.rows, "learners"), ["lrn_a", "lrn_c"]);
+    assert.deepEqual(keysOf(teacher.rows, "marks"), [
+      "lrn_a|sub_1|exm_1|yr_1|trm_1",
+      "lrn_c|sub_1|exm_1|yr_1|trm_1",
+    ]);
+    // Attendance/notes are class-teacher/DOS scope: subject teacher gets none.
+    assert.deepEqual(keysOf(teacher.rows, "daily_attendance"), []);
+    assert.deepEqual(keysOf(teacher.rows, "term_notes"), []);
+    assert.deepEqual(keysOf(teacher.rows, "subject_remarks"), ["lrn_a|sub_1|yr_1|trm_1"]);
+    // Own assignment only; staff directory is staff-visible.
+    assert.deepEqual(keysOf(teacher.rows, "assignments"), ["asg_1"]);
+    assert.ok(keysOf(teacher.rows, "staff_directory").length >= 5);
+    assert.ok(!JSON.stringify(teacher.rows).includes("lrn_b"));
+  } finally {
+    await pg.close();
+  }
+});
+
+test("bootstrap scope: admin whole school, marks gated by view flag; SA ungated", async () => {
+  const { pg, sql, insert, tokens } = await setup();
+  try {
+    const admin = await bootstrapAll(sql, tokens.admin);
+    assert.deepEqual(keysOf(admin.rows, "learners"), ["lrn_a", "lrn_b", "lrn_c"]);
+    assert.equal(keysOf(admin.rows, "marks").length, 3);
+
+    await insert("mark_controls", {
+      yearId: "yr_1", termId: "trm_1", examId: "exm_1",
+      entryAllowed: true, editAllowed: true, reason: "", deadlineAt: null,
+      adminsCanEnter: true, subjectTeachersCanEnter: true, classTeachersCanEnter: true,
+      classTeachersAllSubjects: true, adminsCanViewMarks: false,
+      subjectTeachersCanViewMarks: true, classTeachersCanViewMarks: true,
+      adminsCanEditLocked: false, subjectTeachersCanEditLocked: false,
+      classTeachersCanEditLocked: false,
+    });
+    const adminAfter = await bootstrapAll(sql, tokens.admin);
+    assert.deepEqual(keysOf(adminAfter.rows, "marks"), []);
+    const sa = await bootstrapAll(sql, tokens.sa);
+    assert.equal(keysOf(sa.rows, "marks").length, 3);
+    assert.deepEqual(keysOf(sa.rows, "learners"), ["lrn_a", "lrn_b", "lrn_c"]);
+  } finally {
+    await pg.close();
+  }
+});
+
+test("family-results policy off empties parent learner records", async () => {
+  const { pg, sql, insert, tokens } = await setup();
+  try {
+    await insert("role_access_policy", {
+      id: 1,
+      policy: { parent: { familyResults: { view: false, download: false } } },
+    });
+    const parent = await bootstrapAll(sql, tokens.parent);
+    assert.deepEqual(keysOf(parent.rows, "learners"), []);
+    assert.deepEqual(keysOf(parent.rows, "marks"), []);
+    assert.deepEqual(keysOf(parent.rows, "grades"), ["grd_1", "grd_2"]);
+  } finally {
+    await pg.close();
+  }
+});
+
+test("bootstrap resume, tampered cursor and mid-bootstrap rescope", async () => {
+  const { pg, sql, tokens } = await setup();
+  try {
+    const first = await nativeBootstrap(sql, tokens.parent, { pageSize: 2 }, { env: ENV_ON });
+    assert.equal(first.complete, false);
+    assert.ok(first.nextCursor);
+    const tampered = `${first.nextCursor!.slice(0, -2)}xx`;
+    await assert.rejects(
+      nativeBootstrap(sql, tokens.parent, { cursor: tampered }, { env: ENV_ON }),
+      (error: unknown) => codeOf(error) === "VALIDATION_FAILED",
+    );
+    // Scope changes mid-bootstrap: resume must fail, not leak the old scope.
+    await sql.query("delete from parent_links where parent_user_id = 'usr_parent'");
+    await assert.rejects(
+      nativeBootstrap(sql, tokens.parent, { cursor: first.nextCursor }, { env: ENV_ON }),
+      (error: unknown) => codeOf(error) === "RESCOPE_REQUIRED",
+    );
+  } finally {
+    await pg.close();
+  }
+});
+
+async function seedChangeLog(sql: Sql) {
+  const hash = "a".repeat(64);
+  const rows: [string, string, string, unknown, string | null, string | null, string | null, string | null][] = [
+    // entity, key, op, payload, learner, grade, stream, subject
+    ["grades", "grd_1", "upsert", { id: "grd_1", name: "Grade 1", level: 1, reportTitle: "G1" }, null, null, null, null],
+    ["marks", "lrn_a|sub_1|exm_1|yr_1|trm_1", "upsert",
+      { learnerId: "lrn_a", subjectId: "sub_1", examId: "exm_1", score: 81, yearId: "yr_1", termId: "trm_1", gradeId: "grd_1", streamId: "str_1", status: "recorded" },
+      "lrn_a", "grd_1", "str_1", "sub_1"],
+    ["marks", "lrn_b|sub_1|exm_1|yr_1|trm_1", "upsert",
+      { learnerId: "lrn_b", subjectId: "sub_1", examId: "exm_1", score: 71, yearId: "yr_1", termId: "trm_1", gradeId: "grd_2", streamId: "str_2", status: "recorded" },
+      "lrn_b", "grd_2", "str_2", "sub_1"],
+    ["marks", "lrn_b|sub_1|exm_1|yr_1|trm_1", "delete", null, "lrn_b", "grd_2", "str_2", "sub_1"],
+    ["learners", "lrn_b", "upsert",
+      { id: "lrn_b", roll: 2, fullName: "Learner lrn_b", gender: "F", gradeId: "grd_2", streamId: "str_2", status: "active", admissionNumber: "ADM-lrn_b", cohortYear: "yr_1" },
+      "lrn_b", "grd_2", "str_2", null],
+    ["staff_directory", "usr_teacher", "upsert",
+      { id: "usr_teacher", fullName: "Test teacher", role: "teacher", initials: "T", active: true, isDeputy: false },
+      null, null, null, null],
+  ];
+  for (const [entity, key, op, payload, learner, grade, stream, subject] of rows) {
+    await sql.query(
+      `insert into native_sync_change_log
+         (entity_type, entity_key, operation, row_version, row_hash, payload,
+          learner_id, grade_id, stream_id, subject_id, audience, actor_id, origin)
+       values ($1, $2, $3, 2, $4, $5::jsonb, $6, $7, $8, $9, $10, 'usr_sa', 'web')`,
+      [
+        entity, key, op, op === "delete" ? null : hash,
+        payload ? JSON.stringify(payload) : null,
+        learner, grade, stream, subject,
+        entity === "staff_directory" ? "staff" : "school",
+      ],
+    );
+  }
+}
+
+test("delta pull scope, tombstones, paging and nextSeq", async () => {
+  const { pg, sql, tokens } = await setup();
+  try {
+    await seedChangeLog(sql);
+    const parent = await nativePull(sql, tokens.parent, { sinceSeq: 0 }, { env: ENV_ON });
+    assert.deepEqual(
+      parent.changes.map((c) => `${c.entity}:${c.key}`),
+      ["grades:grd_1", "marks:lrn_a|sub_1|exm_1|yr_1|trm_1"],
+    );
+    assert.equal(parent.hasMore, false);
+    assert.equal(parent.nextSeq, parent.highWaterSeq);
+    assert.ok(!JSON.stringify(parent.changes).includes("lrn_b"));
+
+    const teacher = await nativePull(sql, tokens.teacher, { sinceSeq: 0 }, { env: ENV_ON });
+    assert.ok(teacher.changes.some((c) => c.entity === "staff_directory"));
+    assert.ok(!JSON.stringify(teacher.changes).includes("lrn_b"));
+
+    const admin = await nativePull(sql, tokens.admin, { sinceSeq: 0 }, { env: ENV_ON });
+    const tombstone = admin.changes.find((c) => c.op === "delete");
+    assert.ok(tombstone);
+    assert.equal(tombstone.data, null);
+    assert.equal(tombstone.hash, null);
+    assert.equal(admin.changes.length, 6);
+
+    // Paging: limit 2 walks the log without repeats.
+    const seen: number[] = [];
+    let since = 0;
+    for (let page = 0; page < 10; page += 1) {
+      const result = await nativePull(
+        sql, tokens.admin, { sinceSeq: since, limit: 2 }, { env: ENV_ON },
+      );
+      seen.push(...result.changes.map((c) => c.seq));
+      since = result.nextSeq;
+      if (!result.hasMore) break;
+    }
+    assert.deepEqual(seen, [1, 2, 3, 4, 5, 6]);
+    assert.match(admin.pageHash, /^[a-f0-9]{64}$/);
+  } finally {
+    await pg.close();
+  }
+});
+
+test("pull rescope, seq regression, retention floor and epoch guards", async () => {
+  const { pg, sql, tokens } = await setup();
+  try {
+    await seedChangeLog(sql);
+    await assert.rejects(
+      nativePull(sql, tokens.parent, { sinceSeq: 0, dataScopeVersion: "stale" }, { env: ENV_ON }),
+      (error: unknown) => codeOf(error) === "RESCOPE_REQUIRED",
+    );
+    await assert.rejects(
+      nativePull(sql, tokens.parent, { sinceSeq: 9999 }, { env: ENV_ON }),
+      (error: unknown) => codeOf(error) === "REBOOTSTRAP_REQUIRED",
+    );
+    await assert.rejects(
+      nativePull(sql, tokens.parent, { sinceSeq: 0, epoch: 99 }, { env: ENV_ON }),
+      (error: unknown) => codeOf(error) === "REBOOTSTRAP_REQUIRED",
+    );
+    await sql.query("update native_sync_state set min_available_seq = 4 where id = 1");
+    await assert.rejects(
+      nativePull(sql, tokens.parent, { sinceSeq: 2 }, { env: ENV_ON }),
+      (error: unknown) => codeOf(error) === "REBOOTSTRAP_REQUIRED",
+    );
+    const ok = await nativePull(sql, tokens.parent, { sinceSeq: 4 }, { env: ENV_ON });
+    assert.equal(ok.hasMore, false);
+    const events = await sql.query<{ event_type: string }>(
+      "select event_type from native_device_events where event_type = 'rebootstrap_forced'",
+    );
+    assert.equal(events.length, 3);
+  } finally {
+    await pg.close();
+  }
+});
+
+test("checkpoint acks monotonically and rejects regression", async () => {
+  const { pg, sql, tokens } = await setup();
+  try {
+    await seedChangeLog(sql);
+    const ack = await nativeCheckpoint(
+      sql, tokens.parent, { epoch: 1, appliedSeq: 6, bootstrapComplete: true }, { env: ENV_ON },
+    );
+    assert.equal(ack.ackedSeq, 6);
+    const again = await nativeCheckpoint(
+      sql, tokens.parent, { epoch: 1, appliedSeq: 3 }, { env: ENV_ON },
+    );
+    assert.equal(again.ackedSeq, 6);
+    await assert.rejects(
+      nativeCheckpoint(sql, tokens.parent, { epoch: 1, appliedSeq: 9999 }, { env: ENV_ON }),
+      (error: unknown) => codeOf(error) === "REBOOTSTRAP_REQUIRED",
+    );
+    await assert.rejects(
+      nativeCheckpoint(sql, tokens.parent, { epoch: 2, appliedSeq: 6 }, { env: ENV_ON }),
+      (error: unknown) => codeOf(error) === "REBOOTSTRAP_REQUIRED",
+    );
+  } finally {
+    await pg.close();
+  }
+});
+
+test("bootstrap/pull/checkpoint are flag-gated off by default", async () => {
+  const { pg, sql, tokens } = await setup();
+  try {
+    await assert.rejects(
+      nativeBootstrap(sql, tokens.parent, {}, { env: ENV_OFF }),
+      (error: unknown) => codeOf(error) === "SYNC_DISABLED",
+    );
+    await assert.rejects(
+      nativePull(sql, tokens.parent, { sinceSeq: 0 }, { env: ENV_OFF }),
+      (error: unknown) => codeOf(error) === "SYNC_DISABLED",
+    );
+    await assert.rejects(
+      nativeCheckpoint(sql, tokens.parent, { epoch: 1, appliedSeq: 0 }, { env: ENV_OFF }),
+      (error: unknown) => codeOf(error) === "SYNC_DISABLED",
+    );
+  } finally {
+    await pg.close();
+  }
+});
