@@ -136,7 +136,8 @@ export function AnalysisView({ ws, flash }: Gate) {
   }
 
   const meritTitle = `CLASS ANALYSIS / MERIT LIST — ${grade?.name ?? "Class"}${streamId ? ` · ${ws.streams.find((item) => item.id === streamId)?.name ?? ""}` : " · All streams"}`;
-  const meritPeriod = `${ws.terms.find((item) => item.id === period.termId)?.name ?? ws.profile.termName} · ${ws.years.find((item) => item.id === period.yearId)?.name ?? ws.profile.academicYear}`;
+  const meritAssessment = currentMode === "avg" ? "AVERAGE OF CATS" : exams.find((exam) => exam.id === currentMode)?.name ?? currentMode.toUpperCase();
+  const meritPeriod = `${ws.terms.find((item) => item.id === period.termId)?.name ?? ws.profile.termName} · ${ws.years.find((item) => item.id === period.yearId)?.name ?? ws.profile.academicYear} · ${meritAssessment}`;
   const [pdfBusy, setPdfBusy] = useState(false);
   const [exportSettingsDraft, setExportSettingsDraft] = useState<AnalysisExportSettings>(readAnalysisExportSettings);
   const [exportSettings, setExportSettings] = useState<AnalysisExportSettings>(readAnalysisExportSettings);
