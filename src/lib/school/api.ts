@@ -3,7 +3,8 @@ import { createHmac, randomBytes, randomInt, scryptSync, timingSafeEqual } from 
 import { gunzipSync } from "node:zlib";
 import { getSql, type Sql } from "@/lib/db";
 import { PORTAL_BACKDROP_THEME_IDS, type AppearancePalette, type Assignment, type AvailabilityLevel, type Band, type ClassConstraint, type Decorated, type Exam, type Grade, type Learner, type LessonRelation, type MailItem, type Mark, type MarkControl, type Me, type PathwayScores, type Placement, type Profile, type ReportExtras, type Role, type StaffMember, type Stream, type Subject, type SubjectConstraint, type SubjectRemark, type SubjectTeacherSlot, type TeacherContract, type TermAssessment, type TermNote, type TimetableAvailability, type TimetableEntry, type TimetablePeriod, type TimetableRequirement, type TimetableRoom, type TimetableState, type TimetableVersion, type Workspace } from "@/lib/school/model";
-import { DEFAULT_APPEARANCE, isAdmin, buildBoards, decorate, can, canEditLearner, canEditMark, canEnterMark, canViewMark, markControlFor, canManageTimetable } from "@/lib/school/model";
+import { DEFAULT_APPEARANCE, isAdmin, buildBoards, decorate, canEditLearner, canEditMark, canEnterMark, canViewMark, markControlFor, canManageTimetable } from "@/lib/school/model";
+import { actorFromUserRow, asRole, canAccessStream, hasPrivilege, isPowerful, isTrueSuper, requireActorMe, requirePowerful, resolveMarkControl, type ActorUserRow, type MarkControlRow, type StreamAssignment } from "@/lib/school/actor";
 import { initialsForSubject, meanForPeriod, previousPeriod } from "@/lib/school/extras";
 import { canReadPortalMusic, isSupportedMusicSource, normalizeMusicAttribution, normalizeMusicOptions } from "@/lib/school/music";
 import { DEFAULT_WELCOME_DISPLAY, normalizeWelcomeDisplay, type WelcomeDisplayOptions } from "@/lib/school/welcome-display";
@@ -94,13 +95,6 @@ function newId(prefix: string) {
 }
 
 
-function isTrueSuper(me: Me) {
-  return me.role === "super_admin";
-}
-function isPowerful(me: Me) {
-  return me.role === "super_admin" || (me.role === "admin" && me.isDeputy);
-}
-
 async function timetableAdminEditsAllowed() {
   const sql = await getSql();
   const rows = await sql<{ admins_can_edit: boolean }>`select admins_can_edit from timetable_admin_permissions where id = 1`;
@@ -113,57 +107,16 @@ async function requireTimetableEditor(me: Me) {
   throw new Error("Timetable editing is disabled for admins by the super admin. Ask the super admin to allow timetable changes.");
 }
 
-function asRole(value: string): Role {
-  if (value === "super_admin" || value === "admin" || value === "teacher" || value === "parent" || value === "student") return value;
-  return "teacher";
-}
-
 async function readActor(): Promise<Me | null> {
   const session = await sessionApi();
   if (!session.data.userId) return null;
   const sql = await getSql();
-  const rows = await sql<{
-    id: string;
-    email: string;
-    full_name: string;
-    role: string;
-    learner_id: string | null;
-    active: boolean;
-    session_version: number;
-    priv_settings: boolean;
-    priv_staff: boolean;
-    priv_import: boolean;
-    priv_calendar: boolean;
-    is_deputy: boolean;
-    delegated_responsibilities: string[];
-    must_change_password: boolean;
-  }>`select id, email, full_name, role, learner_id, active, session_version, priv_settings, priv_staff, priv_import, priv_calendar, is_deputy, delegated_responsibilities, must_change_password from users where id = ${session.data.userId}`;
-  const row = rows[0];
-  if (!row || !row.active || Number(row.session_version) !== Number(session.data.v)) return null;
-  return {
-    id: row.id,
-    email: row.email,
-    fullName: row.full_name,
-    role: asRole(row.role),
-    mustChangePassword: Boolean(row.must_change_password),
-    learnerId: row.learner_id,
-    active: row.active,
-    privSettings: row.role === "super_admin" ? true : Boolean(row.priv_settings),
-    privStaff: row.role === "super_admin" ? true : Boolean(row.priv_staff),
-    privImport: row.role === "super_admin" ? true : Boolean(row.priv_import),
-    privCalendar: row.role === "super_admin" ? true : Boolean(row.priv_calendar),
-    isDeputy: row.role === "admin" && Boolean(row.is_deputy),
-    delegatedResponsibilities: row.delegated_responsibilities ?? ["settings", "staff", "import", "calendar"],
-  };
+  const rows = await sql<ActorUserRow>`select id, email, full_name, role, learner_id, active, session_version, priv_settings, priv_staff, priv_import, priv_calendar, is_deputy, delegated_responsibilities, must_change_password from users where id = ${session.data.userId}`;
+  return actorFromUserRow(rows[0], session.data.v);
 }
 
 export async function requireActor(options: { allowParentPasswordChange?: boolean } = {}) {
-  const me = await readActor();
-  if (!me) throw new Error("Sign in required.");
-  if (me.role === "parent" && me.mustChangePassword && !options.allowParentPasswordChange) {
-    throw new Error("Please choose a new password before continuing to the parent portal.");
-  }
-  return me;
+  return requireActorMe(await readActor(), options);
 }
 
 /**
@@ -997,7 +950,7 @@ export const saveProfile = createServerFn({ method: "POST" })
   .validator((input: Profile) => input)
   .handler(async ({ data }) => {
     const me = await requireActor();
-    if (!isAdmin(me.role) || !can(me, "settings")) throw new Error("Only admins can change school settings.");
+    if (!isAdmin(me.role) || !hasPrivilege(me, "settings")) throw new Error("Only admins can change school settings.");
     if (data.logoData && data.logoData.length > 1400000) throw new Error("That logo is too large. Use an image under 1 MB.");
     const sql = await getSql();
     await sql`
@@ -1118,7 +1071,7 @@ export const addExam = createServerFn({ method: "POST" })
   .validator((input: { name: string }) => input)
   .handler(async ({ data }) => {
     const me = await requireActor();
-    if (!isAdmin(me.role) || !can(me, "settings")) throw new Error("You cannot add CATs/exams.");
+    if (!isAdmin(me.role) || !hasPrivilege(me, "settings")) throw new Error("You cannot add CATs/exams.");
     const name = data.name.trim();
     if (!name || name.length > 40) throw new Error("Enter a CAT name up to 40 characters.");
     const sql = await getSql();
@@ -1300,11 +1253,10 @@ export const saveMarks = createServerFn({ method: "POST" })
     const sql = await getSql();
     const yearId = data.yearId || "y2026";
     const termId = data.termId || "t3";
-    const controls = await sql<{ entry_allowed: boolean; edit_allowed: boolean; reason: string; deadline_at: string | null; admins_can_enter: boolean; subject_teachers_can_enter: boolean; class_teachers_can_enter: boolean; class_teachers_all_subjects: boolean; admins_can_edit_locked: boolean; subject_teachers_can_edit_locked: boolean; class_teachers_can_edit_locked: boolean }>`select entry_allowed, edit_allowed, reason, deadline_at::text as deadline_at, admins_can_enter, subject_teachers_can_enter, class_teachers_can_enter, class_teachers_all_subjects, admins_can_edit_locked, subject_teachers_can_edit_locked, class_teachers_can_edit_locked from mark_controls where year_id = ${yearId} and term_id = ${termId} and exam_id = ${data.examId}`;
-    const control = controls[0] ?? { entry_allowed: true, edit_allowed: true, reason: "", deadline_at: null, admins_can_enter: true, subject_teachers_can_enter: true, class_teachers_can_enter: true, class_teachers_all_subjects: true, admins_can_edit_locked: false, subject_teachers_can_edit_locked: false, class_teachers_can_edit_locked: false };
+    const controls = await sql<MarkControlRow>`select entry_allowed, edit_allowed, reason, deadline_at::text as deadline_at, admins_can_enter, subject_teachers_can_enter, class_teachers_can_enter, class_teachers_all_subjects, admins_can_edit_locked, subject_teachers_can_edit_locked, class_teachers_can_edit_locked from mark_controls where year_id = ${yearId} and term_id = ${termId} and exam_id = ${data.examId}`;
     // The super admin and deputies set the locks, so they are never blocked by them.
     const bypass = isPowerful(me);
-    const note = control.reason ? ` (${control.reason})` : "";
+    const { note } = resolveMarkControl(controls[0], { yearId, termId, examId: data.examId });
     const live = await sql<Learner>`
       select id, roll, full_name as "fullName", gender, grade_id as "gradeId", stream_id as "streamId", status, public_code as "publicCode", admission_number as "admissionNumber", cohort_year as "cohortYear"
       from learners where status = 'active'`;
@@ -1321,10 +1273,7 @@ export const saveMarks = createServerFn({ method: "POST" })
       if (!learner) throw new Error("A learner in this list no longer exists.");
       const existing = await sql<{ score: number; updated_by: string | null; updated_at: string | null }>`select score, updated_by, updated_at::text as updated_at from marks where learner_id = ${row.learnerId} and subject_id = ${data.subjectId} and exam_id = ${data.examId} and year_id = ${yearId} and term_id = ${termId}`;
       const had = existing.length > 0;
-      const deadlinePassed = Boolean(control.deadline_at && new Date(control.deadline_at).getTime() <= Date.now());
-      const entryLocked = !control.entry_allowed || deadlinePassed;
-      const editLocked = !control.edit_allowed || deadlinePassed;
-      const markControl: MarkControl = { yearId, termId, examId: data.examId, entryAllowed: !entryLocked, editAllowed: !editLocked, reason: control.reason ?? "", deadlineAt: control.deadline_at, adminsCanEnter: control.admins_can_enter, subjectTeachersCanEnter: control.subject_teachers_can_enter, classTeachersCanEnter: control.class_teachers_can_enter, classTeachersAllSubjects: control.class_teachers_all_subjects, adminsCanEditLocked: control.admins_can_edit_locked, subjectTeachersCanEditLocked: control.subject_teachers_can_edit_locked, classTeachersCanEditLocked: control.class_teachers_can_edit_locked };
+      const { control: markControl, entryLocked, editLocked } = resolveMarkControl(controls[0], { yearId, termId, examId: data.examId });
       if (!isPowerful(me) && !canEnterMark(me, assignments, learner, data.subjectId, markControl, had && editLocked)) throw new Error(`You are not permitted to enter or edit ${subjectName} for ${learner.fullName}.`);
       if (row.score == null) {
         if (!had) continue; // blank cell, nothing saved: nothing to lock
@@ -1386,7 +1335,7 @@ export const createStaff = createServerFn({ method: "POST" })
   }) => input)
   .handler(async ({ data }) => {
     const me = await requireActor();
-    if (!isAdmin(me.role) || !can(me, "staff")) throw new Error("Your account cannot add staff.");
+    if (!isAdmin(me.role) || !hasPrivilege(me, "staff")) throw new Error("Your account cannot add staff.");
     const role = data.role;
     if (role === "super_admin") throw new Error("Super admin is created only at first setup.");
     // Admins with staff privilege may add other admins
@@ -1456,7 +1405,7 @@ export const setUserActive = createServerFn({ method: "POST" })
   .validator((input: { id: string; active: boolean }) => input)
   .handler(async ({ data }) => {
     const me = await requireActor();
-    if (!can(me, "staff")) throw new Error("You do not have staff-management access to enable or disable accounts.");
+    if (!hasPrivilege(me, "staff")) throw new Error("You do not have staff-management access to enable or disable accounts.");
     if (data.id === me.id) throw new Error("You cannot disable your own account.");
     const sql = await getSql();
     const rows = await sql<{ role: string }>`select role from users where id = ${data.id}`;
@@ -1582,7 +1531,7 @@ export const saveTermDate = createServerFn({ method: "POST" })
   .validator((input: { yearId: string; termId: string; closingDate: string; openingDate: string; reportTitle: string; requirements: string; catNote: string; greeting: string }) => input)
   .handler(async ({ data }) => {
     const me = await requireActor();
-    if (!can(me, "calendar")) throw new Error("You cannot change term dates.");
+    if (!hasPrivilege(me, "calendar")) throw new Error("You cannot change term dates.");
     const sql = await getSql();
     await sql`
       insert into term_dates (year_id, term_id, closing_date, opening_date, report_title, requirements, cat_note, greeting)
@@ -1612,7 +1561,7 @@ export const setActivePeriod = createServerFn({ method: "POST" })
   .validator((input: { yearId: string; termId: string }) => input)
   .handler(async ({ data }) => {
     const me = await requireActor();
-    if (!can(me, "calendar")) throw new Error("You cannot change the current term.");
+    if (!hasPrivilege(me, "calendar")) throw new Error("You cannot change the current term.");
     const sql = await getSql();
     const year = await sql<{ name: string }>`select name from academic_years where id = ${data.yearId}`;
     const term = await sql<{ name: string }>`select name from terms where id = ${data.termId}`;
@@ -1638,7 +1587,7 @@ export const addYear = createServerFn({ method: "POST" })
   .validator((input: { name: string }) => input)
   .handler(async ({ data }) => {
     const me = await requireActor();
-    if (!can(me, "calendar")) throw new Error("You cannot add a year.");
+    if (!hasPrivilege(me, "calendar")) throw new Error("You cannot add a year.");
     const name = data.name.trim();
     if (!/^\d{4}$/.test(name)) throw new Error("Enter a four-digit year, such as 2028.");
     const sql = await getSql();
@@ -1659,7 +1608,7 @@ export const importLearners = createServerFn({ method: "POST" })
   .validator((input: { gradeId: string; yearId: string; rows: Array<{ roll?: number; fullName: string; gender?: string; streamName?: string }> }) => input)
   .handler(async ({ data }) => {
     const me = await requireActor();
-    if (!can(me, "import") && me.role !== "teacher") throw new Error("You cannot import learners.");
+    if (!hasPrivilege(me, "import") && me.role !== "teacher") throw new Error("You cannot import learners.");
     const rows = data.rows.filter((row) => row.fullName?.trim()).slice(0, 400);
     if (!rows.length) throw new Error("No learner names were found.");
     const sql = await getSql();
@@ -1681,7 +1630,7 @@ export const importLearners = createServerFn({ method: "POST" })
         const allowed = await sql<{ id: string }>`
           select id from assignments where user_id = ${me.id} and kind = 'class_teacher' and stream_id = ${stream.id}`;
         if (!allowed.length) throw new Error("Class teachers can import only into their own stream.");
-      } else if (!can(me, "import")) {
+      } else if (!hasPrivilege(me, "import")) {
         throw new Error("You cannot import learners.");
       }
       const found = existing.find((item) => item.full_name === name);
@@ -2355,7 +2304,7 @@ export const deleteUser = createServerFn({ method: "POST" })
   .validator((input: { id: string }) => input)
   .handler(async ({ data }) => {
     const me = await requireActor();
-    if (!can(me, "staff")) throw new Error("You do not have staff-management access to remove accounts.");
+    if (!hasPrivilege(me, "staff")) throw new Error("You do not have staff-management access to remove accounts.");
     if (data.id === me.id) throw new Error("You cannot remove your own account.");
     const sql = await getSql();
     const rows = await sql<{ role: string; is_deputy: boolean }>`select role, is_deputy from users where id = ${data.id}`;
@@ -2416,7 +2365,7 @@ export const requestStaffRoleChange = createServerFn({ method: "POST" })
   .validator((input: { userId: string; requestedRole: "admin" | "teacher" }) => input)
   .handler(async ({ data }) => {
     const me = await requireActor();
-    if (me.role !== "admin" || me.isDeputy || !can(me, "staff")) throw new Error("Only a regular admin with staff permission can submit role-change requests; super admin and deputies approve them independently.");
+    if (me.role !== "admin" || me.isDeputy || !hasPrivilege(me, "staff")) throw new Error("Only a regular admin with staff permission can submit role-change requests; super admin and deputies approve them independently.");
     if (data.userId === me.id) throw new Error("You cannot request a role change for your own account.");
     if (data.requestedRole !== "admin" && data.requestedRole !== "teacher") throw new Error("Only teacher/admin role changes are supported.");
     const sql = await getSql();
@@ -2487,7 +2436,7 @@ export const saveInitials = createServerFn({ method: "POST" })
   .validator((input: { userId: string; initials: string }) => input)
   .handler(async ({ data }) => {
     const me = await requireActor();
-    if (!isTrueSuper(me) && (!me.isDeputy || !can(me, "staff"))) throw new Error("Only the super admin or a deputy delegated staff responsibility can update teacher initials.");
+    if (!isTrueSuper(me) && (!me.isDeputy || !hasPrivilege(me, "staff"))) throw new Error("Only the super admin or a deputy delegated staff responsibility can update teacher initials.");
     const initials = data.initials.trim().toUpperCase();
     if (initials.length > 12) throw new Error("Initials must be 12 characters or fewer.");
     const sql = await getSql();
@@ -2513,7 +2462,7 @@ export const saveTermAssessments = createServerFn({ method: "POST" })
   .validator((input: { yearId: string; termId: string; examIds: string[] }) => input)
   .handler(async ({ data }) => {
     const me = await requireActor();
-    if (!can(me, "calendar") && !isTrueSuper(me) && !me.isDeputy) throw new Error("You cannot configure CATs for a term.");
+    if (!hasPrivilege(me, "calendar") && !isTrueSuper(me) && !me.isDeputy) throw new Error("You cannot configure CATs for a term.");
     const sql = await getSql();
     const year = await sql`select id from academic_years where id = ${data.yearId}`;
     const term = await sql`select id from terms where id = ${data.termId}`;
@@ -2644,7 +2593,7 @@ export const savePathwayScores = createServerFn({ method: "POST" })
   .validator((input: { learnerId: string; yearId: string; termId: string; artsSports: number | null; socialSciences: number | null; stem: number | null }) => input)
   .handler(async ({ data }) => {
     const me = await requireActor();
-    if (!isTrueSuper(me) && !me.isDeputy && !can(me, "calendar")) throw new Error("Only an authorised school administrator can record KJSEA pathway results.");
+    if (!isTrueSuper(me) && !me.isDeputy && !hasPrivilege(me, "calendar")) throw new Error("Only an authorised school administrator can record KJSEA pathway results.");
     const sql = await getSql();
     const placed = (await learnersAtYear(sql, data.yearId)).find((learner) => learner.id === data.learnerId);
     if (!placed) throw new Error("That learner was not in a class for this year.");
@@ -3013,7 +2962,7 @@ export const approveMarksPeriod = createServerFn({ method: "POST" })
   .validator((input: { yearId: string; termId: string; gradeId: string; streamId?: string }) => input)
   .handler(async ({ data }) => {
     const me = await requireActor();
-    if (!isAdmin(me.role) || (!isTrueSuper(me) && !me.isDeputy && !can(me, "calendar"))) throw new Error("Only super admin, deputies or an admin with calendar permission can approve marks.");
+    if (!isAdmin(me.role) || (!isTrueSuper(me) && !me.isDeputy && !hasPrivilege(me, "calendar"))) throw new Error("Only super admin, deputies or an admin with calendar permission can approve marks.");
     const sql = await getSql();
     const result = data.streamId
       ? await sql`update marks set status = 'approved' where year_id = ${data.yearId} and term_id = ${data.termId} and grade_id = ${data.gradeId} and stream_id = ${data.streamId} returning learner_id`
@@ -4952,22 +4901,9 @@ export const restoreTimetableVersion = createServerFn({ method: "POST" })
 
 
 // School Services: additive non-timetable workflows with server-side role and learner scoping.
-type ServiceAssignment = { userId: string; kind: string; gradeId: string | null; streamId: string | null; subjectId: string | null };
+type ServiceAssignment = StreamAssignment;
 async function serviceAssignments(sql: SqlHandle, me: Me): Promise<ServiceAssignment[]> {
   return sql<ServiceAssignment>`select user_id as "userId", kind, grade_id as "gradeId", stream_id as "streamId", subject_id as "subjectId" from assignments where user_id = ${me.id}`;
-}
-function serviceCanStream(me: Me, assignments: ServiceAssignment[], streamId: string, subjectId?: string, classOnly = false) {
-  if (isAdmin(me.role)) return true;
-  if (me.role !== "teacher") return false;
-  return assignments.some((a) => {
-    if (a.kind === "class_teacher" && a.streamId === streamId) return true;
-    if (a.kind === "dos" && (!a.streamId || a.streamId === streamId)) return true;
-    if (!classOnly && subjectId && (a.kind === "subject_teacher" || a.kind === "hod") && a.subjectId === subjectId && (!a.streamId || a.streamId === streamId)) return true;
-    return false;
-  });
-}
-function requirePowerfulService(me: Me, action: string) {
-  if (!isPowerful(me)) throw new Error(`Only the super admin or deputy super admins can ${action}.`);
 }
 async function writeServiceAudit(sql: SqlHandle, me: Me, action: string, targetType: string, targetId: string, summary: string) {
   await sql`insert into school_audit_log (id, actor_id, actor_name, actor_role, action, target_type, target_id, summary) values (${newId("aud")}, ${me.id}, ${me.fullName}, ${me.role}, ${action}, ${targetType}, ${targetId.slice(0, 180)}, ${summary.slice(0, 500)})`;
@@ -4989,7 +4925,7 @@ export const getSchoolServices = createServerFn({ method: "GET" })
     const assignments = await serviceAssignments(sql, me);
     const familyIds = await linkedFamilyLearnerIds(sql, me);
     const classStreams = await sql<{id:string;gradeId:string;gradeName:string;name:string}>`select s.id,s.grade_id as "gradeId",g.name as "gradeName",s.name from streams s join grades g on g.id=s.grade_id order by g.level,s.sort`;
-    const staffIds = isAdmin(me.role) ? classStreams.map((s) => s.id) : classStreams.filter((s) => serviceCanStream(me, assignments, s.id)).map((s) => s.id);
+    const staffIds = isAdmin(me.role) ? classStreams.map((s) => s.id) : classStreams.filter((s) => canAccessStream(me, assignments, s.id)).map((s) => s.id);
     const visibleStreams = classStreams.filter((stream) => staffIds.includes(stream.id));
     const learnerRows = await sql<{id:string;fullName:string;roll:number;gradeId:string;streamId:string;gender:string;admissionNumber:string|null}>`select id, full_name as "fullName", roll, grade_id as "gradeId", stream_id as "streamId", gender, admission_number as "admissionNumber" from learners where status = 'active' order by grade_id, stream_id, roll`;
     const learners = isAdmin(me.role) ? learnerRows : me.role === "parent" || me.role === "student" ? learnerRows.filter((l) => familyIds.includes(l.id)) : learnerRows.filter((l) => staffIds.includes(l.streamId));
@@ -4997,12 +4933,12 @@ export const getSchoolServices = createServerFn({ method: "GET" })
     const eventAudience = me.role === "parent" ? ["all","parents"] : me.role === "student" ? ["all","students"] : me.role === "teacher" ? ["all","teachers","staff"] : ["all","staff","teachers","students","parents"];
     const events = allEvents.filter((e) => eventAudience.includes(e.audience));
     const allTasks = await sql<{id:string;title:string;instructions:string;subjectId:string;gradeId:string;streamId:string|null;yearId:string;termId:string;dueDate:string;assignedBy:string|null}>`select id,title,instructions,subject_id as "subjectId",grade_id as "gradeId",stream_id as "streamId",year_id as "yearId",term_id as "termId",due_date::text as "dueDate",assigned_by as "assignedBy" from homework_tasks order by due_date`;
-    const homework = allTasks.filter((t) => isAdmin(me.role) || (me.role === "parent" || me.role === "student" ? learners.some((l) => l.gradeId === t.gradeId && (!t.streamId || l.streamId === t.streamId)) : t.streamId ? serviceCanStream(me, assignments, t.streamId, t.subjectId) : assignments.some((a) => a.gradeId === t.gradeId && (a.kind === "class_teacher" || a.kind === "dos" || (a.kind === "subject_teacher" && a.subjectId === t.subjectId)))));
+    const homework = allTasks.filter((t) => isAdmin(me.role) || (me.role === "parent" || me.role === "student" ? learners.some((l) => l.gradeId === t.gradeId && (!t.streamId || l.streamId === t.streamId)) : t.streamId ? canAccessStream(me, assignments, t.streamId, t.subjectId) : assignments.some((a) => a.gradeId === t.gradeId && (a.kind === "class_teacher" || a.kind === "dos" || (a.kind === "subject_teacher" && a.subjectId === t.subjectId)))));
     const progressRows = homework.length ? await sql.query<{taskId:string;learnerId:string;status:string;updatedAt:string}>(`select task_id as "taskId", learner_id as "learnerId", status, updated_at::text as "updatedAt" from homework_progress where task_id = any($1::text[])`, [homework.map((task) => task.id)]) : [];
     const visibleLearnerIds = new Set(learners.map((l) => l.id));
     const homeworkProgress = isAdmin(me.role) || me.role === "teacher" ? progressRows : progressRows.filter((r) => visibleLearnerIds.has(r.learnerId));
     const attendanceRows = await sql<{id:string;learnerId:string;attendanceDate:string;yearId:string;termId:string;gradeId:string;streamId:string;status:string;note:string}>`select id, learner_id as "learnerId", attendance_date::text as "attendanceDate", year_id as "yearId", term_id as "termId", grade_id as "gradeId", stream_id as "streamId", status, note from daily_attendance where attendance_date = ${date}::date`;
-    const attendance = attendanceRows.filter((r) => isAdmin(me.role) || serviceCanStream(me, assignments, r.streamId, undefined, true));
+    const attendance = attendanceRows.filter((r) => isAdmin(me.role) || canAccessStream(me, assignments, r.streamId, undefined, true));
     let guardianContacts: Array<{id:string;learnerId:string;name:string;relationship:string;phone:string;email:string;preferredChannel:string;notes:string}> = [];
     let guardianLogs: Array<{id:string;learnerId:string;contactId:string|null;direction:string;method:string;summary:string;followUpDate:string|null;createdAt:string}> = [];
     let emergencyProfiles: Array<{learnerId:string;contactName:string;relationship:string;phone:string;criticalNote:string}> = [];
@@ -5010,7 +4946,7 @@ export const getSchoolServices = createServerFn({ method: "GET" })
     let audit: Array<{id:string;actorName:string;actorRole:string;action:string;targetType:string;targetId:string;summary:string;createdAt:string}> = [];
     if (isAdmin(me.role) || me.role === "teacher") {
       const contactRows = await sql<{id:string;learnerId:string;name:string;relationship:string;phone:string;email:string;preferredChannel:string;notes:string}>`select id, learner_id as "learnerId", name, relationship, phone, email, preferred_channel as "preferredChannel", notes from guardian_contacts order by name`;
-      const allowedLearner = (learnerId: string) => isAdmin(me.role) || learners.some((l) => l.id === learnerId && serviceCanStream(me, assignments, l.streamId, undefined, true));
+      const allowedLearner = (learnerId: string) => isAdmin(me.role) || learners.some((l) => l.id === learnerId && canAccessStream(me, assignments, l.streamId, undefined, true));
       guardianContacts = contactRows.filter((r) => allowedLearner(r.learnerId));
       const logs = await sql<{id:string;learnerId:string;contactId:string|null;direction:string;method:string;summary:string;followUpDate:string|null;createdAt:string}>`select id, learner_id as "learnerId", contact_id as "contactId", direction, method, summary, follow_up_date::text as "followUpDate", created_at::text as "createdAt" from guardian_contact_log order by created_at desc limit 200`;
       guardianLogs = logs.filter((r) => allowedLearner(r.learnerId));
@@ -5022,7 +4958,7 @@ export const getSchoolServices = createServerFn({ method: "GET" })
       audit = await sql<{id:string;actorName:string;actorRole:string;action:string;targetType:string;targetId:string;summary:string;createdAt:string}>`select id, actor_name as "actorName", actor_role as "actorRole", action, target_type as "targetType", target_id as "targetId", summary, created_at::text as "createdAt" from school_audit_log order by created_at desc limit 300`;
     }
     const meetingAll = await sql<{id:string;learnerId:string;parentUserId:string;topic:string;preferredMethod:string;preferredDate:string|null;status:string;staffResponse:string;createdAt:string}>`select id, learner_id as "learnerId", parent_user_id as "parentUserId", topic, preferred_method as "preferredMethod", preferred_date::text as "preferredDate", status, staff_response as "staffResponse", created_at::text as "createdAt" from parent_meeting_requests order by created_at desc limit 300`;
-    const meetings = meetingAll.filter((r) => r.parentUserId === me.id || isAdmin(me.role) || (me.role === "teacher" && learners.some((l) => l.id === r.learnerId && serviceCanStream(me, assignments, l.streamId, undefined, true))));
+    const meetings = meetingAll.filter((r) => r.parentUserId === me.id || isAdmin(me.role) || (me.role === "teacher" && learners.some((l) => l.id === r.learnerId && canAccessStream(me, assignments, l.streamId, undefined, true))));
     const absenceRows = await sql<{id:string;requesterId:string;requesterName:string;startDate:string;endDate:string;category:string;note:string;status:string;reviewNote:string;createdAt:string}>`select a.id, a.requester_id as "requesterId", u.full_name as "requesterName", a.start_date::text as "startDate", a.end_date::text as "endDate", a.category, a.note, a.status, a.review_note as "reviewNote", a.created_at::text as "createdAt" from staff_absence_requests a join users u on u.id = a.requester_id order by a.created_at desc limit 300`;
     const absences = absenceRows.filter((r) => r.requesterId === me.id || isPowerful(me));
     const years = await sql<{id:string;name:string}>`select id,name from academic_years order by sort`;
@@ -5050,7 +4986,7 @@ export const saveDailyAttendance = createServerFn({ method: "POST" })
         if (!statuses.has(record.status)) throw new Error("Invalid attendance status.");
         seenLearners.add(record.learnerId);
         const learner = await tx<{gradeId:string;streamId:string}>`select grade_id as "gradeId",stream_id as "streamId" from learners where id=${record.learnerId} and status='active'`;
-        if (!learner[0] || !serviceCanStream(me, assignments, learner[0].streamId, undefined, true)) throw new Error("You do not have attendance access to one or more learners in this class.");
+        if (!learner[0] || !canAccessStream(me, assignments, learner[0].streamId, undefined, true)) throw new Error("You do not have attendance access to one or more learners in this class.");
         resolved.push({ learnerId: record.learnerId, gradeId: learner[0].gradeId, streamId: learner[0].streamId, status: record.status, note: typeof record.note === "string" ? record.note.slice(0, 300) : "" });
       }
       for (const record of resolved) {
@@ -5069,7 +5005,7 @@ export const createHomeworkTask = createServerFn({ method: "POST" })
     const title=data.title.trim(); if(!title||title.length>140||data.instructions.length>3000||!/^\d{4}-\d{2}-\d{2}$/.test(data.dueDate)) throw new Error("Enter a title under 140 characters, short instructions, and a due date.");
     const stream= data.streamId ? await sql<{gradeId:string}>`select grade_id as "gradeId" from streams where id=${data.streamId}` : null;
     if(data.streamId&&!stream?.[0]) throw new Error("Choose a valid class stream.");
-    const allowed = isAdmin(me.role) || (data.streamId ? serviceCanStream(me,assignments,data.streamId,data.subjectId) : assignments.some((a)=>a.gradeId===data.gradeId&&a.subjectId===data.subjectId&&(a.kind==="subject_teacher"||a.kind==="hod"||a.kind==="class_teacher"||a.kind==="dos")));
+    const allowed = isAdmin(me.role) || (data.streamId ? canAccessStream(me,assignments,data.streamId,data.subjectId) : assignments.some((a)=>a.gradeId===data.gradeId&&a.subjectId===data.subjectId&&(a.kind==="subject_teacher"||a.kind==="hod"||a.kind==="class_teacher"||a.kind==="dos")));
     if(!allowed || (stream?.[0] && stream[0].gradeId!==data.gradeId)) throw new Error("You are not assigned to teach this class and subject.");
     const id=newId("hw"); await sql`insert into homework_tasks (id,title,instructions,subject_id,grade_id,stream_id,year_id,term_id,due_date,assigned_by) values (${id},${title},${data.instructions.trim()},${data.subjectId},${data.gradeId},${data.streamId||null},${data.yearId},${data.termId},${data.dueDate}::date,${me.id})`;
     const learners = data.streamId ? await sql<{id:string}>`select id from learners where stream_id=${data.streamId} and status='active'` : await sql<{id:string}>`select id from learners where grade_id=${data.gradeId} and status='active'`;
@@ -5078,13 +5014,13 @@ export const createHomeworkTask = createServerFn({ method: "POST" })
   });
 export const setHomeworkProgress = createServerFn({ method: "POST" })
   .validator((input:{taskId:string;learnerId:string;status:"pending"|"complete"})=>input)
-  .handler(async({data})=>{ const me=await requireActor(); const sql=await getSql(); const task=await sql<{gradeId:string;streamId:string|null;subjectId:string}>`select grade_id as "gradeId",stream_id as "streamId",subject_id as "subjectId" from homework_tasks where id=${data.taskId}`; if(!task[0]) throw new Error("Homework item not found."); const links=await linkedFamilyLearnerIds(sql,me); const learner=await sql<{streamId:string;gradeId:string}>`select stream_id as "streamId",grade_id as "gradeId" from learners where id=${data.learnerId} and status='active'`; if(!learner[0]||learner[0].gradeId!==task[0].gradeId||(task[0].streamId&&learner[0].streamId!==task[0].streamId)) throw new Error("This learner is not assigned this homework."); const own=(me.role==="student"&&me.learnerId===data.learnerId)||(me.role==="parent"&&links.includes(data.learnerId)); const assignments=await serviceAssignments(sql,me); const staff=serviceCanStream(me,assignments,learner[0].streamId,task[0].subjectId); if(!own&&!staff&&!isAdmin(me.role)) throw new Error("You do not have access to this homework record."); await sql`insert into homework_progress(task_id,learner_id,status,updated_by) values(${data.taskId},${data.learnerId},${data.status},${me.id}) on conflict(task_id,learner_id) do update set status=excluded.status,updated_by=excluded.updated_by,updated_at=now()`; return {ok:true}; });
+  .handler(async({data})=>{ const me=await requireActor(); const sql=await getSql(); const task=await sql<{gradeId:string;streamId:string|null;subjectId:string}>`select grade_id as "gradeId",stream_id as "streamId",subject_id as "subjectId" from homework_tasks where id=${data.taskId}`; if(!task[0]) throw new Error("Homework item not found."); const links=await linkedFamilyLearnerIds(sql,me); const learner=await sql<{streamId:string;gradeId:string}>`select stream_id as "streamId",grade_id as "gradeId" from learners where id=${data.learnerId} and status='active'`; if(!learner[0]||learner[0].gradeId!==task[0].gradeId||(task[0].streamId&&learner[0].streamId!==task[0].streamId)) throw new Error("This learner is not assigned this homework."); const own=(me.role==="student"&&me.learnerId===data.learnerId)||(me.role==="parent"&&links.includes(data.learnerId)); const assignments=await serviceAssignments(sql,me); const staff=canAccessStream(me,assignments,learner[0].streamId,task[0].subjectId); if(!own&&!staff&&!isAdmin(me.role)) throw new Error("You do not have access to this homework record."); await sql`insert into homework_progress(task_id,learner_id,status,updated_by) values(${data.taskId},${data.learnerId},${data.status},${me.id}) on conflict(task_id,learner_id) do update set status=excluded.status,updated_by=excluded.updated_by,updated_at=now()`; return {ok:true}; });
 
 export const createSchoolEvent = createServerFn({ method: "POST" })
   .validator((input: { title: string; eventDate: string; audience: "all" | "parents" | "students" | "teachers" | "staff"; venue: string; details: string }) => input)
   .handler(async ({ data }) => {
     const me = await requireActor();
-    if (!can(me, "calendar")) throw new Error("You do not have calendar permission.");
+    if (!hasPrivilege(me, "calendar")) throw new Error("You do not have calendar permission.");
     const audiences: readonly string[] = ["all", "parents", "students", "teachers", "staff"];
     if (!audiences.includes(data.audience)) throw new Error("Choose a valid event audience.");
     if (!data.title.trim() || data.title.length > 140 || !/^\d{4}-\d{2}-\d{2}$/.test(data.eventDate) || data.details.length > 2000) {
@@ -5097,17 +5033,17 @@ export const createSchoolEvent = createServerFn({ method: "POST" })
     return { id };
   });
 
-async function requireLearnerContactAccess(sql:SqlHandle,me:Me,learnerId:string){const learner=await sql<{streamId:string}>`select stream_id as "streamId" from learners where id=${learnerId} and status='active'`;if(!learner[0])throw new Error("Active learner not found.");const assignments=await serviceAssignments(sql,me);if(!serviceCanStream(me,assignments,learner[0].streamId,undefined,true))throw new Error("Only school admins and the assigned class teacher can access this learner's contact information.");return learner[0];}
+async function requireLearnerContactAccess(sql:SqlHandle,me:Me,learnerId:string){const learner=await sql<{streamId:string}>`select stream_id as "streamId" from learners where id=${learnerId} and status='active'`;if(!learner[0])throw new Error("Active learner not found.");const assignments=await serviceAssignments(sql,me);if(!canAccessStream(me,assignments,learner[0].streamId,undefined,true))throw new Error("Only school admins and the assigned class teacher can access this learner's contact information.");return learner[0];}
 export const saveGuardianContact = createServerFn({method:"POST"}).validator((input:{id?:string;learnerId:string;name:string;relationship:string;phone:string;email:string;preferredChannel:"phone"|"email"|"in_person";notes:string})=>input).handler(async({data})=>{const me=await requireActor();const sql=await getSql();await requireLearnerContactAccess(sql,me,data.learnerId);if(!data.name.trim()||data.name.length>120||data.notes.length>500)throw new Error("Enter a contact name and keep notes under 500 characters.");const id=data.id||newId("gct");if(data.id){const own=await sql`select id from guardian_contacts where id=${data.id} and learner_id=${data.learnerId}`;if(!own[0])throw new Error("Contact not found.");await sql`update guardian_contacts set name=${data.name.trim()},relationship=${data.relationship.slice(0,80)},phone=${data.phone.slice(0,60)},email=${data.email.slice(0,160)},preferred_channel=${data.preferredChannel},notes=${data.notes.trim()},updated_at=now() where id=${id}`;}else await sql`insert into guardian_contacts(id,learner_id,name,relationship,phone,email,preferred_channel,notes,created_by) values(${id},${data.learnerId},${data.name.trim()},${data.relationship.slice(0,80)},${data.phone.slice(0,60)},${data.email.slice(0,160)},${data.preferredChannel},${data.notes.trim()},${me.id})`;await writeServiceAudit(sql,me,"guardian_contact_saved","learner",data.learnerId,"Guardian contact record updated.");return{id};});
 export const logGuardianContact = createServerFn({method:"POST"}).validator((input:{learnerId:string;contactId?:string;direction:"incoming"|"outgoing";method:string;summary:string;followUpDate?:string})=>input).handler(async({data})=>{const me=await requireActor();const sql=await getSql();await requireLearnerContactAccess(sql,me,data.learnerId);if(!data.summary.trim()||data.summary.length>1000)throw new Error("Enter a concise contact outcome under 1000 characters.");const id=newId("gcl");await sql`insert into guardian_contact_log(id,learner_id,contact_id,direction,method,summary,follow_up_date,created_by) values(${id},${data.learnerId},${data.contactId||null},${data.direction},${data.method.slice(0,40)},${data.summary.trim()},${data.followUpDate||null}::date,${me.id})`;return{id};});
 
 export const createParentMeetingRequest = createServerFn({method:"POST"}).validator((input:{learnerId:string;topic:string;preferredMethod:"phone"|"email"|"in_person";preferredDate?:string})=>input).handler(async({data})=>{const me=await requireActor();const sql=await getSql();if(me.role!=="parent")throw new Error("Meeting requests are for parent accounts.");const links=await linkedFamilyLearnerIds(sql,me);if(!links.includes(data.learnerId))throw new Error("You can request a meeting only for a linked child.");if(!data.topic.trim()||data.topic.length>300)throw new Error("Choose a brief topic under 300 characters.");const id=newId("mtg");await sql`insert into parent_meeting_requests(id,learner_id,parent_user_id,topic,preferred_method,preferred_date) values(${id},${data.learnerId},${me.id},${data.topic.trim()},${data.preferredMethod},${data.preferredDate||null}::date)`;await writeServiceAudit(sql,me,"meeting_requested","learner",data.learnerId,"Parent requested a school conversation.");return{id};});
-export const respondParentMeeting = createServerFn({method:"POST"}).validator((input:{id:string;status:"accepted"|"declined"|"follow_up";response:string})=>input).handler(async({data})=>{const me=await requireActor();const sql=await getSql();const req=await sql<{learnerId:string}>`select learner_id as "learnerId" from parent_meeting_requests where id=${data.id}`;if(!req[0])throw new Error("Meeting request not found.");if(!isAdmin(me.role)){const learner=await sql<{streamId:string}>`select stream_id as "streamId" from learners where id=${req[0].learnerId}`;const assignments=await serviceAssignments(sql,me);if(me.role!=="teacher"||!learner[0]||!serviceCanStream(me,assignments,learner[0].streamId,undefined,true))throw new Error("Only an administrator or the assigned class teacher can respond.");}if(data.response.length>800)throw new Error("Keep the reply under 800 characters.");await sql`update parent_meeting_requests set status=${data.status},staff_response=${data.response.trim()},handled_by=${me.id},updated_at=now() where id=${data.id}`;await writeServiceAudit(sql,me,"meeting_request_handled","meeting_request",data.id,`Request status: ${data.status}.`);return{ok:true};});
+export const respondParentMeeting = createServerFn({method:"POST"}).validator((input:{id:string;status:"accepted"|"declined"|"follow_up";response:string})=>input).handler(async({data})=>{const me=await requireActor();const sql=await getSql();const req=await sql<{learnerId:string}>`select learner_id as "learnerId" from parent_meeting_requests where id=${data.id}`;if(!req[0])throw new Error("Meeting request not found.");if(!isAdmin(me.role)){const learner=await sql<{streamId:string}>`select stream_id as "streamId" from learners where id=${req[0].learnerId}`;const assignments=await serviceAssignments(sql,me);if(me.role!=="teacher"||!learner[0]||!canAccessStream(me,assignments,learner[0].streamId,undefined,true))throw new Error("Only an administrator or the assigned class teacher can respond.");}if(data.response.length>800)throw new Error("Keep the reply under 800 characters.");await sql`update parent_meeting_requests set status=${data.status},staff_response=${data.response.trim()},handled_by=${me.id},updated_at=now() where id=${data.id}`;await writeServiceAudit(sql,me,"meeting_request_handled","meeting_request",data.id,`Request status: ${data.status}.`);return{ok:true};});
 
 export const createStaffAbsenceRequest = createServerFn({method:"POST"}).validator((input:{startDate:string;endDate:string;category:string;note:string})=>input).handler(async({data})=>{const me=await requireActor();if(!["teacher","admin","super_admin"].includes(me.role))throw new Error("Only staff accounts can submit absence requests.");if(!/^\d{4}-\d{2}-\d{2}$/.test(data.startDate)||!/^\d{4}-\d{2}-\d{2}$/.test(data.endDate)||data.endDate<data.startDate||!data.category.trim()||data.note.length>500)throw new Error("Enter valid absence dates and category.");const sql=await getSql();const id=newId("abs");await sql`insert into staff_absence_requests(id,requester_id,start_date,end_date,category,note) values(${id},${me.id},${data.startDate}::date,${data.endDate}::date,${data.category.slice(0,80)},${data.note.trim()})`;await writeServiceAudit(sql,me,"absence_requested","staff_absence",id,"Staff absence request submitted.");return{id};});
-export const reviewStaffAbsenceRequest = createServerFn({method:"POST"}).validator((input:{id:string;status:"approved"|"declined"|"withdrawn";note:string})=>input).handler(async({data})=>{const me=await requireActor();const sql=await getSql();const row=await sql<{requesterId:string;status:string}>`select requester_id as "requesterId",status from staff_absence_requests where id=${data.id}`;if(!row[0])throw new Error("Absence request not found.");if(data.status==="withdrawn"){if(row[0].requesterId!==me.id||row[0].status!=="pending")throw new Error("Only the requester can withdraw a pending request.");await sql`update staff_absence_requests set status='withdrawn',updated_at=now() where id=${data.id}`;}else{requirePowerfulService(me,"review staff leave requests");if(row[0].status!=="pending")throw new Error("Only pending requests can be reviewed.");await sql`update staff_absence_requests set status=${data.status},reviewer_id=${me.id},review_note=${data.note.slice(0,500)},updated_at=now() where id=${data.id}`;await writeServiceAudit(sql,me,"staff_absence_reviewed","absence_request",data.id,data.status);}return{ok:true};});
+export const reviewStaffAbsenceRequest = createServerFn({method:"POST"}).validator((input:{id:string;status:"approved"|"declined"|"withdrawn";note:string})=>input).handler(async({data})=>{const me=await requireActor();const sql=await getSql();const row=await sql<{requesterId:string;status:string}>`select requester_id as "requesterId",status from staff_absence_requests where id=${data.id}`;if(!row[0])throw new Error("Absence request not found.");if(data.status==="withdrawn"){if(row[0].requesterId!==me.id||row[0].status!=="pending")throw new Error("Only the requester can withdraw a pending request.");await sql`update staff_absence_requests set status='withdrawn',updated_at=now() where id=${data.id}`;}else{requirePowerful(me,"review staff leave requests");if(row[0].status!=="pending")throw new Error("Only pending requests can be reviewed.");await sql`update staff_absence_requests set status=${data.status},reviewer_id=${me.id},review_note=${data.note.slice(0,500)},updated_at=now() where id=${data.id}`;await writeServiceAudit(sql,me,"staff_absence_reviewed","absence_request",data.id,data.status);}return{ok:true};});
 
-export const saveLearnerSupportEvent = createServerFn({method:"POST"}).validator((input:{id?:string;learnerId:string;eventDate:string;category:string;summary:string;followUpOwner?:string;dueDate?:string;status:"open"|"in_progress"|"closed";outcome:string})=>input).handler(async({data})=>{const me=await requireActor();requirePowerfulService(me,"manage confidential learner support records");if(!data.summary.trim()||data.summary.length>1500||!/^\d{4}-\d{2}-\d{2}$/.test(data.eventDate))throw new Error("Enter a dated, factual summary under 1500 characters.");const sql=await getSql();const id=data.id||newId("sup");if(data.id){await sql`update learner_support_events set status=${data.status},outcome=${data.outcome.slice(0,1000)},follow_up_owner=${data.followUpOwner||null},due_date=${data.dueDate||null}::date,updated_at=now() where id=${id}`;}else await sql`insert into learner_support_events(id,learner_id,event_date,category,summary,follow_up_owner,due_date,status,outcome,created_by) values(${id},${data.learnerId},${data.eventDate}::date,${data.category.slice(0,80)},${data.summary.trim()},${data.followUpOwner||null},${data.dueDate||null}::date,${data.status},${data.outcome.slice(0,1000)},${me.id})`;await writeServiceAudit(sql,me,"support_followup_saved","learner_support",id,`Confidential support follow-up ${data.status}.`);return{id};});
+export const saveLearnerSupportEvent = createServerFn({method:"POST"}).validator((input:{id?:string;learnerId:string;eventDate:string;category:string;summary:string;followUpOwner?:string;dueDate?:string;status:"open"|"in_progress"|"closed";outcome:string})=>input).handler(async({data})=>{const me=await requireActor();requirePowerful(me,"manage confidential learner support records");if(!data.summary.trim()||data.summary.length>1500||!/^\d{4}-\d{2}-\d{2}$/.test(data.eventDate))throw new Error("Enter a dated, factual summary under 1500 characters.");const sql=await getSql();const id=data.id||newId("sup");if(data.id){await sql`update learner_support_events set status=${data.status},outcome=${data.outcome.slice(0,1000)},follow_up_owner=${data.followUpOwner||null},due_date=${data.dueDate||null}::date,updated_at=now() where id=${id}`;}else await sql`insert into learner_support_events(id,learner_id,event_date,category,summary,follow_up_owner,due_date,status,outcome,created_by) values(${id},${data.learnerId},${data.eventDate}::date,${data.category.slice(0,80)},${data.summary.trim()},${data.followUpOwner||null},${data.dueDate||null}::date,${data.status},${data.outcome.slice(0,1000)},${me.id})`;await writeServiceAudit(sql,me,"support_followup_saved","learner_support",id,`Confidential support follow-up ${data.status}.`);return{id};});
 export const saveLearnerEmergencyProfile = createServerFn({method:"POST"}).validator((input:{learnerId:string;contactName:string;relationship:string;phone:string;criticalNote:string})=>input).handler(async({data})=>{const me=await requireActor();const sql=await getSql();await requireLearnerContactAccess(sql,me,data.learnerId);if(data.criticalNote.length>500)throw new Error("Keep urgent-response information under 500 characters.");await sql`insert into learner_emergency_profiles(learner_id,contact_name,relationship,phone,critical_note,updated_by) values(${data.learnerId},${data.contactName.slice(0,120)},${data.relationship.slice(0,80)},${data.phone.slice(0,60)},${data.criticalNote.trim()},${me.id}) on conflict(learner_id) do update set contact_name=excluded.contact_name,relationship=excluded.relationship,phone=excluded.phone,critical_note=excluded.critical_note,updated_by=excluded.updated_by,updated_at=now()`;await writeServiceAudit(sql,me,"emergency_profile_saved","learner",data.learnerId,"Emergency contact/critical response profile updated.");return{ok:true};});
 
 export const createDesktopSyncPairingCode = createServerFn({ method: "POST" }).handler(async () => {
