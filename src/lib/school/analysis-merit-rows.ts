@@ -22,3 +22,14 @@ export function firstRankByScore<T>(rows: readonly T[], scoreOf: (row: T) => num
 export function totalMarksForMode<T extends { avgTotal: number | null; totals: Record<string, number> }>(row: T, mode: string): number | null {
   return mode === "avg" ? row.avgTotal : row.totals[mode] ?? null;
 }
+
+export type AnalysisRankingMode = "marks" | "points";
+
+/** The score used for the learner-position column in Analysis. */
+export function analysisRankingScore<T extends { avgTotal: number | null; totals: Record<string, number>; totalPoints: number | null }>(
+  row: T,
+  assessmentMode: string,
+  rankingMode: AnalysisRankingMode,
+): number | null {
+  return rankingMode === "points" ? row.totalPoints : totalMarksForMode(row, assessmentMode);
+}

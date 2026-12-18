@@ -488,7 +488,7 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   doc.rect(226, foot + 4, 62, 27);
   const summary = [
     ["POSITION", row.overall.position == null ? "—" : String(row.overall.position)],
-    ["POINTS", row.levelPoints == null ? "—" : String(row.levelPoints)],
+    ["TOTAL POINTS", row.totalPoints == null ? "—" : String(row.totalPoints)],
     ["LEVEL", row.level ?? "—"],
     ["REMARKS", row.headRemark ?? "—"],
   ];

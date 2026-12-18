@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { firstRankByScore, rankMeritRows, selectMeritExportRows, totalMarksForMode } from "./analysis-merit-rows.ts";
+import { analysisRankingScore, firstRankByScore, rankMeritRows, selectMeritExportRows, totalMarksForMode } from "./analysis-merit-rows.ts";
 
 test("merit ranking keeps every roster learner and places unscored learners after scored learners", () => {
   const roster = [
@@ -37,4 +37,11 @@ test("Total Marks follows the selected mode and is distinct from total points", 
   assert.equal(totalMarksForMode(row, "avg"), 587.5);
   assert.equal(totalMarksForMode(row, "cat1"), 560);
   assert.equal(totalMarksForMode(row, "missing"), null);
+});
+
+test("Analysis ranking can use total marks by default or total subject points", () => {
+  const row = { avgTotal: 187, totals: { cat1: 180 }, totalPoints: 14 };
+  assert.equal(analysisRankingScore(row, "avg", "marks"), 187);
+  assert.equal(analysisRankingScore(row, "cat1", "marks"), 180);
+  assert.equal(analysisRankingScore(row, "avg", "points"), 14);
 });

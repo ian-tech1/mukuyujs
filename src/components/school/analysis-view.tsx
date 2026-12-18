@@ -6,7 +6,7 @@ import { errText } from "@/components/school/error-text";
 import { logoDataUrl } from "@/lib/school/brand";
 import { writeXlsxFromMatrix } from "@/lib/school/sheet";
 import { downloadMeritListPdf, downloadSubjectLevelMeritListPdf, type MeritPdfAnalytics } from "@/lib/school/pdf";
-import { firstRankByScore, rankMeritRows, selectMeritExportRows, totalMarksForMode } from "@/lib/school/analysis-merit-rows";
+import { analysisRankingScore, firstRankByScore, rankMeritRows, selectMeritExportRows, totalMarksForMode, type AnalysisRankingMode } from "@/lib/school/analysis-merit-rows";
 import { summarizeLearnersByLevel } from "@/lib/school/analysis-level-distribution";
 import { PeriodBar } from "@/components/school/period-bar";
 import { useSchoolPeriod } from "@/components/school/use-school-period";
@@ -58,6 +58,7 @@ export function AnalysisView({ ws, flash }: Gate) {
   const [learnerSearch, setLearnerSearch] = useState("");
   const [levelFilter, setLevelFilter] = useState("all");
   const [rankSort, setRankSort] = useState<"performance" | "name" | "roll">("performance");
+  const [rankingMode, setRankingMode] = useState<AnalysisRankingMode>("marks");
   const [showAdmission, setShowAdmission] = useState(true);
   const grade = ws.grades.find((item) => item.id === gradeId);
   const yearLearners = useMemo(() => learnersForYear(ws, period.yearId), [ws, period.yearId]);
@@ -70,15 +71,17 @@ export function AnalysisView({ ws, flash }: Gate) {
     if (currentMode === "avg") return row.avgMean;
     return row.means[currentMode];
   }
-  const rankedAll = rankMeritRows(decorated, valueOf);
+  const rankingScoreOf = (row: Decorated) => analysisRankingScore(row, currentMode, rankingMode);
+  const rankedAll = rankMeritRows(decorated, rankingScoreOf);
   const ranked = rankedAll.filter((row) => {
     const query = learnerSearch.trim().toLocaleLowerCase();
     const matchesSearch = !query || [row.learner.fullName, row.learner.admissionNumber ?? "", String(row.learner.roll)].some((value) => value.toLocaleLowerCase().includes(query));
     return matchesSearch && (levelFilter === "all" || (row.level ?? "Unassigned") === levelFilter);
-  }).sort((a, b) => rankSort === "name" ? a.learner.fullName.localeCompare(b.learner.fullName) : rankSort === "roll" ? a.learner.roll - b.learner.roll : (valueOf(b) ?? -1) - (valueOf(a) ?? -1));
+  }).sort((a, b) => rankSort === "name" ? a.learner.fullName.localeCompare(b.learner.fullName) : rankSort === "roll" ? a.learner.roll - b.learner.roll : (rankingScoreOf(b) ?? -1) - (rankingScoreOf(a) ?? -1));
+  const rankByScore = firstRankByScore(rankedAll, rankingScoreOf);
   const rankOf = (row: Decorated) => {
-    const score = valueOf(row);
-    return score == null ? "—" : String(rankedAll.findIndex((item) => valueOf(item) === score) + 1);
+    const score = rankingScoreOf(row);
+    return score == null ? "—" : String(rankByScore.get(score) ?? "—");
   };
   const topScoringLearner = rankedAll.find((row) => valueOf(row) != null);
   const classMean = meanOf(rankedAll.map(valueOf));
@@ -328,9 +331,9 @@ export function AnalysisView({ ws, flash }: Gate) {
   };
   const downloadRows = selectMeritExportRows(rankedAll, exportSettings.includeUnmarked);
   const downloadLevelDistribution = summarizeLearnersByLevel(downloadRows.map((row) => ({ level: row.level, gender: row.learner.gender })));
-  const downloadRankByScore = firstRankByScore(downloadRows, valueOf);
+  const downloadRankByScore = firstRankByScore(downloadRows, rankingScoreOf);
   const downloadRankOf = (row: Decorated) => {
-    const score = valueOf(row);
+    const score = rankingScoreOf(row);
     return score == null ? "—" : String(downloadRankByScore.get(score) ?? "—");
   };
   const downloadStreamSummary = streams.map((stream) => {
@@ -730,6 +733,12 @@ export function AnalysisView({ ws, flash }: Gate) {
             <button key={item.id} type="button" className={`h-9 rounded-md px-3 text-sm ${currentMode === item.id ? "bg-navy text-paper" : "text-ink"}`} onClick={() => setMode(item.id)}>{item.label}</button>
           ))}
         </div>
+        <label className="text-xs font-semibold text-muted">Position learners by
+          <select className={inputClass + " mt-1 block"} value={rankingMode} onChange={(event) => setRankingMode(event.target.value as AnalysisRankingMode)}>
+            <option value="marks">Total marks</option>
+            <option value="points">Total subject points</option>
+          </select>
+        </label>
       </div>
       <section className="no-print flex flex-wrap items-end gap-3 rounded-md border border-line bg-card p-3">
         <label className="min-w-[13rem] flex-1 text-xs font-semibold text-muted">Find learner
@@ -748,7 +757,7 @@ export function AnalysisView({ ws, flash }: Gate) {
         </label>
         <label className="flex items-center gap-2 pb-2 text-sm"><input type="checkbox" checked={showAdmission} onChange={(event) => setShowAdmission(event.target.checked)} />Show admission numbers</label>
         <button type="button" className={btnGhost} onClick={() => { setLearnerSearch(""); setLevelFilter("all"); setRankSort("performance"); setShowAdmission(true); }}>Reset filters</button>
-        <p className="w-full text-xs text-muted">Showing {ranked.length} of {rankedAll.length} learners. Search and level filters affect this table only; downloads and grade-wide counts include everyone in the selected grade/stream, including learners without recorded marks.</p>
+        <p className="w-full text-xs text-muted">Showing {ranked.length} of {rankedAll.length} learners. Positions use {rankingMode === "marks" ? "total marks" : "total subject points"} for the selected assessment mode; total marks is the default. Search and level filters affect this table only; downloads and grade-wide counts include everyone in the selected grade/stream, including learners without recorded marks.</p>
       </section>
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Info label="Class mean" value={fmt(classMean)} />

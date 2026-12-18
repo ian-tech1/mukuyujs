@@ -1199,6 +1199,10 @@ export const saveBands = createServerFn({ method: "POST" })
     if (!isAdmin(me.role)) throw new Error("Only admins can edit the grading scale.");
     const bands = [...data.bands].sort((a, b) => a.minScore - b.minScore);
     if (bands.length < 4) throw new Error("Keep at least four grading bands.");
+    if (bands.some((band) => !Number.isFinite(band.minScore) || band.minScore < 0 || band.minScore > 100)) throw new Error("Each grading threshold must be a number from 0 to 100.");
+    if (bands.some((band) => !Number.isFinite(band.points) || band.points < 0)) throw new Error("Each grading-band point value must be zero or higher.");
+    if (bands.some((band) => !band.code.trim())) throw new Error("Every grading band needs a level code.");
+    if (new Set(bands.map((band) => band.minScore)).size !== bands.length) throw new Error("Each grading band must have a different minimum mark.");
     const sql = await getSql();
     await withSyncCapture(sql, async (tx, capture) => {
       const snapshots = await snapshotSyncRows(tx, capture, "grading_bands", "true", []);
