@@ -1403,7 +1403,7 @@ export async function downloadMeritListPdf(options: {
     const insightLineHeight = 3.5;
     const mainInsights = sideInsights.length ? a.insights.slice(0, -sideInsights.length) : a.insights;
     for (const item of mainInsights) {
-      if (subjectTableBottom != null && y >= subjectTableBottom) subjectTableBottom = null;
+      if (!portraitSideAnalyticsRendered && subjectTableBottom != null && y >= subjectTableBottom) subjectTableBottom = null;
       const leftAnalyticsRight = subjectTableBottom == null ? pageW - 5 : subjectColumnX - 10;
       const detailWidth = Math.max(10, leftAnalyticsRight - left - 87);
       const labelLines = doc.splitTextToSize(item.label, 48) as string[];
