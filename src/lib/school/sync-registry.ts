@@ -16,10 +16,11 @@ import type { Sql } from "@/lib/db";
  * no database queries at all, so wiring it into a write path changes no
  * behaviour until both switches are deliberately turned on.
  *
- * Nothing here exposes data: there is no enrolment, bootstrap, pull, or push
- * endpoint yet. Web-mutation capture (the `api.ts` write paths) is the S6
- * domain-extraction follow-up; this package wires capture only into the
- * legacy offline-sync write path (`origin='legacy_sync'`).
+ * Web-mutation capture for marks/learners/daily_attendance is wired in
+ * `domain/capture.ts` (S6) and the legacy offline-sync write path captures
+ * with `origin='legacy_sync'` (S4); structure/settings/notes/remarks/staff
+ * capture lands in later tranches (see the grep-guard baseline in
+ * `sync-registry.test.ts`).
  */
 
 export const NATIVE_SYNC_PROTOCOL_VERSION = 1;

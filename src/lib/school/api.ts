@@ -31,6 +31,7 @@ import { nextQrFeedbackStatus } from "@/lib/school/qr-feedback-status";
 import { calculatePathwayEstimate } from "@/lib/school/pathway-estimates";
 import { applyDesktopSyncResponse, createDesktopPairingCode as createPairCode, getDesktopLocalSyncChanges as buildLocalSyncChanges, listDesktopLocalConflicts, listDesktopSyncDevices as listSyncDevices, resolveDesktopLocalConflict, revokeDesktopSyncDevice as revokeSyncDevice } from "@/lib/school/offline-sync";
 import { canAssignTextbook, canAssignTextbookToAll, canDeleteTextbookAssignment, canViewTextbookAssignment, MAX_TEXTBOOK_RECIPIENTS, type TextbookWorkspace } from "@/lib/school/model";
+import { bumpSyncEpochAfterRestore, captureRowAfterWrite, captureRowsAfterWrite, captureSnapshottedRows, snapshotSyncRows, syncCaptureEnabled, withSyncCapture } from "@/lib/school/domain/capture";
 
 type SessionData = { userId: string; v: number };
 let spotifyTokenCache: { accessToken: string; expiresAt: number } | null = null;
@@ -1314,14 +1315,20 @@ export const saveLearner = createServerFn({ method: "POST" })
           select id from assignments where user_id = ${me.id} and kind = 'class_teacher' and stream_id = ${data.streamId}`;
         if (!allowed.length || !target.length) throw new Error("Class teachers can only edit learners in their stream.");
       }
-      if (data.admissionNumber?.trim()) {
-        const num = data.admissionNumber.trim().toUpperCase();
-        const clash = await sql`select id from learners where upper(admission_number) = ${num} and id <> ${data.id}`;
+      const admission = data.admissionNumber?.trim() ? data.admissionNumber.trim().toUpperCase() : null;
+      if (admission) {
+        const clash = await sql`select id from learners where upper(admission_number) = ${admission} and id <> ${data.id}`;
         if (clash[0]) throw new Error("Admission number already used by another learner.");
-        await sql`update learners set roll = ${roll}, full_name = ${name}, gender = ${gender}, grade_id = ${data.gradeId}, stream_id = ${data.streamId}, admission_number = ${num} where id = ${data.id}`;
-      } else {
-        await sql`update learners set roll = ${roll}, full_name = ${name}, gender = ${gender}, grade_id = ${data.gradeId}, stream_id = ${data.streamId} where id = ${data.id}`;
       }
+      // S6: domain write + change capture commit together (no-op flag-off).
+      await withSyncCapture(sql, async (tx, capture) => {
+        if (admission) {
+          await tx`update learners set roll = ${roll}, full_name = ${name}, gender = ${gender}, grade_id = ${data.gradeId}, stream_id = ${data.streamId}, admission_number = ${admission} where id = ${data.id}`;
+        } else {
+          await tx`update learners set roll = ${roll}, full_name = ${name}, gender = ${gender}, grade_id = ${data.gradeId}, stream_id = ${data.streamId} where id = ${data.id}`;
+        }
+        await captureRowAfterWrite(tx, capture, "learners", [data.id], { actorId: me.id, origin: "web" });
+      });
       return { ok: true };
     }
     if (!isAdmin(me.role)) {
@@ -1335,14 +1342,18 @@ export const saveLearner = createServerFn({ method: "POST" })
     const admissionNumber = data.admissionNumber?.trim().toUpperCase() || await freshAdmissionNumber(sql);
     const clash = await sql`select id from learners where upper(admission_number) = ${admissionNumber}`;
     if (clash[0]) throw new Error("Admission number already used by another learner.");
-    await sql`
-      insert into learners (id, roll, full_name, gender, grade_id, stream_id, public_code, admission_number, cohort_year)
-      values (${id}, ${roll}, ${name}, ${gender}, ${data.gradeId}, ${data.streamId}, ${await freshCode(sql)}, ${admissionNumber}, ${cohortYear})`;
-    if (data.yearId) {
-      const year = await sql<{ id: string }>`select id from academic_years where id = ${data.yearId}`;
-      if (!year[0]) throw new Error("Choose a valid academic year for this learner.");
-      await sql`insert into learner_year_placements (learner_id, year_id, grade_id, stream_id) values (${id}, ${data.yearId}, ${data.gradeId}, ${data.streamId}) on conflict (learner_id, year_id) do update set grade_id = excluded.grade_id, stream_id = excluded.stream_id`;
-    }
+    const publicCode = await freshCode(sql);
+    await withSyncCapture(sql, async (tx, capture) => {
+      await tx`
+        insert into learners (id, roll, full_name, gender, grade_id, stream_id, public_code, admission_number, cohort_year)
+        values (${id}, ${roll}, ${name}, ${gender}, ${data.gradeId}, ${data.streamId}, ${publicCode}, ${admissionNumber}, ${cohortYear})`;
+      if (data.yearId) {
+        const year = await tx<{ id: string }>`select id from academic_years where id = ${data.yearId}`;
+        if (!year[0]) throw new Error("Choose a valid academic year for this learner.");
+        await tx`insert into learner_year_placements (learner_id, year_id, grade_id, stream_id) values (${id}, ${data.yearId}, ${data.gradeId}, ${data.streamId}) on conflict (learner_id, year_id) do update set grade_id = excluded.grade_id, stream_id = excluded.stream_id`;
+      }
+      await captureRowAfterWrite(tx, capture, "learners", [id], { actorId: me.id, origin: "web" });
+    });
     return { ok: true, id };
   });
 
@@ -1358,8 +1369,11 @@ export const deleteLearner = createServerFn({ method: "POST" })
         select id from assignments where user_id = ${me.id} and kind = 'class_teacher' and stream_id = ${rows[0].stream_id}`;
       if (!allowed.length) throw new Error("You cannot remove this learner.");
     }
-    await sql`update learners set status = 'archived' where id = ${data.id}`;
-    await sql`update users set active = false, session_version = session_version + 1 where learner_id = ${data.id}`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      await tx`update learners set status = 'archived' where id = ${data.id}`;
+      await tx`update users set active = false, session_version = session_version + 1 where learner_id = ${data.id}`;
+      await captureRowAfterWrite(tx, capture, "learners", [data.id], { actorId: me.id, origin: "web" });
+    });
     return { ok: true, archived: true };
   });
 
@@ -1439,8 +1453,11 @@ export const saveMarks = createServerFn({ method: "POST" })
       if (row.score == null) {
         if (!had) continue; // blank cell, nothing saved: nothing to lock
         if (!bypass && !canEnterMark(me, assignments, learner, data.subjectId, markControl, true)) throw new Error(`Editing or clearing existing results is locked${note}.`);
-        await sql`delete from marks where learner_id = ${row.learnerId} and subject_id = ${data.subjectId} and exam_id = ${data.examId} and year_id = ${yearId} and term_id = ${termId}`;
-        await recordMarkAudit(sql, me, { action: "cleared", source: "manual", learnerId: learner.id, learnerName: learner.fullName, subjectId: data.subjectId, subjectName, examId: data.examId, yearId, termId, oldScore: Number(existing[0].score), newScore: null });
+        await withSyncCapture(sql, async (tx, capture) => {
+          await tx`delete from marks where learner_id = ${row.learnerId} and subject_id = ${data.subjectId} and exam_id = ${data.examId} and year_id = ${yearId} and term_id = ${termId}`;
+          await recordMarkAudit(tx, me, { action: "cleared", source: "manual", learnerId: learner.id, learnerName: learner.fullName, subjectId: data.subjectId, subjectName, examId: data.examId, yearId, termId, oldScore: Number(existing[0].score), newScore: null });
+          await captureRowAfterWrite(tx, capture, "marks", [row.learnerId, data.subjectId, data.examId, yearId, termId], { actorId: me.id, origin: "web" }, { snapshotData: { learnerId: row.learnerId, subjectId: data.subjectId, examId: data.examId, yearId, termId, gradeId: learner.gradeId, streamId: learner.streamId, score: Number(existing[0].score), status: "recorded" } });
+        });
         continue;
       }
       const score = Math.round(Number(row.score));
@@ -1448,12 +1465,15 @@ export const saveMarks = createServerFn({ method: "POST" })
       if (had && Number(existing[0].score) === score) continue; // unchanged: not an edit
       if (!had && !bypass && entryLocked && !canEnterMark(me, assignments, learner, data.subjectId, markControl, true)) throw new Error(`Mark entry is locked for this academic year, term and CAT${note}. Contact the Super Admin or a Deputy Super Admin.`);
       if (had && !bypass && editLocked && !canEnterMark(me, assignments, learner, data.subjectId, markControl, true)) throw new Error(`Editing existing results is locked${note}. Contact the Super Admin or a Deputy Super Admin.`);
-      await sql`
-        insert into marks (learner_id, subject_id, exam_id, year_id, term_id, grade_id, stream_id, score, updated_by, updated_at)
-        values (${row.learnerId}, ${data.subjectId}, ${data.examId}, ${yearId}, ${termId}, ${learner.gradeId}, ${learner.streamId}, ${score}, ${me.id}, now())
-        on conflict (learner_id, subject_id, exam_id, year_id, term_id)
-        do update set score = ${score}, grade_id = ${learner.gradeId}, stream_id = ${learner.streamId}, status = 'recorded', updated_by = ${me.id}, updated_at = now()`;
-      await recordMarkAudit(sql, me, { action: had ? "edited" : "entered", source: "manual", learnerId: learner.id, learnerName: learner.fullName, subjectId: data.subjectId, subjectName, examId: data.examId, yearId, termId, oldScore: had ? Number(existing[0].score) : null, newScore: score });
+      await withSyncCapture(sql, async (tx, capture) => {
+        await tx`
+          insert into marks (learner_id, subject_id, exam_id, year_id, term_id, grade_id, stream_id, score, updated_by, updated_at)
+          values (${row.learnerId}, ${data.subjectId}, ${data.examId}, ${yearId}, ${termId}, ${learner.gradeId}, ${learner.streamId}, ${score}, ${me.id}, now())
+          on conflict (learner_id, subject_id, exam_id, year_id, term_id)
+          do update set score = ${score}, grade_id = ${learner.gradeId}, stream_id = ${learner.streamId}, status = 'recorded', updated_by = ${me.id}, updated_at = now()`;
+        await recordMarkAudit(tx, me, { action: had ? "edited" : "entered", source: "manual", learnerId: learner.id, learnerName: learner.fullName, subjectId: data.subjectId, subjectName, examId: data.examId, yearId, termId, oldScore: had ? Number(existing[0].score) : null, newScore: score });
+        await captureRowAfterWrite(tx, capture, "marks", [row.learnerId, data.subjectId, data.examId, yearId, termId], { actorId: me.id, origin: "web" });
+      });
     }
     return { ok: true };
   });
@@ -1800,14 +1820,17 @@ export const importLearners = createServerFn({ method: "POST" })
       if (found) {
         // An import for a different academic year must not rewrite the learner's live class
         // or any other year's placement. Update only year-specific placement plus safe details.
-        if (Number.isInteger(roll) && roll > 0 && gender) {
-          await sql`update learners set gender = ${gender}, roll = ${roll} where id = ${found.id}`;
-        } else if (Number.isInteger(roll) && roll > 0) {
-          await sql`update learners set roll = ${roll} where id = ${found.id}`;
-        } else if (gender) {
-          await sql`update learners set gender = ${gender} where id = ${found.id}`;
-        }
-        await sql`insert into learner_year_placements (learner_id, year_id, grade_id, stream_id) values (${found.id}, ${data.yearId}, ${data.gradeId}, ${stream.id}) on conflict (learner_id, year_id) do update set grade_id = excluded.grade_id, stream_id = excluded.stream_id`;
+        await withSyncCapture(sql, async (tx, capture) => {
+          if (Number.isInteger(roll) && roll > 0 && gender) {
+            await tx`update learners set gender = ${gender}, roll = ${roll} where id = ${found.id}`;
+          } else if (Number.isInteger(roll) && roll > 0) {
+            await tx`update learners set roll = ${roll} where id = ${found.id}`;
+          } else if (gender) {
+            await tx`update learners set gender = ${gender} where id = ${found.id}`;
+          }
+          await tx`insert into learner_year_placements (learner_id, year_id, grade_id, stream_id) values (${found.id}, ${data.yearId}, ${data.gradeId}, ${stream.id}) on conflict (learner_id, year_id) do update set grade_id = excluded.grade_id, stream_id = excluded.stream_id`;
+          await captureRowAfterWrite(tx, capture, "learners", [found.id], { actorId: me.id, origin: "import" });
+        });
         updated += 1;
         continue;
       }
@@ -1817,10 +1840,14 @@ export const importLearners = createServerFn({ method: "POST" })
       const admissionNumber = await freshAdmissionNumber(sql);
       const cohort = await sql<{ academic_year: string }>`select academic_year from school_profile where id = 1`;
       const cohortYear = year[0].name || cohort[0]?.academic_year || String(new Date().getFullYear());
-      await sql`
-        insert into learners (id, roll, full_name, gender, grade_id, stream_id, public_code, admission_number, cohort_year)
-        values (${id}, ${nextRoll}, ${name}, ${gender || "FEMALE"}, ${data.gradeId}, ${stream.id}, ${await freshCode(sql)}, ${admissionNumber}, ${cohortYear})`;
-      await sql`insert into learner_year_placements (learner_id, year_id, grade_id, stream_id) values (${id}, ${data.yearId}, ${data.gradeId}, ${stream.id}) on conflict (learner_id, year_id) do update set grade_id = excluded.grade_id, stream_id = excluded.stream_id`;
+      const publicCode = await freshCode(sql);
+      await withSyncCapture(sql, async (tx, capture) => {
+        await tx`
+          insert into learners (id, roll, full_name, gender, grade_id, stream_id, public_code, admission_number, cohort_year)
+          values (${id}, ${nextRoll}, ${name}, ${gender || "FEMALE"}, ${data.gradeId}, ${stream.id}, ${publicCode}, ${admissionNumber}, ${cohortYear})`;
+        await tx`insert into learner_year_placements (learner_id, year_id, grade_id, stream_id) values (${id}, ${data.yearId}, ${data.gradeId}, ${stream.id}) on conflict (learner_id, year_id) do update set grade_id = excluded.grade_id, stream_id = excluded.stream_id`;
+        await captureRowAfterWrite(tx, capture, "learners", [id], { actorId: me.id, origin: "import" });
+      });
       existing.push({ id, full_name: name, stream_id: stream.id });
       added += 1;
     }
@@ -2266,6 +2293,12 @@ export const restoreSchoolBackup = createServerFn({ method: "POST" })
     }
     for (const row of t.learner_support_events ?? []) await sql`insert into learner_support_events(id,learner_id,event_date,category,summary,due_date,status,outcome,updated_at) values(${text(row,"id")},${text(row,"learner_id")},${text(row,"event_date")}::date,${text(row,"category")},${text(row,"summary")},${row.due_date??null},${["open","in_progress","closed"].includes(text(row,"status"))?text(row,"status"):"open"},${text(row,"outcome")},${text(row,"updated_at",new Date().toISOString())}) on conflict(id) do update set category=excluded.category,summary=excluded.summary,due_date=excluded.due_date,status=excluded.status,outcome=excluded.outcome,updated_at=excluded.updated_at`;
     for (const row of t.learner_emergency_profiles ?? []) await sql`insert into learner_emergency_profiles(learner_id,contact_name,relationship,phone,critical_note,updated_at) values(${text(row,"learner_id")},${text(row,"contact_name")},${text(row,"relationship")},${text(row,"phone")},${text(row,"critical_note")},${text(row,"updated_at",new Date().toISOString())}) on conflict(learner_id) do update set contact_name=excluded.contact_name,relationship=excluded.relationship,phone=excluded.phone,critical_note=excluded.critical_note,updated_at=excluded.updated_at`;
+    // S6/design §2.7: merge-restore rewrites rows outside per-row capture, so
+    // advance the sync epoch and force enrolled devices to re-bootstrap.
+    // No-op while the native-sync flags are off.
+    await withSyncCapture(sql, async (tx, capture) => {
+      await bumpSyncEpochAfterRestore(tx, capture, me);
+    });
     return { ok: true, restored, note: "Restore merged backed-up records into the database. Newer records not present in the file were not deleted. User accounts/passwords and the live admin audit trail were not replaced; existing accounts remain unchanged." };
   });
 
@@ -2818,9 +2851,12 @@ export const bulkMoveLearners = createServerFn({ method: "POST" })
       const existingPlacement = await sql<{ grade_id: string; stream_id: string }>`select grade_id, stream_id from learner_year_placements where learner_id = ${id} and year_id = ${data.targetYearId}`;
       if (existingPlacement[0]?.grade_id === data.targetGradeId && existingPlacement[0]?.stream_id === data.targetStreamId) continue;
       if (await movesUpAGrade(sql, current.grade_id, data.targetGradeId)) await recordPlacements(sql, [current.id]);
-      await sql`insert into learner_move_history (id, learner_id, learner_name, from_grade_id, to_grade_id, from_stream_id, to_stream_id, moved_by, reason) values (${newId("move")}, ${current.id}, ${current.full_name}, ${current.grade_id}, ${data.targetGradeId}, ${current.stream_id}, ${data.targetStreamId}, ${me.id}, ${data.reason || "bulk placement change"})`;
-      await sql`insert into learner_year_placements (learner_id, year_id, grade_id, stream_id) values (${id}, ${data.targetYearId}, ${data.targetGradeId}, ${data.targetStreamId}) on conflict (learner_id, year_id) do update set grade_id = excluded.grade_id, stream_id = excluded.stream_id`;
-      await sql`update learners set grade_id = ${data.targetGradeId}, stream_id = ${data.targetStreamId} where id = ${id}`;
+      await withSyncCapture(sql, async (tx, capture) => {
+        await tx`insert into learner_move_history (id, learner_id, learner_name, from_grade_id, to_grade_id, from_stream_id, to_stream_id, moved_by, reason) values (${newId("move")}, ${current.id}, ${current.full_name}, ${current.grade_id}, ${data.targetGradeId}, ${current.stream_id}, ${data.targetStreamId}, ${me.id}, ${data.reason || "bulk placement change"})`;
+        await tx`insert into learner_year_placements (learner_id, year_id, grade_id, stream_id) values (${id}, ${data.targetYearId}, ${data.targetGradeId}, ${data.targetStreamId}) on conflict (learner_id, year_id) do update set grade_id = excluded.grade_id, stream_id = excluded.stream_id`;
+        await tx`update learners set grade_id = ${data.targetGradeId}, stream_id = ${data.targetStreamId} where id = ${id}`;
+        await captureRowAfterWrite(tx, capture, "learners", [id], { actorId: me.id, origin: "web" });
+      });
       moved++;
     }
     return { ok: true, moved };
@@ -2850,10 +2886,13 @@ export const promoteClass = createServerFn({ method: "POST" })
     const classIds = sourceRows.map((row) => ({ id: row.id }));
     if (!classIds.length) throw new Error("No active learners are placed in this stream for the selected source year.");
     for (const learner of sourceRows) {
-      await sql`insert into learner_year_placements (learner_id, year_id, grade_id, stream_id) values (${learner.id}, ${data.sourceYearId}, ${stream[0].grade_id}, ${data.streamId}) on conflict (learner_id, year_id) do nothing`;
-      await sql`insert into learner_move_history (id, learner_id, learner_name, from_grade_id, to_grade_id, from_stream_id, to_stream_id, moved_by, reason) values (${newId("move")}, ${learner.id}, ${learner.fullName}, ${stream[0].grade_id}, ${data.targetGradeId}, ${data.streamId}, ${destStream[0].id}, ${me.id}, 'class promotion')`;
-      await sql`insert into learner_year_placements (learner_id, year_id, grade_id, stream_id) values (${learner.id}, ${data.targetYearId}, ${data.targetGradeId}, ${destStream[0].id}) on conflict (learner_id, year_id) do update set grade_id = excluded.grade_id, stream_id = excluded.stream_id`;
-      await sql`update learners set grade_id = ${data.targetGradeId}, stream_id = ${destStream[0].id} where id = ${learner.id}`;
+      await withSyncCapture(sql, async (tx, capture) => {
+        await tx`insert into learner_year_placements (learner_id, year_id, grade_id, stream_id) values (${learner.id}, ${data.sourceYearId}, ${stream[0].grade_id}, ${data.streamId}) on conflict (learner_id, year_id) do nothing`;
+        await tx`insert into learner_move_history (id, learner_id, learner_name, from_grade_id, to_grade_id, from_stream_id, to_stream_id, moved_by, reason) values (${newId("move")}, ${learner.id}, ${learner.fullName}, ${stream[0].grade_id}, ${data.targetGradeId}, ${data.streamId}, ${destStream[0].id}, ${me.id}, 'class promotion')`;
+        await tx`insert into learner_year_placements (learner_id, year_id, grade_id, stream_id) values (${learner.id}, ${data.targetYearId}, ${data.targetGradeId}, ${destStream[0].id}) on conflict (learner_id, year_id) do update set grade_id = excluded.grade_id, stream_id = excluded.stream_id`;
+        await tx`update learners set grade_id = ${data.targetGradeId}, stream_id = ${destStream[0].id} where id = ${learner.id}`;
+        await captureRowAfterWrite(tx, capture, "learners", [learner.id], { actorId: me.id, origin: "web" });
+      });
     }
     return { ok: true, moved: classIds.length };
   });
@@ -2986,8 +3025,11 @@ export const moveLearner = createServerFn({ method: "POST" })
       : await sql<{ id: string }>`select id from streams where grade_id = ${targetGradeId} order by sort limit 1`;
     if (!dest[0]) throw new Error("No stream in the target grade.");
     if (await movesUpAGrade(sql, learner[0].grade_id, targetGradeId)) await recordPlacements(sql, [data.learnerId]);
-    await sql`insert into learner_move_history (id, learner_id, learner_name, from_grade_id, to_grade_id, from_stream_id, to_stream_id, moved_by, reason) values (${newId("move")}, ${data.learnerId}, ${learner[0].full_name}, ${learner[0].grade_id}, ${targetGradeId}, ${learner[0].stream_id}, ${dest[0].id}, ${me.id}, ${data.direction})`;
-    await sql`update learners set grade_id = ${targetGradeId}, stream_id = ${dest[0].id} where id = ${data.learnerId}`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      await tx`insert into learner_move_history (id, learner_id, learner_name, from_grade_id, to_grade_id, from_stream_id, to_stream_id, moved_by, reason) values (${newId("move")}, ${data.learnerId}, ${learner[0].full_name}, ${learner[0].grade_id}, ${targetGradeId}, ${learner[0].stream_id}, ${dest[0].id}, ${me.id}, ${data.direction})`;
+      await tx`update learners set grade_id = ${targetGradeId}, stream_id = ${dest[0].id} where id = ${data.learnerId}`;
+      await captureRowAfterWrite(tx, capture, "learners", [data.learnerId], { actorId: me.id, origin: "web" });
+    });
     return { ok: true, name: learner[0].full_name };
   });
 
@@ -3009,8 +3051,11 @@ export const bulkDeleteLearners = createServerFn({ method: "POST" })
       const learner = await sql<{ id: string }>`select id from learners where id = ${id} and status = 'active'`;
       if (!learner[0]) continue;
       // Archive instead of hard-delete: keep marks, admission number, cohort and movement history recoverable.
-      await sql`update learners set status = 'archived' where id = ${id}`;
-      await sql`update users set active = false, session_version = session_version + 1 where learner_id = ${id}`;
+      await withSyncCapture(sql, async (tx, capture) => {
+        await tx`update learners set status = 'archived' where id = ${id}`;
+        await tx`update users set active = false, session_version = session_version + 1 where learner_id = ${id}`;
+        await captureRowAfterWrite(tx, capture, "learners", [id], { actorId: me.id, origin: "web" });
+      });
       archived++;
     }
     return { ok: true, deleted: archived, archived };
@@ -3033,18 +3078,26 @@ export const clearBulkResults = createServerFn({ method: "POST" })
     const safety = await buildSchoolBackupPayload(sql, me.email);
     const backupId = newId("bak");
     await sql`insert into office_backups (id,kind,note,payload,created_by) values (${backupId},'pre-delete',${`Safety snapshot before clearing marks: ${scope}`},${JSON.stringify(safety)},${me.id})`;
-    const rows = data.streamId
-      ? data.examId
-        ? await sql<{ learnerId: string; subjectId: string; examId: string; score: number }>`delete from marks where grade_id=${data.gradeId} and stream_id=${data.streamId} and year_id=${data.yearId} and term_id=${data.termId} and exam_id=${data.examId} returning learner_id as "learnerId", subject_id as "subjectId", exam_id as "examId", score`
-        : await sql<{ learnerId: string; subjectId: string; examId: string; score: number }>`delete from marks where grade_id=${data.gradeId} and stream_id=${data.streamId} and year_id=${data.yearId} and term_id=${data.termId} returning learner_id as "learnerId", subject_id as "subjectId", exam_id as "examId", score`
-      : data.examId
-        ? await sql<{ learnerId: string; subjectId: string; examId: string; score: number }>`delete from marks where grade_id=${data.gradeId} and year_id=${data.yearId} and term_id=${data.termId} and exam_id=${data.examId} returning learner_id as "learnerId", subject_id as "subjectId", exam_id as "examId", score`
-        : await sql<{ learnerId: string; subjectId: string; examId: string; score: number }>`delete from marks where grade_id=${data.gradeId} and year_id=${data.yearId} and term_id=${data.termId} returning learner_id as "learnerId", subject_id as "subjectId", exam_id as "examId", score`;
-    const auditSubjects = await sql<{ id: string; name: string }>`select id, name from subjects`;
-    for (const row of rows) {
-      const learner = await sql<{ full_name: string }>`select full_name from learners where id=${row.learnerId}`;
-      await recordMarkAudit(sql, me, { action: "cleared", source: "bulk-clear", learnerId: row.learnerId, learnerName: learner[0]?.full_name ?? row.learnerId, subjectId: row.subjectId, subjectName: auditSubjects.find((subject) => subject.id === row.subjectId)?.name ?? row.subjectId, examId: row.examId, yearId: data.yearId, termId: data.termId, oldScore: Number(row.score), newScore: null, reason: scope });
-    }
+    const rows = await withSyncCapture(sql, async (tx, capture) => {
+      // Snapshot before the bulk delete so tombstones keep grade/stream scope.
+      const snapshots = await snapshotSyncRows(tx, capture, "marks",
+        `grade_id = $1 and year_id = $2 and term_id = $3${data.streamId ? " and stream_id = $4" : ""}${data.examId ? ` and exam_id = $${data.streamId ? 5 : 4}` : ""}`,
+        [data.gradeId, data.yearId, data.termId, ...(data.streamId ? [data.streamId] : []), ...(data.examId ? [data.examId] : [])]);
+      const deleted = data.streamId
+        ? data.examId
+          ? await tx<{ learnerId: string; subjectId: string; examId: string; score: number }>`delete from marks where grade_id=${data.gradeId} and stream_id=${data.streamId} and year_id=${data.yearId} and term_id=${data.termId} and exam_id=${data.examId} returning learner_id as "learnerId", subject_id as "subjectId", exam_id as "examId", score`
+          : await tx<{ learnerId: string; subjectId: string; examId: string; score: number }>`delete from marks where grade_id=${data.gradeId} and stream_id=${data.streamId} and year_id=${data.yearId} and term_id=${data.termId} returning learner_id as "learnerId", subject_id as "subjectId", exam_id as "examId", score`
+        : data.examId
+          ? await tx<{ learnerId: string; subjectId: string; examId: string; score: number }>`delete from marks where grade_id=${data.gradeId} and year_id=${data.yearId} and term_id=${data.termId} and exam_id=${data.examId} returning learner_id as "learnerId", subject_id as "subjectId", exam_id as "examId", score`
+          : await tx<{ learnerId: string; subjectId: string; examId: string; score: number }>`delete from marks where grade_id=${data.gradeId} and year_id=${data.yearId} and term_id=${data.termId} returning learner_id as "learnerId", subject_id as "subjectId", exam_id as "examId", score`;
+      await captureSnapshottedRows(tx, capture, "marks", snapshots, { actorId: me.id, origin: "web" });
+      const auditSubjects = await tx<{ id: string; name: string }>`select id, name from subjects`;
+      for (const row of deleted) {
+        const learner = await tx<{ full_name: string }>`select full_name from learners where id=${row.learnerId}`;
+        await recordMarkAudit(tx, me, { action: "cleared", source: "bulk-clear", learnerId: row.learnerId, learnerName: learner[0]?.full_name ?? row.learnerId, subjectId: row.subjectId, subjectName: auditSubjects.find((subject) => subject.id === row.subjectId)?.name ?? row.subjectId, examId: row.examId, yearId: data.yearId, termId: data.termId, oldScore: Number(row.score), newScore: null, reason: scope });
+      }
+      return deleted;
+    });
     await sql`delete from office_backups where kind='pre-delete' and id not in (select id from office_backups where kind='pre-delete' order by created_at desc limit 10)`;
     return { ok: true, cleared: rows.length, scope, backupId };
   });
@@ -3067,8 +3120,11 @@ export const restoreArchivedLearner = createServerFn({ method: "POST" })
     const sql = await getSql();
     const learner = await sql<{ id: string; full_name: string }>`select id, full_name from learners where id = ${data.learnerId} and status = 'archived'`;
     if (!learner[0]) throw new Error("Archived learner not found.");
-    await sql`update learners set status = 'active' where id = ${data.learnerId}`;
-    await sql`update users set active = true, session_version = session_version + 1 where learner_id = ${data.learnerId}`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      await tx`update learners set status = 'active' where id = ${data.learnerId}`;
+      await tx`update users set active = true, session_version = session_version + 1 where learner_id = ${data.learnerId}`;
+      await captureRowAfterWrite(tx, capture, "learners", [data.learnerId], { actorId: me.id, origin: "web" });
+    });
     return { ok: true, name: learner[0].full_name };
   });
 
@@ -3096,13 +3152,24 @@ export const deleteClassLearners = createServerFn({ method: "POST" })
     const safety = await buildSchoolBackupPayload(sql, me.email);
     await sql`insert into office_backups (id, kind, note, payload, created_by) values (${newId("bak")}, 'pre-delete', ${`Automatic safety snapshot before deleting ${label}`}, ${JSON.stringify(safety)}, ${me.id})`;
     await sql`delete from office_backups where kind = 'pre-delete' and id not in (select id from office_backups where kind = 'pre-delete' order by created_at desc limit 10)`;
-    const marks = await sql<{ learner_id: string }>`delete from marks where learner_id = any(${ids}::text[]) returning learner_id`;
-    await sql`delete from parent_links where learner_id = any(${ids}::text[])`;
-    await sql`delete from learner_move_history where learner_id = any(${ids}::text[])`;
-    await sql`delete from learner_year_placements where learner_id = any(${ids}::text[])`;
-    await sql`delete from users where role = 'student' and learner_id = any(${ids}::text[])`;
-    await sql`update users set learner_id = null, active = false, session_version = session_version + 1 where learner_id = any(${ids}::text[])`;
-    await sql`delete from learners where id = any(${ids}::text[])`;
+    const marks = await withSyncCapture(sql, async (tx, capture) => {
+      const markSnapshots = await snapshotSyncRows(tx, capture, "marks", "learner_id = any($1::text[])", [ids]);
+      const learnerSnapshots = await snapshotSyncRows(tx, capture, "learners", "id = any($1::text[])", [ids]);
+      const attendanceSnapshots = await snapshotSyncRows(tx, capture, "daily_attendance", "learner_id = any($1::text[])", [ids]);
+      const deletedMarks = await tx<{ learner_id: string }>`delete from marks where learner_id = any(${ids}::text[]) returning learner_id`;
+      await tx`delete from parent_links where learner_id = any(${ids}::text[])`;
+      await tx`delete from learner_move_history where learner_id = any(${ids}::text[])`;
+      await tx`delete from learner_year_placements where learner_id = any(${ids}::text[])`;
+      await tx`delete from users where role = 'student' and learner_id = any(${ids}::text[])`;
+      await tx`update users set learner_id = null, active = false, session_version = session_version + 1 where learner_id = any(${ids}::text[])`;
+      await tx`delete from learners where id = any(${ids}::text[])`;
+      // Attendance rows cascade with the learner (0019 FK); capture
+      // tombstones for the three entities now missing.
+      await captureSnapshottedRows(tx, capture, "marks", markSnapshots, { actorId: me.id, origin: "web" });
+      await captureSnapshottedRows(tx, capture, "daily_attendance", attendanceSnapshots, { actorId: me.id, origin: "web" });
+      await captureSnapshottedRows(tx, capture, "learners", learnerSnapshots, { actorId: me.id, origin: "web" });
+      return deletedMarks;
+    });
     return { ok: true, deleted: ids.length, marksDeleted: marks.length, label };
   });
 
@@ -3116,7 +3183,10 @@ export const setAdmissionNumber = createServerFn({ method: "POST" })
     if (!num) throw new Error("Admission number required.");
     const clash = await sql`select id from learners where upper(admission_number) = ${num} and id <> ${data.learnerId}`;
     if (clash[0]) throw new Error("Admission number already used by another learner.");
-    await sql`update learners set admission_number = ${num} where id = ${data.learnerId}`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      await tx`update learners set admission_number = ${num} where id = ${data.learnerId}`;
+      await captureRowAfterWrite(tx, capture, "learners", [data.learnerId], { actorId: me.id, origin: "web" }, { deleteIfMissing: false });
+    });
     return { ok: true };
   });
 
@@ -3126,9 +3196,16 @@ export const approveMarksPeriod = createServerFn({ method: "POST" })
     const me = await requireActor();
     if (!isAdmin(me.role) || (!isTrueSuper(me) && !me.isDeputy && !hasPrivilege(me, "calendar"))) throw new Error("Only super admin, deputies or an admin with calendar permission can approve marks.");
     const sql = await getSql();
-    const result = data.streamId
-      ? await sql`update marks set status = 'approved' where year_id = ${data.yearId} and term_id = ${data.termId} and grade_id = ${data.gradeId} and stream_id = ${data.streamId} returning learner_id`
-      : await sql`update marks set status = 'approved' where year_id = ${data.yearId} and term_id = ${data.termId} and grade_id = ${data.gradeId} returning learner_id`;
+    const result = await withSyncCapture(sql, async (tx, capture) => {
+      const snapshots = await snapshotSyncRows(tx, capture, "marks",
+        `year_id = $1 and term_id = $2 and grade_id = $3${data.streamId ? " and stream_id = $4" : ""}`,
+        [data.yearId, data.termId, data.gradeId, ...(data.streamId ? [data.streamId] : [])]);
+      const approved = data.streamId
+        ? await tx`update marks set status = 'approved' where year_id = ${data.yearId} and term_id = ${data.termId} and grade_id = ${data.gradeId} and stream_id = ${data.streamId} returning learner_id`
+        : await tx`update marks set status = 'approved' where year_id = ${data.yearId} and term_id = ${data.termId} and grade_id = ${data.gradeId} returning learner_id`;
+      await captureSnapshottedRows(tx, capture, "marks", snapshots, { actorId: me.id, origin: "web" });
+      return approved;
+    });
     return { ok: true, approved: result.length };
   });
 
@@ -4265,8 +4342,12 @@ export const deleteExam = createServerFn({ method: "POST" })
     const me = await requireActor();
     if (!isAdmin(me.role)) throw new Error("Only admins can delete CATs.");
     const sql = await getSql();
-    await sql`delete from marks where exam_id = ${data.id}`;
-    await sql`delete from exams where id = ${data.id}`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      const snapshots = await snapshotSyncRows(tx, capture, "marks", "exam_id = $1", [data.id]);
+      await tx`delete from marks where exam_id = ${data.id}`;
+      await tx`delete from exams where id = ${data.id}`;
+      await captureSnapshottedRows(tx, capture, "marks", snapshots, { actorId: me.id, origin: "web" });
+    });
     return { ok: true };
   });
 
@@ -4346,11 +4427,14 @@ export const importMarksExcel = createServerFn({ method: "POST" })
       const roleAllowed = canEnterMark(me, assignments, learnerScope, matchedSubject.id, markControl, existing.length > 0 && locked);
       const lockedOverrideAllowed = !locked || canEnterMark(me, assignments, learnerScope, matchedSubject.id, markControl, true);
       if (!bypass && (!roleAllowed || !lockedOverrideAllowed)) { errors.push(`Row ${line}: you are not permitted to enter or edit this subject/class for this CAT. ${deadlinePassed ? "The deadline has passed. Contact the Super Admin or a Deputy Super Admin." : ""}`); continue; }
-      await sql`
-        insert into marks (learner_id, subject_id, exam_id, score, year_id, term_id, grade_id, stream_id, updated_by)
-        values (${learner.id}, ${matchedSubject.id}, ${data.examId}, ${score}, ${data.yearId}, ${data.termId}, ${learner.grade_id}, ${learner.stream_id}, ${me.id})
-        on conflict (learner_id, subject_id, exam_id, year_id, term_id) do update set score = ${score}, grade_id = ${learner.grade_id}, stream_id = ${learner.stream_id}, status = 'recorded', updated_by = ${me.id}, updated_at = now()`;
-      await recordMarkAudit(sql, me, { action: existing.length ? "edited" : "entered", source: "spreadsheet", learnerId: learner.id, learnerName: learner.full_name, subjectId: matchedSubject.id, subjectName: matchedSubject.name, examId: data.examId, yearId: data.yearId, termId: data.termId, oldScore: existing.length ? Number(existing[0].score) : null, newScore: Math.round(score) });
+      await withSyncCapture(sql, async (tx, capture) => {
+        await tx`
+          insert into marks (learner_id, subject_id, exam_id, score, year_id, term_id, grade_id, stream_id, updated_by)
+          values (${learner.id}, ${matchedSubject.id}, ${data.examId}, ${score}, ${data.yearId}, ${data.termId}, ${learner.grade_id}, ${learner.stream_id}, ${me.id})
+          on conflict (learner_id, subject_id, exam_id, year_id, term_id) do update set score = ${score}, grade_id = ${learner.grade_id}, stream_id = ${learner.stream_id}, status = 'recorded', updated_by = ${me.id}, updated_at = now()`;
+        await recordMarkAudit(tx, me, { action: existing.length ? "edited" : "entered", source: "spreadsheet", learnerId: learner.id, learnerName: learner.full_name, subjectId: matchedSubject.id, subjectName: matchedSubject.name, examId: data.examId, yearId: data.yearId, termId: data.termId, oldScore: existing.length ? Number(existing[0].score) : null, newScore: Math.round(score) });
+        await captureRowAfterWrite(tx, capture, "marks", [learner.id, matchedSubject.id, data.examId, data.yearId, data.termId], { actorId: me.id, origin: "import" });
+      });
       saved++;
     }
     return { ok: true, saved, errors };
@@ -5155,6 +5239,7 @@ export const saveDailyAttendance = createServerFn({ method: "POST" })
         await tx`insert into daily_attendance (id,learner_id,attendance_date,year_id,term_id,grade_id,stream_id,status,note,recorded_by) values (${newId("att")},${record.learnerId},${data.date}::date,${data.yearId},${data.termId},${record.gradeId},${record.streamId},${record.status},${record.note},${me.id}) on conflict (learner_id,attendance_date) do update set year_id=excluded.year_id,term_id=excluded.term_id,grade_id=excluded.grade_id,stream_id=excluded.stream_id,status=excluded.status,note=excluded.note,recorded_by=excluded.recorded_by,updated_at=now()`;
         written.add(record.streamId);
       }
+      await captureRowsAfterWrite(tx, await syncCaptureEnabled(tx), "daily_attendance", resolved.map((record) => [record.learnerId, data.date]), { actorId: me.id, origin: "web" });
       await writeServiceAudit(tx, me, "attendance_saved", "daily_attendance", data.date, `${resolved.length} attendance record(s) saved.`);
     });
     return { saved:data.records.length, streams:[...written] };
