@@ -1212,17 +1212,21 @@ export async function downloadMeritListPdf(options: {
     const rowFontSize = compactPortrait ? 6.4 : options.compactPointsLayout ? 5.8 : orientation === "portrait" ? 5.8 : 7;
     doc.setFontSize(rowFontSize);
     const cells = [row.position, String(row.roll), row.admission || "—", row.name, row.stream, ...row.scores, ...(showMean ? [row.mean] : []), ...(showTotalPoints ? [row.totalPoints ?? "—"] : []), ...(showTotalMarks ? [row.totalMarks ?? "—"] : []), ...(showLevel ? [row.level] : [])];
-    cells.forEach((cell, i) => {
-      const kind = semanticKindAt(i);
-      if (!kind) {
-        doc.setTextColor(20, 20, 20);
-        if (compactPortrait) {
-          drawMeritSingleLineText(doc, String(cell), xs[i], y, widths[i] - 1, rowFontSize, [20, 20, 20], i === 0 || i === 1 ? "center" : "left");
-        } else {
-          drawMeritFittedText(doc, String(cell), xs[i], y, widths[i], rowFontSize, i === 0 || i === 1 ? "center" : "left");
-        }
-        return;
-      }
+	    cells.forEach((cell, i) => {
+	      const kind = semanticKindAt(i);
+	      if (!kind) {
+	        doc.setTextColor(20, 20, 20);
+	        // Keep learner names visually prominent in both portrait and landscape
+	        // merit lists; identity columns remain single-line in compact portrait.
+	        doc.setFont("helvetica", i === 3 ? "bold" : "normal");
+	        if (compactPortrait) {
+	          drawMeritSingleLineText(doc, String(cell), xs[i], y, widths[i] - 1, rowFontSize, [20, 20, 20], i === 0 || i === 1 ? "center" : "left");
+	        } else {
+	          drawMeritFittedText(doc, String(cell), xs[i], y, widths[i], rowFontSize, i === 0 || i === 1 ? "center" : "left");
+	        }
+	        doc.setFont("helvetica", "normal");
+	        return;
+	      }
       doc.setFillColor(...meritColors[kind].fill);
       doc.rect(xs[i], y - 3.8, widths[i], rowH, "F");
       const isCombinedCell = options.compactPointsLayout && ((i >= 5 && i < 5 + subjects.length) || kind === "levels");
@@ -1477,10 +1481,15 @@ export async function downloadMeritListPdf(options: {
           doc.setFont("helvetica", "bold");
           doc.setTextColor(25, 35, 48);
           drawFittedPdfText(doc, label, cellX, leaderY, columnWidth, 3.8, 2.8);
-          doc.setFont("helvetica", "normal");
-          doc.setTextColor(40, 40, 40);
-          drawFittedPdfText(doc, item.value, cellX, leaderY + 2.2, columnWidth, 3.8, 2.8);
-          drawFittedPdfText(doc, item.detail, cellX, leaderY + 4.4, columnWidth, 3.5, 2.6);
+	          // Leader values are learner names. Use bold navy text so names are
+	          // immediately distinguishable from their score/detail line.
+	          doc.setFont("helvetica", "bold");
+	          doc.setFontSize(4.1);
+	          doc.setTextColor(14, 42, 74);
+	          drawFittedPdfText(doc, item.value, cellX, leaderY + 2.2, columnWidth, 4.1, 2.8);
+	          doc.setFont("helvetica", "normal");
+	          doc.setTextColor(40, 40, 40);
+	          drawFittedPdfText(doc, item.detail, cellX, leaderY + 4.4, columnWidth, 3.5, 2.6);
           if (column === 1 || index === portraitLeaderInsights.length - 1) leaderY += rowHeight;
         });
       }
