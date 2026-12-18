@@ -1364,7 +1364,8 @@ export async function downloadMeritListPdf(options: {
     const mainInsights = sideInsights.length ? a.insights.slice(0, -sideInsights.length) : a.insights;
     for (const item of mainInsights) {
       if (subjectTableBottom != null && y >= subjectTableBottom) subjectTableBottom = null;
-      const detailWidth = Math.max(10, (subjectTableBottom == null ? pageW - 5 : subjectColumnX - 4) - left - 87);
+      const leftAnalyticsRight = subjectTableBottom == null ? pageW - 5 : subjectColumnX - 10;
+      const detailWidth = Math.max(10, leftAnalyticsRight - left - 87);
       const labelLines = doc.splitTextToSize(item.label, 48) as string[];
       const valueLines = doc.splitTextToSize(item.value, 28) as string[];
       const detailLines = doc.splitTextToSize(item.detail, detailWidth) as string[];
@@ -1389,7 +1390,7 @@ export async function downloadMeritListPdf(options: {
         doc.setFont("helvetica", "normal");
         if (detailChunk.length) doc.text(detailChunk, left + 85, y);
         doc.setDrawColor(230, 226, 214);
-        doc.line(left, y + needed - 3.2, subjectTableBottom == null ? pageW - 5 : subjectColumnX - 4, y + needed - 3.2);
+        doc.line(left, y + needed - 3.2, leftAnalyticsRight, y + needed - 3.2);
         y += needed;
         offset += lineCount;
       }
@@ -1415,6 +1416,10 @@ export async function downloadMeritListPdf(options: {
     const sideDetailsFit = orientation === "portrait" && analyticsSideTableBottom + 8 < pageH - 28;
     if (sideDetailsFit) {
       let sideY = analyticsSideTableBottom + 8;
+      const sidePanelTop = sideY - 3;
+      const sidePanelWidth = pageW - subjectColumnX - 4;
+      doc.setFillColor(255, 255, 255);
+      doc.rect(subjectColumnX - 2, sidePanelTop, sidePanelWidth, pageH - sidePanelTop - 9, "F");
       doc.setFont("helvetica", "bold");
       doc.setFontSize(7.5);
       doc.setTextColor(14, 42, 74);
