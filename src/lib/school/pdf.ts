@@ -107,18 +107,22 @@ function drawMeritFittedText(doc: import("jspdf").jsPDF, value: string, x: numbe
 }
 
 function drawMeritSingleLineText(doc: import("jspdf").jsPDF, value: string, x: number, y: number, width: number, fontSize: number, color: [number, number, number], align: "left" | "center" = "center") {
+  const singleLineValue = value.replace(/[\r\n]+/g, " ");
   let size = fontSize;
   doc.setFont("helvetica", "bold");
   doc.setFontSize(size);
-  while (size > 3.2 && doc.getTextWidth(value) > width) {
+  while (size > 3.2 && doc.getTextWidth(singleLineValue) > width) {
     size -= 0.2;
     doc.setFontSize(size);
   }
-  const textWidth = doc.getTextWidth(value);
-  const charSpace = textWidth > width && value.length > 1 ? (width - textWidth) / (value.length - 1) : 0;
+  const textWidth = doc.getTextWidth(singleLineValue);
+  const charSpace = textWidth > width && singleLineValue.length > 1 ? (width - textWidth) / (singleLineValue.length - 1) : 0;
   doc.setTextColor(...color);
-  const textX = align === "center" ? x + Math.max(0.3, (width - textWidth) / 2) : x + 0.5;
-  doc.text(value, textX, y, charSpace ? { charSpace, align } : { align });
+  let cursor = align === "center" ? x + Math.max(0.3, (width - (textWidth + charSpace * Math.max(0, singleLineValue.length - 1))) / 2) : x + 0.5;
+  for (const character of singleLineValue) {
+    doc.text(character, cursor, y);
+    cursor += doc.getTextWidth(character) + charSpace;
+  }
 }
 
 function drawReportMarkSegments(doc: import("jspdf").jsPDF, value: string, x: number, y: number, width: number, fontSize: number, colors: ReportCardColors, levelColors: Record<string, string>) {
