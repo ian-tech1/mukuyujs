@@ -944,7 +944,7 @@ export async function nativeLogin(
         for update`,
       [actor.id, installationHash],
     );
-    let existing = existingRows[0];
+    let existing: NativeDeviceRow | undefined = existingRows[0];
     // Absolute token cap reached: retire the row and enrol a fresh device.
     if (existing && tokenExpiryMs(actor, toMs(existing.created_at) ?? nowMs, nowMs) <= nowMs) {
       await tx.query(

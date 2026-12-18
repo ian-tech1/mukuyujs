@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { getSql } from "@/lib/db";
-import { nativeCheckpoint } from "@/lib/native-sync/checkpoint";
+import { nativeCheckpoint } from "@/lib/native-sync/pull";
 import {
   bearerDeviceToken,
   handleNativeRequest,

@@ -71,12 +71,15 @@ export function nativeErrorResponse(error: unknown, requestId: string): Response
 }
 
 /** Run a route handler with the standard success/error envelope. */
-export async function handleNativeRequest(
-  work: (requestId: string) => Promise<Record<string, unknown>>,
+export async function handleNativeRequest<T extends object>(
+  work: (requestId: string) => Promise<T>,
 ): Promise<Response> {
   const requestId = nativeRequestId();
   try {
-    return nativeJsonResponse(await work(requestId), requestId);
+    return nativeJsonResponse(
+      (await work(requestId)) as Record<string, unknown>,
+      requestId,
+    );
   } catch (error) {
     return nativeErrorResponse(error, requestId);
   }
