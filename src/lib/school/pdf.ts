@@ -970,7 +970,7 @@ export type MeritPdfAnalytics = {
   summary: Array<{ label: string; value: string }>;
   subjectMeans: Array<{ name: string; mean: number }>;
   subjectMeanMax?: number;
-  subjectPositions?: Array<{ position: string; name: string; mean: number | null }>;
+  subjectPositions?: Array<{ position: string; name: string; mean: number | null; meanMarks?: number | null; meanPoints?: number | null }>;
   levelDistribution?: Array<{ level: string; students: number; boys: number; girls: number; other: number }>;
   streamMeans: Array<{ name: string; mean: number }>;
   streamMeanMax?: number;
@@ -998,7 +998,8 @@ function drawSubjectPositionColumn(
   doc.setTextColor(100, 100, 100);
   doc.text("POS", x + 2, topY + 5);
   doc.text("SUBJECT", x + 14, topY + 5);
-  doc.text("MEAN", x + 79, topY + 5, { align: "right" });
+  doc.text("MEAN MARKS", x + 57, topY + 5, { align: "right" });
+  doc.text("MEAN PTS", x + 81, topY + 5, { align: "right" });
   doc.setTextColor(20, 20, 20);
   doc.setFont("helvetica", "normal");
 
@@ -1022,8 +1023,11 @@ function drawSubjectPositionColumn(
       }
       doc.setFontSize(Math.max(4.5, Math.min(7, subjectRowHeight * 1.35)));
       doc.text(subject.position, x + 2, y);
-      doc.text(subject.name, x + 14, y, { maxWidth: 62 });
-      doc.text(subject.mean == null ? "—" : subject.mean.toFixed(2), x + 79, y, { align: "right" });
+      doc.text(subject.name, x + 14, y, { maxWidth: 39 });
+      const marksMean = subject.meanMarks ?? (subject.meanPoints == null ? subject.mean : null);
+      const pointsMean = subject.meanPoints;
+      doc.text(marksMean == null ? "—" : marksMean.toFixed(2), x + 57, y, { align: "right" });
+      doc.text(pointsMean == null ? "—" : pointsMean.toFixed(2), x + 81, y, { align: "right" });
       y += subjectRowHeight;
     });
   }

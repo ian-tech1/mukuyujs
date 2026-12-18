@@ -250,6 +250,20 @@ export function AnalysisView({ ws, flash }: Gate) {
     const scopedSubjectCoverage = subjects.length && downloadRows.length
       ? Math.round((downloadRows.reduce((sum, row) => sum + row.cells.filter((cell) => cell.avg != null).length, 0) / (subjects.length * downloadRows.length)) * 100)
       : 0;
+    const pointSubjectMeans = subjects.map((subject) => {
+      const values = downloadRows.flatMap((row) => {
+        const cell = row.cells.find((item) => item.subjectId === subject.id);
+        const score = currentMode === "avg" ? cell?.avg : cell?.byExam[currentMode];
+        const points = score == null ? null : bandFor(score, ws.bands)?.points ?? null;
+        return points == null ? [] : [points];
+      });
+      return { name: subject.name, mean: meanOf(values) };
+    });
+    const subjectPositionsWithBothMeans = subjectPositions.map((item) => ({
+      ...item,
+      meanMarks: item.mean,
+      meanPoints: pointSubjectMeans.find((subject) => subject.name === item.name)?.mean ?? null,
+    }));
     return {
       levelDistribution: downloadLevelDistribution,
       summary: [
@@ -271,7 +285,7 @@ export function AnalysisView({ ws, flash }: Gate) {
         { label: "Marks coverage", value: `${downloadCoverage}%` },
       ],
       subjectMeans: subjectChart,
-      subjectPositions,
+      subjectPositions: subjectPositionsWithBothMeans,
       streamMeans: downloadStreamSummary,
       scoreBands,
       insights: [
@@ -321,6 +335,14 @@ export function AnalysisView({ ws, flash }: Gate) {
       });
       return { name: subject.shortName, mean: meanOf(values) ?? 0 };
     });
+    const markSubjectMeans = subjects.map((subject) => {
+      const values = downloadPointsRanked.flatMap((row) => {
+        const cell = row.cells.find((item) => item.subjectId === subject.id);
+        const score = currentMode === "avg" ? cell?.avg : cell?.byExam[currentMode];
+        return score == null ? [] : [score];
+      });
+      return { name: subject.shortName, mean: meanOf(values) };
+    });
     const pointSubjectPositions = rankSubjectsByMean(subjects.map((subject) => {
       const values = downloadPointsRanked.flatMap((row) => {
         const cell = row.cells.find((item) => item.subjectId === subject.id);
@@ -330,10 +352,15 @@ export function AnalysisView({ ws, flash }: Gate) {
       });
       return { name: subject.shortName, mean: meanOf(values) };
     }));
+    const pointSubjectPositionsWithBothMeans = pointSubjectPositions.map((item) => ({
+      ...item,
+      meanMarks: markSubjectMeans.find((subject) => subject.name === item.name)?.mean ?? null,
+      meanPoints: item.mean,
+    }));
     return {
       ...analytics,
       subjectMeans: pointSubjectMeans,
-      subjectPositions: pointSubjectPositions,
+      subjectPositions: pointSubjectPositionsWithBothMeans,
       subjectMeanMax: Math.max(1, ...pointSubjectMeans.map((item) => item.mean)),
       streamMeans: downloadPointsStreamSummary,
       streamMeanMax: Math.max(1, ...downloadPointsStreamSummary.map((item) => item.mean)),
