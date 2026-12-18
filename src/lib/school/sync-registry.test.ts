@@ -217,54 +217,193 @@ test("contract fixture matches the frozen protocol/registry shape", () => {
 });
 
 // Direct writes to registered tables must go through domain/registry capture
-// so the change log cannot silently miss a mutation. Baseline exceptions on
-// current main, each with its follow-up; a new unlisted write path fails CI.
-// When an exception is cleaned up, remove it here in the same PR.
-const WRITE_GUARD_BASELINE: Record<string, string> = {
-  "src/lib/school/api.ts":
-    "web mutations; capture arrives with S6 domain extraction (do not add new direct writes)",
-  "src/lib/school/offline-sync.ts":
-    "legacy sync write path; capture wired in S4 behind the native-sync flag",
+// so the change log cannot silently miss a mutation. The baseline is per
+// file AND per table: S6 wired web capture for marks/learners/
+// daily_attendance, so those tables are no longer exempt anywhere except
+// inside restoreSchoolBackup, whose merge-restore writes are covered by the
+// sync epoch bump (design §2.7) instead of per-row capture. Remaining
+// baseline tables are the structure/settings/notes/remarks/staff writes
+// whose capture lands in later tranches. A new unlisted write fails CI;
+// when an exception is cleaned up, remove it here in the same PR.
+const WRITE_GUARD_BASELINE: Record<string, { tables: string[]; reason: string }> = {
+  "src/lib/school/api.ts": {
+    tables: [
+      "academic_years",
+      "admission_number_settings",
+      "assignments",
+      "exams",
+      "grading_bands",
+      "learner_term_notes",
+      "mark_controls",
+      "role_access_policy",
+      "school_profile",
+      "streams",
+      "subject_remarks",
+      "subjects",
+      "term_dates",
+      "users",
+    ],
+    reason:
+      "structure/settings/notes/remarks/staff web writes; capture arrives in later tranches (marks/learners/attendance wired in S6, do not add new direct writes)",
+  },
+  "src/lib/school/offline-sync.ts": {
+    tables: [
+      "academic_years",
+      "daily_attendance",
+      "exams",
+      "grades",
+      "grading_bands",
+      "learner_term_notes",
+      "learners",
+      "marks",
+      "streams",
+      "subjects",
+      "term_dates",
+      "terms",
+    ],
+    reason: "legacy sync write path; capture wired in S4 behind the native-sync flag",
+  },
 };
 const WRITE_GUARD_ALLOWED_PREFIXES = ["src/lib/school/domain/"];
+// Merge-restore span in api.ts: writes here are covered by the epoch bump,
+// not per-row capture. The markers must exist or the guard fails loudly.
+const RESTORE_SPAN_START = "export const restoreSchoolBackup";
+const RESTORE_SPAN_END = "export const listBackupSnapshots";
+
+/**
+ * Remove balanced `withSyncCapture(...)` call spans from api.ts: direct
+ * writes to marks/learners/daily_attendance are allowed only inside one
+ * (same-transaction capture, S6), and each such span must contain a capture
+ * call. Scanner tracks strings, template literals (with ${} nesting) and
+ * comments so SQL text cannot unbalance it.
+ */
+function stripCaptureSpans(content: string, writePattern: RegExp): string {
+  const marker = "withSyncCapture(";
+  let result = "";
+  let cursor = 0;
+  for (;;) {
+    const start = content.indexOf(marker, cursor);
+    if (start < 0) return result + content.slice(cursor);
+    result += content.slice(cursor, start);
+    let index = start + marker.length;
+    let parenDepth = 1;
+    type Frame =
+      | { kind: "code"; braceDepth: number; templateExpr: boolean }
+      | { kind: "template" | "single" | "double" | "line" | "block" };
+    const stack: Frame[] = [{ kind: "code", braceDepth: 0, templateExpr: false }];
+    while (index < content.length && parenDepth > 0) {
+      const char = content[index];
+      const next = content[index + 1] ?? "";
+      const frame = stack[stack.length - 1];
+      if (frame.kind === "single" || frame.kind === "double") {
+        if (char === "\\") index += 1;
+        else if (char === (frame.kind === "single" ? "'" : '"')) stack.pop();
+      } else if (frame.kind === "template") {
+        if (char === "\\") index += 1;
+        else if (char === "`") stack.pop();
+        else if (char === "$" && next === "{") {
+          stack.push({ kind: "code", braceDepth: 1, templateExpr: true });
+          index += 1;
+        }
+      } else if (frame.kind === "line") {
+        if (char === "\n") stack.pop();
+      } else if (frame.kind === "block") {
+        if (char === "*" && next === "/") {
+          stack.pop();
+          index += 1;
+        }
+      } else {
+        if (char === "'") stack.push({ kind: "single" });
+        else if (char === '"') stack.push({ kind: "double" });
+        else if (char === "`") stack.push({ kind: "template" });
+        else if (char === "/" && next === "/") stack.push({ kind: "line" });
+        else if (char === "/" && next === "*") stack.push({ kind: "block" });
+        else if (char === "(") parenDepth += 1;
+        else if (char === ")") parenDepth -= 1;
+        else if (char === "{") frame.braceDepth += 1;
+        else if (char === "}") {
+          frame.braceDepth -= 1;
+          if (frame.templateExpr && frame.braceDepth === 0) stack.pop();
+        }
+      }
+      index += 1;
+    }
+    assert.equal(parenDepth, 0, "unbalanced withSyncCapture span; update the grep guard scanner");
+    const span = content.slice(start, index);
+    if (writePattern.test(span)) {
+      assert.ok(
+        /capture(?:Row|Rows|SnapshottedRows)AfterWrite|captureSnapshottedRows|bumpSyncEpochAfterRestore/.test(span),
+        "withSyncCapture span writes a registered table without a capture call",
+      );
+    }
+    writePattern.lastIndex = 0;
+    cursor = index;
+  }
+}
 
 test("grep guard: no unlisted direct writes to registered tables", () => {
   const srcRoot = join(here, "..", "..");
   const tables = [...new Set(Object.values(SYNC_REGISTRY).map((def) => def.table))];
   const pattern = new RegExp(
-    `\\b(?:insert\\s+into|update|delete\\s+from)\\s+(?:${tables.join("|")})\\b`,
-    "i",
+    `\\b(?:insert\\s+into|update|delete\\s+from)\\s+(${tables.join("|")})\\b`,
+    "gi",
   );
-  const offenders: string[] = [];
+  const offenders = new Map<string, Set<string>>();
   const walk = (dir: string) => {
     for (const entry of readdirSync(dir)) {
       const path = join(dir, entry);
       if (statSync(path).isDirectory()) {
         walk(path);
       } else if (/\.(ts|tsx)$/.test(entry) && !entry.includes(".test.")) {
-        if (pattern.test(readFileSync(path, "utf8"))) {
-          offenders.push(relative(join(srcRoot, ".."), path));
+        let content = readFileSync(path, "utf8");
+        const relativePath = relative(join(srcRoot, ".."), path);
+        if (relativePath === "src/lib/school/api.ts") {
+          const start = content.indexOf(RESTORE_SPAN_START);
+          const end = content.indexOf(RESTORE_SPAN_END);
+          assert.ok(start >= 0 && end > start, "restoreSchoolBackup span markers moved; update the grep guard");
+          content = content.slice(0, start) + content.slice(end);
+          // saveDailyAttendance already runs in one transaction and captures
+          // inside it (S6); strip its handler span after proving that.
+          const attStart = content.indexOf("export const saveDailyAttendance");
+          const attEnd = content.indexOf("export const createHomeworkTask");
+          assert.ok(attStart >= 0 && attEnd > attStart, "saveDailyAttendance span markers moved; update the grep guard");
+          const attSpan = content.slice(attStart, attEnd);
+          assert.ok(
+            attSpan.includes("captureRowsAfterWrite") && attSpan.includes('"daily_attendance"'),
+            "saveDailyAttendance must capture attendance writes in its transaction",
+          );
+          content = content.slice(0, attStart) + content.slice(attEnd);
+          content = stripCaptureSpans(content, pattern);
+        }
+        for (const match of content.matchAll(pattern)) {
+          if (!offenders.has(relativePath)) offenders.set(relativePath, new Set());
+          offenders.get(relativePath)!.add(match[1].toLowerCase());
         }
       }
     }
   };
   walk(srcRoot);
-  const unlisted = offenders.filter(
-    (path) =>
-      !(path in WRITE_GUARD_BASELINE) &&
-      !WRITE_GUARD_ALLOWED_PREFIXES.some((prefix) => path.startsWith(prefix)),
-  );
+  const unlisted: string[] = [];
+  for (const [path, written] of offenders) {
+    if (WRITE_GUARD_ALLOWED_PREFIXES.some((prefix) => path.startsWith(prefix))) continue;
+    const allowed = new Set(WRITE_GUARD_BASELINE[path]?.tables ?? []);
+    for (const table of written) {
+      if (!allowed.has(table)) unlisted.push(`${path} -> ${table}`);
+    }
+  }
   assert.deepEqual(
     unlisted,
     [],
     `direct writes to registered tables outside domain/registry capture: ${unlisted.join(", ")}`,
   );
   // Baseline must stay honest: listed exceptions still contain writes.
-  for (const path of Object.keys(WRITE_GUARD_BASELINE)) {
-    assert.ok(
-      offenders.includes(path),
-      `${path} no longer writes registered tables; remove its baseline exception`,
-    );
+  for (const [path, baseline] of Object.entries(WRITE_GUARD_BASELINE)) {
+    for (const table of baseline.tables) {
+      assert.ok(
+        offenders.get(path)?.has(table),
+        `${path} no longer writes ${table}; remove it from the baseline (${baseline.reason})`,
+      );
+    }
   }
 });
 
