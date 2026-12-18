@@ -640,6 +640,29 @@ function drawFittedPdfText(
   doc.text(text, x, y, charSpace ? { charSpace } : undefined);
 }
 
+function drawBoldFittedPdfText(
+  doc: import("jspdf").jsPDF,
+  text: string,
+  x: number,
+  y: number,
+  maxWidth: number,
+  maxFontSize: number,
+  minFontSize: number,
+) {
+  let fontSize = maxFontSize;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(fontSize);
+  while (fontSize > minFontSize && doc.getTextWidth(text) > maxWidth) {
+    fontSize -= 0.2;
+    doc.setFontSize(fontSize);
+  }
+  const textWidth = doc.getTextWidth(text);
+  const charSpace = text.length > 1 && textWidth > maxWidth
+    ? (maxWidth - textWidth) / (text.length - 1)
+    : 0;
+  doc.text(text, x, y, charSpace ? { charSpace } : undefined);
+}
+
 function underlineNumericPdfParts(doc: import("jspdf").jsPDF, text: string, x: number, y: number, options?: PositionUnderlineOptions) {
   const numericPart = /\d+(?:\.\d+)?/g;
   let cursor = x;
@@ -1481,12 +1504,10 @@ export async function downloadMeritListPdf(options: {
           doc.setFont("helvetica", "bold");
           doc.setTextColor(25, 35, 48);
           drawFittedPdfText(doc, label, cellX, leaderY, columnWidth, 3.8, 2.8);
-	          // Leader values are learner names. Use bold navy text so names are
-	          // immediately distinguishable from their score/detail line.
-	          doc.setFont("helvetica", "bold");
-	          doc.setFontSize(4.1);
-	          doc.setTextColor(14, 42, 74);
-	          drawFittedPdfText(doc, item.value, cellX, leaderY + 2.2, columnWidth, 4.1, 2.8);
+          // Leader values are learner names. Use a dedicated bold fitted
+          // renderer so the helper cannot reset them to normal text.
+          doc.setTextColor(14, 42, 74);
+          drawBoldFittedPdfText(doc, item.value, cellX, leaderY + 2.2, columnWidth, 4.8, 3.2);
 	          doc.setFont("helvetica", "normal");
 	          doc.setTextColor(40, 40, 40);
 	          drawFittedPdfText(doc, item.detail, cellX, leaderY + 4.4, columnWidth, 3.5, 2.6);
