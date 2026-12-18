@@ -1354,10 +1354,14 @@ export async function downloadMeritListPdf(options: {
     const subjectColumnX = pageW - 88;
     const analyticsSideTableBottom = drawSubjectPositionColumn(doc, a.subjectPositions ?? [], a.levelDistribution ?? [], subjectColumnX, y - 5, pageH, levelColors);
     const sideInsights = orientation === "portrait" ? a.insights.slice(-5) : [];
+    const portraitLeaderInsights = orientation === "portrait"
+      ? a.insights.filter((item) => /^Best /.test(item.label) || item.label === "Class average")
+      : [];
     const sideColumnWidth = pageW - subjectColumnX - 5;
     const sideColumnLines = (text: string, width = sideColumnWidth) => doc.splitTextToSize(text, width) as string[];
     const portraitSideDetailsFit = orientation === "portrait";
     let portraitSideAnalyticsRendered = false;
+    let portraitSideAnalyticsBottom = 0;
     if (portraitSideDetailsFit) {
       let sideY = Math.min(pageH - 72, analyticsSideTableBottom + 8);
       const sidePanelTop = sideY - 3;
@@ -1395,13 +1399,15 @@ export async function downloadMeritListPdf(options: {
         doc.setFontSize(7);
         doc.setTextColor(30, 30, 30);
         doc.text(trendLines, subjectColumnX, sideY + 4);
+        portraitSideAnalyticsBottom = sideY + 4 + trendLines.length * 3.5;
         portraitSideAnalyticsRendered = true;
       }
     }
     let subjectTableBottom: number | null = portraitSideAnalyticsRendered ? pageH : analyticsSideTableBottom;
     doc.setFontSize(7.5);
     const insightLineHeight = 3.5;
-    const mainInsights = sideInsights.length ? a.insights.slice(0, -sideInsights.length) : a.insights;
+    const mainInsights = (sideInsights.length ? a.insights.slice(0, -sideInsights.length) : a.insights)
+      .filter((item) => !portraitLeaderInsights.includes(item));
     for (const item of mainInsights) {
       if (!portraitSideAnalyticsRendered && subjectTableBottom != null && y >= subjectTableBottom) subjectTableBottom = null;
       const leftAnalyticsRight = subjectTableBottom == null ? pageW - 5 : subjectColumnX - 10;
@@ -1433,6 +1439,34 @@ export async function downloadMeritListPdf(options: {
         doc.line(left, y + needed - 3.2, leftAnalyticsRight, y + needed - 3.2);
         y += needed;
         offset += lineCount;
+      }
+    }
+    if (portraitSideAnalyticsRendered && portraitLeaderInsights.length) {
+      let leaderY = portraitSideAnalyticsBottom + 7;
+      const leaderWidth = sideColumnWidth;
+      const leaderLines = (text: string) => doc.splitTextToSize(text, leaderWidth) as string[];
+      if (leaderY + 6 < pageH - 8) {
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(6.6);
+        doc.setTextColor(14, 42, 74);
+        doc.text("SUBJECT LEADERS", subjectColumnX, leaderY);
+        leaderY += 4;
+        for (const item of portraitLeaderInsights) {
+          const labelLines = leaderLines(item.label.toUpperCase());
+          const valueLines = leaderLines(item.value);
+          const detailLines = leaderLines(item.detail);
+          const lineCount = Math.max(labelLines.length, valueLines.length, detailLines.length, 1);
+          if (leaderY + lineCount * 2.6 + 2 > pageH - 8) break;
+          doc.setFont("helvetica", "bold");
+          doc.setFontSize(5.4);
+          doc.setTextColor(25, 35, 48);
+          doc.text(labelLines, subjectColumnX, leaderY);
+          doc.text(valueLines, subjectColumnX + 30, leaderY);
+          doc.setFont("helvetica", "normal");
+          doc.setTextColor(40, 40, 40);
+          doc.text(detailLines, subjectColumnX, leaderY + lineCount * 2.6);
+          leaderY += lineCount * 2.6 + 2.2;
+        }
       }
     }
     const drawFullWidthText = (text: string, continuationTitle: string) => {
