@@ -63,7 +63,10 @@ function drawMeritSemanticText(
     kind: /p(?:ts?)?$/i.test(text) ? "points" as const : /[a-z]/i.test(text) && index > 0 ? "levels" as const : fallbackKind,
     levelCode: /\b([A-Z]{1,5}\d{1,3})\b/i.exec(text)?.[1]?.toUpperCase(),
   }));
-  const joiner = " · ";
+  // Compact merit cells must remain a single line in portrait mode. Removing
+  // the optional spaces around the separator preserves the visual delimiter
+  // while giving each subject cell enough room for mark · level · points.
+  const joiner = splitTokens ? "·" : " · ";
   let size = fontSize;
   const totalWidth = () => parts.reduce((sum, part, index) => sum + (index ? doc.getTextWidth(joiner) : 0) + doc.getTextWidth(part.text), 0);
   doc.setFont("helvetica", "bold");
@@ -1100,8 +1103,11 @@ export async function downloadMeritListPdf(options: {
   let y = letterhead();
   const subjects = options.subjects;
   const left = 5;
+  const compactPortrait = options.compactPointsLayout && orientation === "portrait";
   const base = options.compactPointsLayout
-    ? { pos: 7, roll: 7, adm: 16, name: 37, stream: 13, mean: 13, level: 13 }
+    ? compactPortrait
+      ? { pos: 6, roll: 6, adm: 14, name: 31, stream: 10, mean: 11, level: 11 }
+      : { pos: 7, roll: 7, adm: 16, name: 37, stream: 13, mean: 13, level: 13 }
     : orientation === "portrait"
       ? { pos: 7, roll: 7, adm: 17, name: 34, stream: 12, mean: 12, level: 11 }
       : { pos: 10, roll: 9, adm: 20, name: 46, stream: 16, mean: 13, level: 11 };
@@ -1148,7 +1154,7 @@ export async function downloadMeritListPdf(options: {
     });
     doc.setTextColor(255, 255, 255);
     doc.setFont("helvetica", "bold");
-    const headerSize = options.compactPointsLayout ? 5.8 : orientation === "portrait" ? 5.8 : 7;
+    const headerSize = compactPortrait ? 6.4 : options.compactPointsLayout ? 5.8 : orientation === "portrait" ? 5.8 : 7;
     heads.forEach((head, i) => {
       const label = String(head).slice(0, (showTotalPoints && head === options.totalPointsHeader) || (showTotalMarks && head === options.totalMarksHeader) ? 12 : options.compactPointsLayout ? 8 : orientation === "portrait" ? 8 : 12);
       drawMeritFittedText(doc, label, xs[i], y, widths[i], headerSize, i >= 5 ? "center" : "left");
@@ -1158,7 +1164,7 @@ export async function downloadMeritListPdf(options: {
   };
   drawHead(y);
   y += 6;
-  const rowH = 5.4;
+  const rowH = compactPortrait ? 5.8 : 5.4;
   options.rows.forEach((row, index) => {
     if (y > pageH - 14) {
       doc.addPage();
@@ -1170,7 +1176,7 @@ export async function downloadMeritListPdf(options: {
       doc.setFillColor(246, 244, 238);
       doc.rect(left, y - 3.8, tableRight - left, rowH, "F");
     }
-    const rowFontSize = options.compactPointsLayout ? 5.8 : orientation === "portrait" ? 5.8 : 7;
+    const rowFontSize = compactPortrait ? 6.4 : options.compactPointsLayout ? 5.8 : orientation === "portrait" ? 5.8 : 7;
     doc.setFontSize(rowFontSize);
     const cells = [row.position, String(row.roll), row.admission || "—", row.name, row.stream, ...row.scores, ...(showMean ? [row.mean] : []), ...(showTotalPoints ? [row.totalPoints ?? "—"] : []), ...(showTotalMarks ? [row.totalMarks ?? "—"] : []), ...(showLevel ? [row.level] : [])];
     cells.forEach((cell, i) => {
