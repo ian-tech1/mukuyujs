@@ -1537,7 +1537,7 @@ export async function downloadMeritListPdf(options: {
         heading("Term trend");
         drawFullWidthText(a.trend || "No term results available.", "Term trend");
       }
-    } else {
+    } else if (orientation !== "portrait") {
       y = Math.max(y + 3, (subjectTableBottom ?? y) + 3);
       heading("Term trend");
       drawFullWidthText(a.trend || "No term results available.", "Term trend");
