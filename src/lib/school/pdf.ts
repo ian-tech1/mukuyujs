@@ -1356,10 +1356,10 @@ export async function downloadMeritListPdf(options: {
     const sideInsights = orientation === "portrait" ? a.insights.slice(-3) : [];
     const sideColumnWidth = pageW - subjectColumnX - 5;
     const sideColumnLines = (text: string, width = sideColumnWidth) => doc.splitTextToSize(text, width) as string[];
-    const portraitSideDetailsFit = orientation === "portrait" && analyticsSideTableBottom + 8 < pageH - 28;
+    const portraitSideDetailsFit = orientation === "portrait";
     let portraitSideAnalyticsRendered = false;
     if (portraitSideDetailsFit) {
-      let sideY = analyticsSideTableBottom + 8;
+      let sideY = Math.min(pageH - 72, analyticsSideTableBottom + 8);
       const sidePanelTop = sideY - 3;
       const sidePanelWidth = pageW - subjectColumnX - 4;
       doc.setFillColor(255, 255, 255);
@@ -1451,9 +1451,9 @@ export async function downloadMeritListPdf(options: {
         offset += chunk.length;
       }
     };
-    const sideDetailsFit = orientation === "portrait" && analyticsSideTableBottom + 8 < pageH - 28;
+    const sideDetailsFit = orientation === "portrait";
     if (sideDetailsFit && !portraitSideAnalyticsRendered) {
-      let sideY = analyticsSideTableBottom + 8;
+      let sideY = Math.min(pageH - 72, analyticsSideTableBottom + 8);
       const sidePanelTop = sideY - 3;
       const sidePanelWidth = pageW - subjectColumnX - 4;
       doc.setFillColor(255, 255, 255);
