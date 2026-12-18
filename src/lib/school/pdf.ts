@@ -75,19 +75,22 @@ function drawMeritSemanticText(
     size -= 0.2;
     doc.setFontSize(size);
   }
+  const compactCharSpace = splitTokens && totalWidth() > width
+    ? (width - totalWidth()) / Math.max(1, value.replace(/\s*·\s*/g, "").length - 1)
+    : 0;
   let cursor = x + Math.max(0.5, (width - totalWidth()) / 2);
   parts.forEach((part, index) => {
     if (index) {
       doc.setTextColor(120, 120, 120);
-      doc.text("·", cursor, y);
-      cursor += doc.getTextWidth(joiner);
+      doc.text("·", cursor, y, compactCharSpace ? { charSpace: compactCharSpace } : undefined);
+      cursor += doc.getTextWidth(joiner) + (compactCharSpace * Math.max(0, joiner.length - 1));
     }
     const textColor = part.kind === "levels" && part.levelCode && levelColors[part.levelCode]
       ? hexRgb(levelColors[part.levelCode], meritColors.levels.text)
       : meritColors[part.kind].text;
     doc.setTextColor(...textColor);
-    doc.text(part.text, cursor, y, { maxWidth: Math.max(1, x + width - cursor - 0.5) });
-    cursor += doc.getTextWidth(part.text);
+    doc.text(part.text, cursor, y, compactCharSpace ? { charSpace: compactCharSpace } : undefined);
+    cursor += doc.getTextWidth(part.text) + (compactCharSpace * Math.max(0, part.text.length - 1));
   });
   doc.setFont("helvetica", "normal");
   doc.setTextColor(20, 20, 20);
@@ -1105,8 +1108,8 @@ export async function downloadMeritListPdf(options: {
   const left = 5;
   const compactPortrait = options.compactPointsLayout && orientation === "portrait";
   const base = options.compactPointsLayout
-    ? compactPortrait
-      ? { pos: 6, roll: 6, adm: 14, name: 31, stream: 10, mean: 11, level: 11 }
+      ? compactPortrait
+      ? { pos: 6, roll: 6, adm: 14, name: 31, stream: 10, mean: 11, level: 14 }
       : { pos: 7, roll: 7, adm: 16, name: 37, stream: 13, mean: 13, level: 13 }
     : orientation === "portrait"
       ? { pos: 7, roll: 7, adm: 17, name: 34, stream: 12, mean: 12, level: 11 }
@@ -1117,7 +1120,7 @@ export async function downloadMeritListPdf(options: {
   const showLevel = options.levelHeader !== null;
   const identityWidths = [base.pos, base.roll, base.adm, base.name, base.stream];
   const totalPointsWidth = options.compactPointsLayout ? 14 : 13;
-  const totalMarksWidth = options.compactPointsLayout ? 16 : 17;
+  const totalMarksWidth = compactPortrait ? 15 : options.compactPointsLayout ? 16 : 17;
   const endingWidths = [
     ...(showMean ? [base.mean] : []),
     ...(showTotalPoints ? [totalPointsWidth] : []),
