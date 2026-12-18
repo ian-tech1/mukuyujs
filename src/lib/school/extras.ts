@@ -1,6 +1,6 @@
-import type { Band, Exam, Learner, LearnerBoard, Mark, Profile, ReportExtras, Subject, SubjectCell, SubjectTeacherSlot, Term, TermNote, Workspace, Year } from "@/lib/school/model";
-import { buildBoards, fmt } from "@/lib/school/model";
-import { calculatePathwayEstimate } from "@/lib/school/pathway-estimates";
+import type { Band, Exam, Learner, LearnerBoard, Mark, Profile, ReportExtras, Subject, SubjectCell, SubjectTeacherSlot, Term, TermNote, Workspace, Year } from "./model.ts";
+import { buildBoards, fmt } from "./model.ts";
+import { calculatePathwayEstimate } from "./pathway-estimates.ts";
 
 /** Initials of the teachers actually assigned to this subject and class. A stream assignment wins over a grade-wide one. */
 export function initialsForSubject(
