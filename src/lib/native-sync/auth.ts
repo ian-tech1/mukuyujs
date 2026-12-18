@@ -609,22 +609,22 @@ async function recordSharedLoginFailure(sql: Sql, guard: LoginGuard | null): Pro
        on conflict (key) do update set
          window_started_at = case
            when login_attempt_limits.locked_until > now() then login_attempt_limits.window_started_at
-           when login_attempt_limits.window_started_at <= now() - make_interval(mins => $3) then now()
+           when login_attempt_limits.window_started_at <= now() - make_interval(mins => $3::int) then now()
            else login_attempt_limits.window_started_at end,
          failure_count = case
            when login_attempt_limits.locked_until > now() then login_attempt_limits.failure_count
-           when login_attempt_limits.window_started_at <= now() - make_interval(mins => $3) then 1
+           when login_attempt_limits.window_started_at <= now() - make_interval(mins => $3::int) then 1
            else login_attempt_limits.failure_count + 1 end,
          locked_until = case
            when login_attempt_limits.locked_until > now() then login_attempt_limits.locked_until
-           when login_attempt_limits.window_started_at <= now() - make_interval(mins => $3) then null
-           when login_attempt_limits.failure_count + 1 >= $2
-             then now() + make_interval(mins => case when login_attempt_limits.last_locked_at > now() - interval '24 hours' then $5 else $4 end)
+           when login_attempt_limits.window_started_at <= now() - make_interval(mins => $3::int) then null
+           when login_attempt_limits.failure_count + 1 >= $2::int
+             then now() + make_interval(mins => case when login_attempt_limits.last_locked_at > now() - interval '24 hours' then $5::int else $4::int end)
            else null end,
          last_locked_at = case
            when login_attempt_limits.locked_until > now() then login_attempt_limits.last_locked_at
-           when login_attempt_limits.window_started_at > now() - make_interval(mins => $3)
-             and login_attempt_limits.failure_count + 1 >= $2 then now()
+           when login_attempt_limits.window_started_at > now() - make_interval(mins => $3::int)
+             and login_attempt_limits.failure_count + 1 >= $2::int then now()
            else login_attempt_limits.last_locked_at end,
          updated_at = now()`,
       [

@@ -79,7 +79,10 @@ export function entityVisibleToActor(entityName: string, actor: Me): boolean {
 
 class ParamBag {
   params: unknown[] = [];
-  constructor(private next: number) {}
+  private next: number;
+  constructor(next: number) {
+    this.next = next;
+  }
   add(value: unknown): string {
     this.params.push(value);
     const placeholder = `$${this.next}`;
