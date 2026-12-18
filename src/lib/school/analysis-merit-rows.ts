@@ -23,13 +23,33 @@ export function totalMarksForMode<T extends { avgTotal: number | null; totals: R
   return mode === "avg" ? row.avgTotal : row.totals[mode] ?? null;
 }
 
+/** Return subject-level grading points for the selected assessment mode. */
+export function totalSubjectPointsForMode<T extends {
+  cells: Array<{ avg: number | null; points: number | null; byExam: Record<string, number | null> }>;
+}>(row: T, mode: string, bandForScore: (score: number) => { points: number } | null): number | null {
+  const points = row.cells.map((cell) => {
+    if (mode === "avg") return cell.points;
+    const score = cell.byExam[mode];
+    return score == null ? null : bandForScore(score)?.points ?? null;
+  }).filter((value): value is number => value != null);
+  return points.length ? points.reduce((sum, value) => sum + value, 0) : null;
+}
+
 export type AnalysisRankingMode = "marks" | "points";
 
 /** The score used for the learner-position column in Analysis. */
-export function analysisRankingScore<T extends { avgTotal: number | null; totals: Record<string, number>; totalPoints: number | null }>(
+export function analysisRankingScore<T extends {
+  avgTotal: number | null;
+  totals: Record<string, number>;
+  totalPoints: number | null;
+  cells?: Array<{ avg: number | null; points: number | null; byExam: Record<string, number | null> }>;
+}>(
   row: T,
   assessmentMode: string,
   rankingMode: AnalysisRankingMode,
+  bandForScore?: (score: number) => { points: number } | null,
 ): number | null {
-  return rankingMode === "points" ? row.totalPoints : totalMarksForMode(row, assessmentMode);
+  return rankingMode === "points"
+    ? bandForScore && row.cells ? totalSubjectPointsForMode(row as T & { cells: Array<{ avg: number | null; points: number | null; byExam: Record<string, number | null> }> }, assessmentMode, bandForScore) : row.totalPoints
+    : totalMarksForMode(row, assessmentMode);
 }

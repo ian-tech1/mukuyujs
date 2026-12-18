@@ -6,7 +6,7 @@ import { errText } from "@/components/school/error-text";
 import { logoDataUrl } from "@/lib/school/brand";
 import { writeXlsxFromMatrix } from "@/lib/school/sheet";
 import { downloadMeritListPdf, downloadSubjectLevelMeritListPdf, type MeritPdfAnalytics } from "@/lib/school/pdf";
-import { analysisRankingScore, firstRankByScore, rankMeritRows, selectMeritExportRows, totalMarksForMode, type AnalysisRankingMode } from "@/lib/school/analysis-merit-rows";
+import { analysisRankingScore, firstRankByScore, rankMeritRows, selectMeritExportRows, totalMarksForMode, totalSubjectPointsForMode, type AnalysisRankingMode } from "@/lib/school/analysis-merit-rows";
 import { summarizeLearnersByLevel } from "@/lib/school/analysis-level-distribution";
 import { PeriodBar } from "@/components/school/period-bar";
 import { useSchoolPeriod } from "@/components/school/use-school-period";
@@ -71,7 +71,8 @@ export function AnalysisView({ ws, flash }: Gate) {
     if (currentMode === "avg") return row.avgMean;
     return row.means[currentMode];
   }
-  const rankingScoreOf = (row: Decorated) => analysisRankingScore(row, currentMode, rankingMode);
+  const subjectPointsForMode = (row: Decorated) => totalSubjectPointsForMode(row, currentMode, (score) => bandFor(score, ws.bands));
+  const rankingScoreOf = (row: Decorated) => analysisRankingScore(row, currentMode, rankingMode, (score) => bandFor(score, ws.bands));
   const rankedAll = rankMeritRows(decorated, rankingScoreOf);
   const ranked = rankedAll.filter((row) => {
     const query = learnerSearch.trim().toLocaleLowerCase();
@@ -102,10 +103,11 @@ export function AnalysisView({ ws, flash }: Gate) {
     const streamLeader = [...group].sort((a, b) => ((currentMode === "avg" ? b.avgMean : b.means[currentMode]) ?? -1) - ((currentMode === "avg" ? a.avgMean : a.means[currentMode]) ?? -1))[0];
     return { name: stream.name, mean: mean ?? 0, meanLabel: fmt(mean), learnerCount: group.length, topLearner: streamLeader?.learner.fullName ?? "—" };
   });
-  const pointsRanked = [...rankedAll].sort((a, b) => (b.totalPoints ?? -1) - (a.totalPoints ?? -1) || a.learner.fullName.localeCompare(b.learner.fullName));
+  const pointsRanked = [...rankedAll].sort((a, b) => (subjectPointsForMode(b) ?? -1) - (subjectPointsForMode(a) ?? -1) || a.learner.fullName.localeCompare(b.learner.fullName));
   const pointsRankOf = (row: Decorated) => {
-    if (row.totalPoints == null) return "—";
-    return String(pointsRanked.findIndex((item) => item.totalPoints === row.totalPoints) + 1);
+    const points = subjectPointsForMode(row);
+    if (points == null) return "—";
+    return String(pointsRanked.findIndex((item) => subjectPointsForMode(item) === points) + 1);
   };
   const bestStream = [...streamCompare].sort((a, b) => b.mean - a.mean)[0];
   const girls = meanOf(rankedAll.filter((row) => row.learner.gender === "FEMALE").map(valueOf));
@@ -129,7 +131,7 @@ export function AnalysisView({ ws, flash }: Gate) {
         const score = currentMode === "avg" ? cell?.avg : cell?.byExam[currentMode];
         return score == null ? "" : score.toFixed(2);
       });
-      return [downloadRankOf(row), row.learner.roll, row.learner.admissionNumber ?? "", row.learner.fullName, row.learner.gender, stream, ...scores, valueOf(row)?.toFixed(2) ?? "", row.totalPoints ?? "", totalMarksForMode(row, currentMode) ?? "", row.level ?? ""].map(spreadsheetCsvCell).join(",");
+      return [downloadRankOf(row), row.learner.roll, row.learner.admissionNumber ?? "", row.learner.fullName, row.learner.gender, stream, ...scores, valueOf(row)?.toFixed(2) ?? "", subjectPointsForMode(row) ?? "", totalMarksForMode(row, currentMode) ?? "", row.level ?? ""].map(spreadsheetCsvCell).join(",");
     });
     // Keep the learner table rectangular: the header is first and each learner is one complete CSV row.
     const metadata = [["School", ws.profile.name], ["Report", meritTitle], ["Period", meritPeriod]].map((row) => row.map(spreadsheetCsvCell).join(","));
@@ -283,21 +285,25 @@ export function AnalysisView({ ws, flash }: Gate) {
   };
   const buildPointsAnalytics = (): MeritPdfAnalytics => {
     const analytics = buildCompleteAnalytics();
-    const averagePoints = meanOf(downloadPointsRanked.map((row) => row.totalPoints));
-    const lowestPoints = downloadScoredPointsRanked.at(-1)?.totalPoints;
-    const topPoints = downloadScoredPointsRanked[0]?.totalPoints;
-    const topPointRows = topPoints == null ? [] : downloadScoredPointsRanked.filter((row) => row.totalPoints === topPoints);
-    const withoutPoints = downloadPointsRanked.filter((row) => row.totalPoints == null);
+    const averagePoints = meanOf(downloadPointsRanked.map(subjectPointsForMode));
+    const lowestPoints = downloadScoredPointsRanked.length ? subjectPointsForMode(downloadScoredPointsRanked.at(-1)!) : null;
+    const topPoints = downloadScoredPointsRanked.length ? subjectPointsForMode(downloadScoredPointsRanked[0]) : null;
+    const topPointRows = topPoints == null ? [] : downloadScoredPointsRanked.filter((row) => subjectPointsForMode(row) === topPoints);
+    const withoutPoints = downloadPointsRanked.filter((row) => subjectPointsForMode(row) == null);
     const pointSubjectMeans = subjects.map((subject) => {
       const values = downloadPointsRanked.flatMap((row) => {
-        const points = row.cells.find((cell) => cell.subjectId === subject.id)?.points;
+        const cell = row.cells.find((item) => item.subjectId === subject.id);
+        const score = currentMode === "avg" ? cell?.avg : cell?.byExam[currentMode];
+        const points = score == null ? null : bandFor(score, ws.bands)?.points ?? null;
         return points == null ? [] : [points];
       });
       return { name: subject.shortName, mean: meanOf(values) ?? 0 };
     });
     const pointSubjectPositions = rankSubjectsByMean(subjects.map((subject) => {
       const values = downloadPointsRanked.flatMap((row) => {
-        const points = row.cells.find((cell) => cell.subjectId === subject.id)?.points;
+        const cell = row.cells.find((item) => item.subjectId === subject.id);
+        const score = currentMode === "avg" ? cell?.avg : cell?.byExam[currentMode];
+        const points = score == null ? null : bandFor(score, ws.bands)?.points ?? null;
         return points == null ? [] : [points];
       });
       return { name: subject.shortName, mean: meanOf(values) };
@@ -343,12 +349,12 @@ export function AnalysisView({ ws, flash }: Gate) {
     return { name: stream.name, meanLabel: fmt(mean), mean: mean ?? 0, learnerCount: group.length, topLearner: leader ? names([leader]) : "—" };
   }).filter((item) => item.learnerCount > 0);
   const downloadPointsRanked = selectMeritExportRows(pointsRanked, exportSettings.includeUnmarked);
-  const downloadScoredPointsRanked = downloadPointsRanked.filter((row) => row.totalPoints != null);
+  const downloadScoredPointsRanked = downloadPointsRanked.filter((row) => subjectPointsForMode(row) != null);
   const downloadPointsStreamSummary = streams.map((stream) => {
     const group = downloadPointsRanked.filter((row) => row.learner.streamId === stream.id);
-    const scored = group.filter((row) => row.totalPoints != null);
-    const mean = meanOf(group.map((row) => row.totalPoints));
-    const leader = [...scored].sort((a, b) => (b.totalPoints ?? -1) - (a.totalPoints ?? -1))[0];
+    const scored = group.filter((row) => subjectPointsForMode(row) != null);
+    const mean = meanOf(group.map(subjectPointsForMode));
+    const leader = [...scored].sort((a, b) => (subjectPointsForMode(b) ?? -1) - (subjectPointsForMode(a) ?? -1))[0];
     return { name: stream.name, mean: mean ?? 0, meanLabel: fmt(mean, 0), learnerCount: group.length, topLearner: leader?.learner.fullName ?? "—" };
   }).filter((item) => item.learnerCount > 0);
   const pointExportRows = downloadPointsRanked.map((row) => ({
@@ -363,11 +369,12 @@ export function AnalysisView({ ws, flash }: Gate) {
       if (score == null) return "—";
       const parts = [String(Number(score.toFixed(0)))];
       if (exportSettings.includeSubjectLevels) parts.push(cell?.level ?? "—");
-      if (exportSettings.includeSubjectPoints) parts.push(`${cell?.points ?? "—"}p`);
+      const subjectPoints = score == null ? null : bandFor(score, ws.bands)?.points ?? null;
+      if (exportSettings.includeSubjectPoints) parts.push(`${subjectPoints ?? "—"}p`);
       return parts.join("·");
     }),
-    mean: row.totalPoints == null ? "—" : String(row.totalPoints),
-    totalPoints: row.totalPoints == null ? "—" : String(row.totalPoints),
+    mean: subjectPointsForMode(row) == null ? "—" : String(subjectPointsForMode(row)),
+    totalPoints: subjectPointsForMode(row) == null ? "—" : String(subjectPointsForMode(row)),
     totalMarks: fmt(totalMarksForMode(row, currentMode), 0),
     level: `${row.level ?? "—"} · ${row.levelPoints ?? "—"} pts`,
   }));
@@ -380,10 +387,11 @@ export function AnalysisView({ ws, flash }: Gate) {
     scores: subjects.map((subject) => {
       const cell = row.cells.find((item) => item.subjectId === subject.id);
       const score = currentMode === "avg" ? cell?.avg : cell?.byExam[currentMode];
-      return score == null ? "—" : `${Number(score.toFixed(0))}·${cell?.points ?? "—"}p`;
+      const subjectPoints = score == null ? null : bandFor(score, ws.bands)?.points ?? null;
+      return score == null ? "—" : `${Number(score.toFixed(0))}·${subjectPoints ?? "—"}p`;
     }),
-    mean: row.totalPoints == null ? "—" : String(row.totalPoints),
-    totalPoints: row.totalPoints == null ? "—" : String(row.totalPoints),
+    mean: subjectPointsForMode(row) == null ? "—" : String(subjectPointsForMode(row)),
+    totalPoints: subjectPointsForMode(row) == null ? "—" : String(subjectPointsForMode(row)),
     totalMarks: fmt(totalMarksForMode(row, currentMode), 0),
     level: "",
   }));
@@ -407,7 +415,7 @@ export function AnalysisView({ ws, flash }: Gate) {
       return exportSettings.format === "subject-levels-pdf" ? `${scoreLabel} · ${bandFor(score, ws.bands)?.code ?? "—"}` : scoreLabel;
     }),
     mean: fmt(valueOf(row)),
-    totalPoints: row.totalPoints == null ? "—" : String(row.totalPoints),
+    totalPoints: subjectPointsForMode(row) == null ? "—" : String(subjectPointsForMode(row)),
     totalMarks: fmt(totalMarksForMode(row, currentMode), 0),
     level: row.level ?? "—",
   }));
@@ -443,7 +451,7 @@ export function AnalysisView({ ws, flash }: Gate) {
             return score == null ? "—" : currentMode === "avg" ? score.toFixed(0) : String(score);
           }),
           mean: fmt(valueOf(row)),
-          totalPoints: row.totalPoints == null ? "—" : String(row.totalPoints),
+          totalPoints: subjectPointsForMode(row) == null ? "—" : String(subjectPointsForMode(row)),
           totalMarks: fmt(totalMarksForMode(row, currentMode), 0),
           level: row.level ?? "—",
         })),
@@ -538,7 +546,7 @@ export function AnalysisView({ ws, flash }: Gate) {
           const score = currentMode === "avg" ? cell?.avg : cell?.byExam[currentMode];
           return score == null ? "" : Number(score.toFixed(2));
         });
-        return [downloadRankOf(row), row.learner.roll, row.learner.admissionNumber ?? "", row.learner.fullName, row.learner.gender, stream, ...scores, valueOf(row) == null ? "" : Number(valueOf(row)!.toFixed(2)), row.totalPoints ?? "", totalMarksForMode(row, currentMode) ?? "", row.level ?? ""];
+        return [downloadRankOf(row), row.learner.roll, row.learner.admissionNumber ?? "", row.learner.fullName, row.learner.gender, stream, ...scores, valueOf(row) == null ? "" : Number(valueOf(row)!.toFixed(2)), subjectPointsForMode(row) ?? "", totalMarksForMode(row, currentMode) ?? "", row.level ?? ""];
       }),
       [],
       ["STREAM PERFORMANCE SUMMARY"],
@@ -589,7 +597,7 @@ export function AnalysisView({ ws, flash }: Gate) {
           name: row.learner.fullName,
           stream: ws.streams.find((item) => item.id === row.learner.streamId)?.name ?? "",
           subjectScores: subjects.map((subject) => { const cell = row.cells.find((item) => item.subjectId === subject.id); const score = currentMode === "avg" ? cell?.avg : cell?.byExam[currentMode]; const level = score == null ? null : bandFor(score, ws.bands)?.code ?? null; return `${score == null ? "—" : Number.isInteger(score) ? score : Number(score.toFixed(2))} · ${level ?? "—"}`; }),
-          totalPoints: row.totalPoints == null ? "—" : String(row.totalPoints),
+          totalPoints: subjectPointsForMode(row) == null ? "—" : String(subjectPointsForMode(row)),
           totalMarks: fmt(totalMarksForMode(row, currentMode), 0),
           mean: fmt(valueOf(row)),
           level: row.level ?? "—",

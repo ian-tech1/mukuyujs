@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { analysisRankingScore, firstRankByScore, rankMeritRows, selectMeritExportRows, totalMarksForMode } from "./analysis-merit-rows.ts";
+import { analysisRankingScore, firstRankByScore, rankMeritRows, selectMeritExportRows, totalMarksForMode, totalSubjectPointsForMode } from "./analysis-merit-rows.ts";
 
 test("merit ranking keeps every roster learner and places unscored learners after scored learners", () => {
   const roster = [
@@ -44,4 +44,20 @@ test("Analysis ranking can use total marks by default or total subject points", 
   assert.equal(analysisRankingScore(row, "avg", "marks"), 187);
   assert.equal(analysisRankingScore(row, "cat1", "marks"), 180);
   assert.equal(analysisRankingScore(row, "avg", "points"), 14);
+});
+
+test("Analysis points follow the selected assessment marks", () => {
+  const row = {
+    avgTotal: 100,
+    totals: { cat1: 160 },
+    totalPoints: 4,
+    cells: [
+      { avg: 50, points: 2, byExam: { cat1: 80 } },
+      { avg: 50, points: 2, byExam: { cat1: 80 } },
+    ],
+  };
+  const bands = (score: number) => score >= 75 ? { points: 7 } : score >= 40 ? { points: 4 } : { points: 1 };
+  assert.equal(totalSubjectPointsForMode(row, "avg", bands), 4);
+  assert.equal(totalSubjectPointsForMode(row, "cat1", bands), 14);
+  assert.equal(analysisRankingScore(row, "cat1", "points", bands), 14);
 });
