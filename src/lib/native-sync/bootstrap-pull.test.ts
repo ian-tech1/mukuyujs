@@ -106,6 +106,7 @@ async function setup() {
       enrolment_admin boolean not null default true,
       enrolment_teacher boolean not null default true,
       enrolment_parent boolean not null default true,
+      enrolment_test_accounts_only boolean not null default false,
       enrolment_student boolean not null default true,
       offline_window_staff_days int not null default 30,
       offline_window_family_days int not null default 14,

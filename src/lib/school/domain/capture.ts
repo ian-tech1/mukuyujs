@@ -21,6 +21,14 @@ import {
  * carries exactly what was stored (including server-derived fields) and can
  * never carry a non-allow-listed column such as `learners.public_code`.
  *
+ * Capture coverage: every registry entity's web mutations are wired
+ * through these helpers (marks/learners/attendance in S6; structure,
+ * settings, notes, remarks, mark controls and the staff-directory /
+ * assignments projection in the consolidated tranche), plus the legacy
+ * offline-sync path (`origin='legacy_sync'`). The grep guard in
+ * `sync-registry.test.ts` keeps the direct-write baseline at zero, with
+ * only the documented restore-epoch and legacy-helper exceptions.
+ *
  * Flag behaviour (enrolment/sync flags stay OFF in production):
  * - `NATIVE_SYNC_ENABLED` unset/not "true" (the default): `withSyncCapture`
  *   runs the work directly on the caller's `sql` with no transaction and no
@@ -64,9 +72,26 @@ export async function withSyncCapture<T>(
 }
 
 /**
+ * Run a write section that must stay in one transaction even while the
+ * env switch is off (handlers that already transacted before capture
+ * existed, e.g. parent-code verification, user deletion, attendance).
+ * Flag-off behaviour is exactly the pre-capture transaction; flag-on adds
+ * the capture-enabled check inside that same transaction.
+ */
+export async function withExistingTransactionCapture<T>(
+  sql: Sql,
+  work: (tx: Sql, captureEnabled: boolean) => Promise<T>,
+  env: CaptureEnv = process.env,
+): Promise<T> {
+  return sql.transaction(async (tx) =>
+    work(tx, await isNativeSyncCaptureEnabled(tx, env)),
+  );
+}
+
+/**
  * Capture-enabled check for handlers that already run inside a transaction
- * (for example `saveDailyAttendance`). No query is made while the env
- * switch is off.
+ * (for example the legacy offline-sync batch). No query is made while the
+ * env switch is off.
  */
 export async function syncCaptureEnabled(
   tx: Sql,
@@ -134,6 +159,30 @@ function keyData(
   return data;
 }
 
+
+/**
+ * Grade/stream scope for learner-owned rows whose own table carries no
+ * grade/stream columns (guardian_contacts). Pull scope for the class
+ * teacher is stream-based, so capture/push/seed populate the change-log
+ * grade/stream scope columns from the learner row. Returns a map keyed by
+ * learner id; missing learners are absent (caller falls back to snapshot
+ * scope captured before a cascade delete).
+ */
+export async function learnerScopeMap(
+  tx: Sql,
+  learnerIds: readonly string[],
+): Promise<Map<string, { gradeId: string; streamId: string }>> {
+  const map = new Map<string, { gradeId: string; streamId: string }>();
+  const ids = [...new Set(learnerIds.filter((id) => id.length > 0))];
+  if (ids.length === 0) return map;
+  const rows = await tx.query<{ id: string; grade_id: string; stream_id: string }>(
+    "select id, grade_id, stream_id from learners where id = any($1::text[])",
+    [ids],
+  );
+  for (const row of rows) map.set(row.id, { gradeId: row.grade_id, streamId: row.stream_id });
+  return map;
+}
+
 /**
  * Capture one row after its domain write, inside the same transaction.
  * Re-reads the row: present -> upsert capture, missing -> delete capture
@@ -158,12 +207,27 @@ export async function captureRowAfterWrite(
   if (!captureEnabled) return null;
   const row = await readSyncRow(tx, entityName, keyParts);
   if (!row && options.deleteIfMissing === false) return null;
+  // guardian_contacts carries no grade/stream: populate pull scope from
+  // the learner row, falling back to the pre-delete snapshot scope when
+  // the learner (and contact, by cascade) is already gone.
+  let scopeOverride: { gradeId: string; streamId: string } | undefined;
+  if (entityName === "guardian_contacts") {
+    const learnerId = String(row?.learnerId ?? options.snapshotData?.learnerId ?? "");
+    const live = learnerId ? (await learnerScopeMap(tx, [learnerId])).get(learnerId) : undefined;
+    const snapshotGrade = options.snapshotData?._scopeGradeId;
+    const snapshotStream = options.snapshotData?._scopeStreamId;
+    if (live) scopeOverride = live;
+    else if (typeof snapshotGrade === "string" && typeof snapshotStream === "string") {
+      scopeOverride = { gradeId: snapshotGrade, streamId: snapshotStream };
+    }
+  }
   return appendChange(
     tx,
     {
       entity: entityName,
       operation: row ? "upsert" : "delete",
       data: row ?? options.snapshotData ?? keyData(entityName, keyParts),
+      ...(scopeOverride ? { scope: scopeOverride } : {}),
       actorId: context.actorId ?? null,
       deviceId: context.deviceId ?? null,
       operationId: context.operationId ?? null,
@@ -180,11 +244,28 @@ export async function captureRowsAfterWrite(
   entityName: string,
   keyPartSets: readonly (readonly unknown[])[],
   context: CaptureContext,
+  options: { deleteIfMissing?: boolean } = {},
 ): Promise<void> {
   if (!captureEnabled) return;
   for (const keyParts of keyPartSets) {
-    await captureRowAfterWrite(tx, true, entityName, keyParts, context);
+    await captureRowAfterWrite(tx, true, entityName, keyParts, context, options);
   }
+}
+
+/**
+ * Read every domain row of an entity through the registry allow-list
+ * (canonical data, explicit nulls). Used by row-state seeding and drift
+ * reconciliation; school-scale tables only, no pagination by design.
+ */
+export async function readAllSyncRows(
+  tx: Sql,
+  entityName: string,
+): Promise<Record<string, unknown>[]> {
+  const def = getSyncEntity(entityName);
+  const rows = await tx.query<Record<string, unknown>>(
+    `select ${selectColumns(entityName)} from ${def.table}`,
+  );
+  return rows.map((row) => canonicalRowData(entityName, row));
 }
 
 /**
@@ -207,7 +288,24 @@ export async function snapshotSyncRows(
     `select ${selectColumns(entityName)} from ${def.table} where ${whereSql}`,
     [...params],
   );
-  return rows.map((row) => canonicalRowData(entityName, row));
+  const snapshots = rows.map((row) => canonicalRowData(entityName, row));
+  if (entityName === "guardian_contacts" && snapshots.length > 0) {
+    // Remember each contact's learner grade/stream so a cascade-delete
+    // tombstone keeps class-teacher pull scope after the learner is gone.
+    // Underscore keys are not allow-listed fields and never enter payloads.
+    const scopes = await learnerScopeMap(
+      tx,
+      snapshots.map((row) => String(row.learnerId ?? "")),
+    );
+    for (const snapshot of snapshots) {
+      const scope = scopes.get(String(snapshot.learnerId ?? ""));
+      if (scope) {
+        snapshot._scopeGradeId = scope.gradeId;
+        snapshot._scopeStreamId = scope.streamId;
+      }
+    }
+  }
+  return snapshots;
 }
 
 /**

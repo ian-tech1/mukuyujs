@@ -1,8 +1,12 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import type { Sql } from "../db.ts";
-import { actorFromUserRow, canAccessStream, isPowerful, resolveMarkControl, type ActorUserRow, type MarkControlRow } from "../school/actor.ts";
+import { actorFromUserRow, canAccessStream, isPowerful, isTrueSuper, resolveMarkControl, type ActorUserRow, type MarkControlRow } from "../school/actor.ts";
 import { normalizeAdmissionNumberSettings } from "../school/admission-number.ts";
-import { readSyncRow } from "../school/domain/capture.ts";
+import {
+  captureSnapshottedRows,
+  readSyncRow,
+  snapshotSyncRows,
+} from "../school/domain/capture.ts";
 import {
   can,
   canEditMark,
@@ -22,6 +26,7 @@ import {
   nativeSyncRowHash,
   parseEntityKey,
   NEVER_SYNC_ENTITIES,
+  type SyncScopeColumns,
 } from "../school/sync-registry.ts";
 import {
   auditDeviceEvent,
@@ -59,7 +64,14 @@ import { checkNativeRateLimit } from "./ratelimit.ts";
  * disjoint learner non-identity changes field-merge, and only when the
  * base snapshot is available in the change log to prove disjointness.
  *
- * Pushable entities in this package: marks, daily_attendance, learners.
+ * Pushable entities: marks, daily_attendance, learners, guardian_contacts.
+ * A learner `delete` operation is an archive (status='archived' plus
+ * linked-login deactivation, mirroring web deleteLearner), never a hard
+ * delete: capture is an upsert of the archived row so other devices
+ * converge on the archived state. Status-change upserts follow the same
+ * rules; restore (archived -> active) is true-super-admin only, mirroring
+ * web restoreArchivedLearner. Guardian contacts mirror the web contact
+ * policy (admin or class teacher/DOS of the learner's stream).
  * Other registry entities are rejected per-operation until their phase;
  * read-only entities (staff directory, assignments) and never-sync
  * entities are always rejected. Everything is flag-gated OFF by default
@@ -71,8 +83,21 @@ export const PUSH_MAX_OPERATIONS = 200;
 export const PUSH_MAX_BODY_BYTES = 2 * 1024 * 1024;
 const LEDGER_RETENTION_DAYS = 180;
 
-const PUSHABLE_ENTITIES = new Set(["marks", "daily_attendance", "learners"]);
-const LEARNER_IDENTITY_FIELDS = ["fullName", "gender", "admissionNumber", "cohortYear"];
+const PUSHABLE_ENTITIES = new Set([
+  "marks",
+  "daily_attendance",
+  "learners",
+  "guardian_contacts",
+]);
+// Status is identity-class for merging: an archive/restore that races a
+// server edit is an explicit conflict, never a field merge.
+const LEARNER_IDENTITY_FIELDS = [
+  "fullName",
+  "gender",
+  "admissionNumber",
+  "cohortYear",
+  "status",
+];
 
 export type PushOpStatus = "applied" | "duplicate" | "conflict" | "rejected" | "deferred";
 
@@ -403,6 +428,16 @@ interface PreparedWrite {
   finalData: Record<string, unknown> | null;
   canViewCurrent: boolean;
   assigned?: Record<string, unknown>;
+  /**
+   * Capture operation when it differs from the client operation kind:
+   * a learner archive arrives as `delete` but captures as an upsert of
+   * the archived row (the domain row is retained).
+   */
+  captureOperation?: "upsert" | "delete";
+  /** Scope-column override (guardian contacts: grade/stream from learner). */
+  scopeOverride?: Partial<SyncScopeColumns>;
+  /** Extra same-transaction captures (staff-directory side effects). */
+  extraCapture?: (tx: Sql) => Promise<void>;
   /** Lock/approval/admission checks that run after conflict detection. */
   guard?: () => PushOpResult | null;
   apply: (tx: Sql) => Promise<void>;
@@ -822,15 +857,78 @@ async function prepareLearner(
   current: Record<string, unknown> | null,
 ): Promise<PrepareOutcome> {
   const [learnerId] = keyParts;
+  const classTeacherOf = (stream: string) =>
+    ctx.scope.assignments.some(
+      (assignment) => assignment.kind === "class_teacher" && assignment.streamId === stream,
+    );
+  const staffCapture = (snapshots: Record<string, unknown>[]) =>
+    snapshots.length === 0
+      ? undefined
+      : async (captureTx: Sql) => {
+          await captureSnapshottedRows(captureTx, true, "staff_directory", snapshots, {
+            actorId: ctx.actor.id,
+            origin: "native",
+            deviceId: ctx.deviceId,
+            operationId: op.operationId,
+          });
+        };
+
   if (op.kind === "delete") {
+    // Archive, mirroring web deleteLearner: status='archived' and linked
+    // logins deactivated. Never a hard delete from a device. Permission:
+    // admin, or class teacher of the learner's current stream.
+    if (!current) {
+      return {
+        prepared: {
+          finalData: null,
+          canViewCurrent: false,
+          captureOperation: "delete",
+          apply: async () => {},
+          audit: async () => {},
+        },
+      };
+    }
+    if (!isAdmin(ctx.actor.role) && !classTeacherOf(String(current.streamId))) {
+      return { result: rejected(op, "PERMISSION_DENIED", "You cannot remove this learner.") };
+    }
+    const staffSnapshots =
+      current.status === "archived"
+        ? []
+        : await snapshotSyncRows(tx, true, "staff_directory", "learner_id = $1", [learnerId]);
+    const finalData = { ...current, status: "archived" };
     return {
-      result: rejected(
-        op,
-        "READ_ONLY_OFFLINE_ENTITY",
-        "Learners are archived online, not deleted from a device.",
-      ),
+      prepared: {
+        finalData,
+        canViewCurrent: true,
+        captureOperation: "upsert",
+        extraCapture: staffCapture(staffSnapshots),
+        apply: async (applyTx) => {
+          await applyTx.query("update learners set status = 'archived' where id = $1", [
+            learnerId,
+          ]);
+          await applyTx.query(
+            "update users set active = false, session_version = session_version + 1 where learner_id = $1",
+            [learnerId],
+          );
+        },
+        audit: async (auditTx) => {
+          await auditTx.query(
+            `insert into school_audit_log (id, actor_id, actor_name, actor_role, action, target_type, target_id, summary)
+             values ($1, $2, $3, $4, 'learner_archived', 'learner', $5, $6)`,
+            [
+              newId("aud"),
+              ctx.actor.id,
+              ctx.actor.fullName,
+              ctx.actor.role,
+              learnerId,
+              `Learner archived via native sync (device ${ctx.deviceId}).`,
+            ],
+          );
+        },
+      },
     };
   }
+
   const data = op.data ?? {};
   const invalid = validateDataFields(
     op,
@@ -857,20 +955,30 @@ async function prepareLearner(
       result: rejected(op, "UNKNOWN_REFERENCE", "The selected stream does not belong to the grade."),
     };
   }
-  if (data.status !== undefined && data.status !== (current?.status ?? "active")) {
+  // Status changes mirror the web: archive = admin/class teacher (checked
+  // below with the edit permission), restore = true super admin only.
+  const currentStatus = String(current?.status ?? "active");
+  const requestedStatus =
+    data.status === undefined ? currentStatus : String(data.status);
+  if (requestedStatus !== "active" && requestedStatus !== "archived") {
+    return { result: rejected(op, "VALIDATION_FAILED", "Invalid learner status.") };
+  }
+  if (!current && requestedStatus !== "active") {
+    return {
+      result: rejected(op, "VALIDATION_FAILED", "New learners are created active; archive after creation."),
+    };
+  }
+  const statusChange = current !== null && requestedStatus !== currentStatus;
+  if (statusChange && requestedStatus === "active" && !isTrueSuper(ctx.actor)) {
     return {
       result: rejected(
         op,
         "PERMISSION_DENIED",
-        "Learner status changes (archive/restore) are done online.",
+        "Only the super admin can restore archived learners.",
       ),
     };
   }
   // Mirror web saveLearner: admin, or class teacher of current + target stream.
-  const classTeacherOf = (stream: string) =>
-    ctx.scope.assignments.some(
-      (assignment) => assignment.kind === "class_teacher" && assignment.streamId === stream,
-    );
   if (!isAdmin(ctx.actor.role)) {
     const allowed = current
       ? ctx.actor.role === "teacher" &&
@@ -905,7 +1013,8 @@ async function prepareLearner(
     admissionNumber = (current.admissionNumber as string | null) ?? null;
   } else {
     // Offline create without a number: the server assigns one; the device
-    // shows "assigned on sync" and never invents a plausible number.
+    // shows "assigned on sync" and never invents a plausible number. The
+    // assigned value returns in `assigned.admissionNumber` and in `data`.
     admissionNumber = await freshAdmissionNumber(tx);
     assigned = { admissionNumber };
   }
@@ -927,22 +1036,34 @@ async function prepareLearner(
     gender: data.gender as string,
     gradeId,
     streamId,
-    status: String(current?.status ?? "active"),
+    status: requestedStatus,
     admissionNumber,
     cohortYear,
   };
+  const staffSnapshots = statusChange
+    ? await snapshotSyncRows(tx, true, "staff_directory", "learner_id = $1", [learnerId])
+    : [];
   return {
     prepared: {
       finalData,
       canViewCurrent,
       assigned,
+      extraCapture: staffCapture(staffSnapshots),
       apply: async (applyTx) => {
         if (current) {
           await applyTx.query(
             `update learners set roll = $1, full_name = $2, gender = $3, grade_id = $4,
-               stream_id = $5, admission_number = $6, cohort_year = $7 where id = $8`,
-            [roll, fullName, data.gender, gradeId, streamId, admissionNumber, cohortYear, learnerId],
+               stream_id = $5, status = $6, admission_number = $7, cohort_year = $8 where id = $9`,
+            [roll, fullName, data.gender, gradeId, streamId, requestedStatus, admissionNumber, cohortYear, learnerId],
           );
+          if (statusChange) {
+            await applyTx.query(
+              requestedStatus === "archived"
+                ? "update users set active = false, session_version = session_version + 1 where learner_id = $1"
+                : "update users set active = true, session_version = session_version + 1 where learner_id = $1",
+              [learnerId],
+            );
+          }
         } else {
           await applyTx.query(
             `insert into learners (id, roll, full_name, gender, grade_id, stream_id, status,
@@ -963,16 +1084,190 @@ async function prepareLearner(
         }
       },
       audit: async (auditTx) => {
+        const action = !statusChange
+          ? "learner_saved"
+          : requestedStatus === "archived"
+            ? "learner_archived"
+            : "learner_restored";
         await auditTx.query(
           `insert into school_audit_log (id, actor_id, actor_name, actor_role, action, target_type, target_id, summary)
-           values ($1, $2, $3, $4, 'learner_saved', 'learner', $5, $6)`,
+           values ($1, $2, $3, $4, $5, 'learner', $6, $7)`,
+          [
+            newId("aud"),
+            ctx.actor.id,
+            ctx.actor.fullName,
+            ctx.actor.role,
+            action,
+            learnerId,
+            `Learner ${current ? (statusChange ? (requestedStatus === "archived" ? "archived" : "restored") : "updated") : "created"} via native sync (device ${ctx.deviceId}).`,
+          ],
+        );
+      },
+    },
+  };
+}
+
+/**
+ * Guardian contacts mirror the web policy (requireLearnerContactAccess):
+ * school admins and the learner's class teacher / DOS only; parents and
+ * students can never write (or receive) contacts. Upserts require an
+ * active learner, as on the web; deletes are allowed for archived
+ * learners so contacts can be cleaned up. A contact cannot move between
+ * learners (delete + create instead).
+ */
+async function prepareGuardianContact(
+  tx: Sql,
+  ctx: PushContext,
+  op: PushOperation,
+  keyParts: string[],
+  current: Record<string, unknown> | null,
+): Promise<PrepareOutcome> {
+  const [contactId] = keyParts;
+  if (op.kind === "delete" && !current) {
+    return {
+      prepared: {
+        finalData: null,
+        canViewCurrent: false,
+        apply: async () => {},
+        audit: async () => {},
+      },
+    };
+  }
+  if (op.kind === "upsert") {
+    const invalid = validateDataFields(op, new Set<string>());
+    if (invalid) return { result: rejected(op, "VALIDATION_FAILED", invalid) };
+  }
+  const data = op.data ?? {};
+  const learnerId =
+    op.kind === "delete" ? String(current?.learnerId ?? "") : String(data.learnerId ?? "");
+  const learnerRows = await tx.query<{
+    grade_id: string;
+    stream_id: string;
+    status: string;
+  }>("select grade_id, stream_id, status from learners where id = $1", [learnerId]);
+  const learner = learnerRows[0];
+  if (!learner) {
+    return { result: rejected(op, "UNKNOWN_REFERENCE", "Learner not found.") };
+  }
+  if (
+    !canAccessStream(ctx.actor, ctx.scope.assignments, learner.stream_id, undefined, true)
+  ) {
+    return {
+      result: rejected(
+        op,
+        "PERMISSION_DENIED",
+        "Only school admins and the assigned class teacher can access this learner's contact information.",
+      ),
+    };
+  }
+  if (op.kind === "upsert") {
+    if (learner.status !== "active") {
+      return { result: rejected(op, "VALIDATION_FAILED", "Active learner not found.") };
+    }
+    if (current && String(current.learnerId) !== learnerId) {
+      return {
+        result: rejected(
+          op,
+          "VALIDATION_FAILED",
+          "A guardian contact cannot move between learners.",
+        ),
+      };
+    }
+    const name = typeof data.name === "string" ? data.name.trim() : "";
+    if (!name) {
+      return { result: rejected(op, "VALIDATION_FAILED", "Enter a contact name.") };
+    }
+    if (!["phone", "email", "in_person"].includes(String(data.preferredChannel))) {
+      return {
+        result: rejected(op, "VALIDATION_FAILED", "Invalid preferred contact channel."),
+      };
+    }
+    const finalData = {
+      id: contactId,
+      learnerId,
+      name,
+      relationship: String(data.relationship ?? "").slice(0, 80),
+      phone: String(data.phone ?? "").slice(0, 60),
+      email: String(data.email ?? "").slice(0, 160),
+      preferredChannel: String(data.preferredChannel),
+      notes: String(data.notes ?? "").trim().slice(0, 500),
+    };
+    return {
+      prepared: {
+        finalData,
+        canViewCurrent: true,
+        scopeOverride: { learnerId, gradeId: learner.grade_id, streamId: learner.stream_id },
+        apply: async (applyTx) => {
+          if (current) {
+            await applyTx.query(
+              `update guardian_contacts set name = $1, relationship = $2, phone = $3,
+                 email = $4, preferred_channel = $5, notes = $6, updated_at = now()
+               where id = $7`,
+              [
+                finalData.name,
+                finalData.relationship,
+                finalData.phone,
+                finalData.email,
+                finalData.preferredChannel,
+                finalData.notes,
+                contactId,
+              ],
+            );
+          } else {
+            await applyTx.query(
+              `insert into guardian_contacts
+                 (id, learner_id, name, relationship, phone, email, preferred_channel, notes, created_by)
+               values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+              [
+                contactId,
+                learnerId,
+                finalData.name,
+                finalData.relationship,
+                finalData.phone,
+                finalData.email,
+                finalData.preferredChannel,
+                finalData.notes,
+                ctx.actor.id,
+              ],
+            );
+          }
+        },
+        audit: async (auditTx) => {
+          await auditTx.query(
+            `insert into school_audit_log (id, actor_id, actor_name, actor_role, action, target_type, target_id, summary)
+             values ($1, $2, $3, $4, 'guardian_contact_saved', 'learner', $5, $6)`,
+            [
+              newId("aud"),
+              ctx.actor.id,
+              ctx.actor.fullName,
+              ctx.actor.role,
+              learnerId,
+              `Guardian contact record updated via native sync (device ${ctx.deviceId}).`,
+            ],
+          );
+        },
+      },
+    };
+  }
+  return {
+    prepared: {
+      finalData: null,
+      canViewCurrent: true,
+      scopeOverride: { learnerId, gradeId: learner.grade_id, streamId: learner.stream_id },
+      apply: async (applyTx) => {
+        await applyTx.query("delete from guardian_contacts where id = $1", [contactId]);
+      },
+      audit: async (auditTx) => {
+        await auditTx.query(
+          `insert into school_audit_log (id, actor_id, actor_name, actor_role, action, target_type, target_id, summary)
+           values ($1, $2, $3, $4, 'guardian_contact_deleted', 'learner', $5, $6)`,
           [
             newId("aud"),
             ctx.actor.id,
             ctx.actor.fullName,
             ctx.actor.role,
             learnerId,
-            `Learner ${current ? "updated" : "created"} via native sync (device ${ctx.deviceId}).`,
+            `Guardian contact record deleted via native sync (device ${ctx.deviceId}).`,
           ],
         );
       },
@@ -1290,7 +1585,9 @@ async function evaluateOperation(
       ? await prepareMark(tx, ctx, op, keyParts, current)
       : op.entity === "daily_attendance"
         ? await prepareAttendance(tx, ctx, op, keyParts, current)
-        : await prepareLearner(tx, ctx, op, keyParts, current);
+        : op.entity === "guardian_contacts"
+          ? await prepareGuardianContact(tx, ctx, op, keyParts, current)
+          : await prepareLearner(tx, ctx, op, keyParts, current);
   if ("result" in outcome) return outcome.result;
   const prepared = outcome.prepared;
   let finalData = prepared.finalData;
@@ -1397,7 +1694,7 @@ async function evaluateOperation(
 
   const guardResult = prepared.guard?.() ?? null;
   if (guardResult) return guardResult;
-  if (op.entity === "learners" && finalData) {
+  if (op.entity === "learners" && op.kind === "upsert" && finalData) {
     const identityConflict = await learnerIdentityConflict(tx, op, finalData, current);
     if (identityConflict) return identityConflict;
   }
@@ -1437,13 +1734,17 @@ async function applyPrepared(
     await prepared.apply(tx);
   }
   await prepared.audit(tx, current);
+  const captureOperation =
+    prepared.captureOperation ?? (op.kind === "delete" ? "delete" : "upsert");
   const captured = await appendChange(
     tx,
     {
       entity: op.entity,
-      operation: op.kind === "delete" ? "delete" : "upsert",
-      data: op.kind === "delete" ? (current ?? undefined) : (finalData ?? undefined),
+      operation: captureOperation,
+      data:
+        captureOperation === "delete" ? (current ?? undefined) : (finalData ?? undefined),
       key: op.key,
+      ...(prepared.scopeOverride ? { scope: prepared.scopeOverride } : {}),
       actorId: ctx.actor.id,
       deviceId: ctx.deviceId,
       operationId: op.operationId,
@@ -1451,6 +1752,7 @@ async function applyPrepared(
     },
     { captureEnabled: true },
   );
+  await prepared.extraCapture?.(tx);
   return {
     operationId: op.operationId,
     status: "applied",

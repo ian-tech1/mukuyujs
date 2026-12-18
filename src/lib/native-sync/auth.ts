@@ -46,8 +46,13 @@ import { checkNativeRateLimit } from "./ratelimit.ts";
  * Everything is flag-gated OFF by default: enrolment requires BOTH
  * `NATIVE_SYNC_ENABLED=true` in the environment AND
  * `native_sync_settings.sync_enabled`, plus the per-role enrolment flag
- * (seeded off for teacher/parent/student in migration 0063). With the flags
- * off, capabilities report enrolment closed for every role and login returns
+ * (seeded off for teacher/parent/student in migration 0063). On top of
+ * that, `enrolment_test_accounts_only` (migration 0064, default TRUE)
+ * restricts enrolment and device sync to explicitly designated test
+ * accounts, so acceptance testing can run while real teacher/parent/
+ * student/admin accounts stay closed; opening real enrolment is the
+ * separate reviewed step of setting it false. With the flags off,
+ * capabilities report enrolment closed for every role and login returns
  * `SYNC_DISABLED` without verifying a password. This package is the
  * profile/scope handshake only: no school data endpoints exist here.
  *
@@ -109,6 +114,11 @@ export interface NativeSyncSettings {
   enrolmentFlags: Record<Role, boolean>;
   /** Effective enrolment per role (sync switch AND role flag). */
   enrolment: Record<Role, boolean>;
+  /**
+   * Acceptance gate (0064): while true, only designated test accounts may
+   * enrol/sync, regardless of the per-role flags above.
+   */
+  enrolmentTestAccountsOnly: boolean;
   offlineWindowStaffDays: number;
   offlineWindowFamilyDays: number;
   minProtocolVersion: number;
@@ -117,6 +127,9 @@ export interface NativeSyncSettings {
 }
 
 const CLOSED_SETTINGS: Omit<NativeSyncSettings, "syncEnabled" | "enrolment"> = {
+  // Fail closed: a missing settings table/row/column (pre-0064 database)
+  // means test-accounts-only, never open enrolment.
+  enrolmentTestAccountsOnly: true,
   enrolmentFlags: {
     super_admin: false,
     admin: false,
@@ -152,6 +165,7 @@ export async function loadNativeSyncSettings(
       enrolment_teacher: boolean;
       enrolment_parent: boolean;
       enrolment_student: boolean;
+      enrolment_test_accounts_only: boolean;
       offline_window_staff_days: number;
       offline_window_family_days: number;
       min_protocol_version: number;
@@ -160,6 +174,7 @@ export async function loadNativeSyncSettings(
     }>(
       `select sync_enabled, enrolment_super_admin, enrolment_admin,
               enrolment_teacher, enrolment_parent, enrolment_student,
+              enrolment_test_accounts_only,
               offline_window_staff_days, offline_window_family_days,
               min_protocol_version, min_app_version_code,
               change_log_retention_days
@@ -176,6 +191,8 @@ export async function loadNativeSyncSettings(
           parent: row.enrolment_parent === true,
           student: row.enrolment_student === true,
         },
+        // Anything other than an explicit false keeps the gate on.
+        enrolmentTestAccountsOnly: row.enrolment_test_accounts_only !== false,
         offlineWindowStaffDays: Number(row.offline_window_staff_days) || 30,
         offlineWindowFamilyDays: Number(row.offline_window_family_days) || 14,
         minProtocolVersion: Number(row.min_protocol_version) || 1,
@@ -213,6 +230,10 @@ export async function nativeCapabilities(sql: Sql, options: NativeSyncOptions = 
     registryVersion: NATIVE_SYNC_REGISTRY_VERSION,
     minAppVersionCode: settings.minAppVersionCode,
     enrolment: settings.enrolment,
+    // Unauthenticated callers cannot be told whether THEY are designated;
+    // this flag tells the app/admin that enrolment is test-accounts-only
+    // so a real account's refusal is expected, not a fault.
+    enrolmentTestAccountsOnly: settings.enrolmentTestAccountsOnly,
     features: {
       nativeAuth: settings.syncEnabled,
       // Bootstrap/pull (S5) and push (S7) advertise only when sync is on;
@@ -828,6 +849,47 @@ function checkProtocolAndApp(
   }
 }
 
+/**
+ * Whether this account is a designated native-sync test account
+ * (migration 0064) whose designation has not expired. Fails closed when
+ * the allow-list table does not exist yet.
+ */
+export async function isDesignatedNativeSyncTestAccount(
+  sql: Sql,
+  userId: string,
+  nowMs: number = Date.now(),
+): Promise<boolean> {
+  try {
+    const rows = await sql.query<{ user_id: string }>(
+      `select user_id from native_sync_test_accounts
+        where user_id = $1 and (expires_at is null or expires_at > $2)`,
+      [userId, new Date(nowMs).toISOString()],
+    );
+    return rows.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+async function requireTestAccountIfGated(
+  sql: Sql,
+  settings: NativeSyncSettings,
+  actor: Me,
+  nowMs: number,
+  deviceId: string | null,
+): Promise<void> {
+  if (!settings.enrolmentTestAccountsOnly) return;
+  if (await isDesignatedNativeSyncTestAccount(sql, actor.id, nowMs)) return;
+  await auditDeviceEvent(sql, deviceId, actor.id, "login_failed", {
+    reason: "enrolment_test_accounts_only",
+    role: actor.role,
+  });
+  throw new NativeSyncError(
+    "ENROLMENT_CLOSED_FOR_ROLE",
+    "Offline access is currently open only to designated test accounts. Please contact the school office.",
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Enrolment login, device authentication, refresh, logout, device management
 // ---------------------------------------------------------------------------
@@ -916,6 +978,9 @@ export async function nativeLogin(
       "Offline access is not open for your account type yet. Please contact the school office.",
     );
   }
+  // Test-account-only gate: even with sync and the role flag on, a
+  // non-designated (real) account cannot enrol during acceptance testing.
+  await requireTestAccountIfGated(sql, settings, actor, nowMs, null);
   await clearSharedLoginLimit(sql, guard);
 
   const scope = await loadActorScope(sql, actor);
@@ -1115,6 +1180,16 @@ export async function requireEnabledDevice(
   const settings = await loadNativeSyncSettings(sql, env);
   requireSyncEnabled(settings);
   const auth = await authenticateNativeDevice(sql, token, options);
+  // A device enrolled before the gate was switched on (or whose test
+  // designation expired/was removed) stops syncing too; logout/revoke
+  // deliberately bypass this so revocation always works.
+  await requireTestAccountIfGated(
+    sql,
+    settings,
+    auth.actor,
+    nowOf(options),
+    auth.device.id,
+  );
   return { auth, settings, secret: nativeSyncSecret(env) };
 }
 

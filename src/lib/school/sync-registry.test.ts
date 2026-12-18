@@ -52,6 +52,7 @@ test("registry covers the Phase 1/2 entities with complete definitions", () => {
     "exams",
     "grades",
     "grading_bands",
+    "guardian_contacts",
     "learners",
     "mark_controls",
     "marks",
@@ -217,136 +218,143 @@ test("contract fixture matches the frozen protocol/registry shape", () => {
 });
 
 // Direct writes to registered tables must go through domain/registry capture
-// so the change log cannot silently miss a mutation. The baseline is per
-// file AND per table: S6 wired web capture for marks/learners/
-// daily_attendance, so those tables are no longer exempt anywhere except
-// inside restoreSchoolBackup, whose merge-restore writes are covered by the
-// sync epoch bump (design §2.7) instead of per-row capture. Remaining
-// baseline tables are the structure/settings/notes/remarks/staff writes
-// whose capture lands in later tranches. A new unlisted write fails CI;
-// when an exception is cleaned up, remove it here in the same PR.
-const WRITE_GUARD_BASELINE: Record<string, { tables: string[]; reason: string }> = {
-  "src/lib/school/api.ts": {
-    tables: [
-      "academic_years",
-      "admission_number_settings",
-      "assignments",
-      "exams",
-      "grading_bands",
-      "learner_term_notes",
-      "mark_controls",
-      "role_access_policy",
-      "school_profile",
-      "streams",
-      "subject_remarks",
-      "subjects",
-      "term_dates",
-      "users",
-    ],
-    reason:
-      "structure/settings/notes/remarks/staff web writes; capture arrives in later tranches (marks/learners/attendance wired in S6, do not add new direct writes)",
-  },
-  "src/lib/school/offline-sync.ts": {
-    tables: [
-      "academic_years",
-      "daily_attendance",
-      "exams",
-      "grades",
-      "grading_bands",
-      "learner_term_notes",
-      "learners",
-      "marks",
-      "streams",
-      "subjects",
-      "term_dates",
-      "terms",
-    ],
-    reason: "legacy sync write path; capture wired in S4 behind the native-sync flag",
-  },
-};
+// so the change log cannot silently miss a mutation. The baseline is ZERO:
+// every registry entity's web mutations capture in the same transaction
+// (marks/learners/attendance in S6; structure, settings, notes, remarks,
+// mark controls, staff directory/assignments and guardian contacts in the
+// consolidated tranche). Documented exceptions only:
+// - `restoreSchoolBackup` merge-restore span in api.ts: covered by the sync
+//   epoch bump (design §2.7), not per-row capture. Markers must exist.
+// - `src/lib/school/domain/` capture helpers and `src/lib/native-sync/push.ts`
+//   (S7: domain write + appendChange + ledger in one savepoint transaction).
+// - Legacy helper definitions in offline-sync.ts (`writeSyncRow`,
+//   `deleteSyncRow`, `deleteLocalSyncRow`): the only direct writes there;
+//   capture call sites in all three legacy paths are asserted below.
+// A new unlisted write fails CI.
+const WRITE_GUARD_BASELINE: Record<string, { tables: string[]; reason: string }> = {};
 const WRITE_GUARD_ALLOWED_PREFIXES = ["src/lib/school/domain/"];
-// S7 push applies domain writes + appendChange capture + ledger claim in one
-// savepoint transaction; it is the only native-sync file allowed direct
-// writes to registered tables.
 const WRITE_GUARD_ALLOWED_FILES = new Set(["src/lib/native-sync/push.ts"]);
 // Merge-restore span in api.ts: writes here are covered by the epoch bump,
 // not per-row capture. The markers must exist or the guard fails loudly.
 const RESTORE_SPAN_START = "export const restoreSchoolBackup";
 const RESTORE_SPAN_END = "export const listBackupSnapshots";
+const LEGACY_HELPER_MARKERS = [
+  "async function writeSyncRow(",
+  "async function deleteSyncRow(",
+  "async function deleteLocalSyncRow(",
+];
 
 /**
- * Remove balanced `withSyncCapture(...)` call spans from api.ts: direct
- * writes to marks/learners/daily_attendance are allowed only inside one
- * (same-transaction capture, S6), and each such span must contain a capture
- * call. Scanner tracks strings, template literals (with ${} nesting) and
- * comments so SQL text cannot unbalance it.
+ * Scan a balanced span starting at `start` (the opening delimiter is at
+ * `openIndex`), tracking strings, template literals (with ${} nesting) and
+ * comments so SQL text cannot unbalance it. Returns the end index
+ * (exclusive) just past the matching close delimiter.
+ */
+function scanBalancedSpan(
+  content: string,
+  openIndex: number,
+  open: string,
+  close: string,
+): number {
+  let index = openIndex + 1;
+  let depth = 1;
+  type Frame =
+    | { kind: "code"; braceDepth: number; templateExpr: boolean }
+    | { kind: "template" }
+    | { kind: "single" }
+    | { kind: "double" }
+    | { kind: "line" }
+    | { kind: "block" };
+  const stack: Frame[] = [{ kind: "code", braceDepth: 0, templateExpr: false }];
+  while (index < content.length && depth > 0) {
+    const char = content[index];
+    const next = content[index + 1] ?? "";
+    const frame = stack[stack.length - 1];
+    if (frame.kind === "single" || frame.kind === "double") {
+      if (char === "\\") index += 1;
+      else if (char === (frame.kind === "single" ? "'" : '"')) stack.pop();
+    } else if (frame.kind === "template") {
+      if (char === "\\") index += 1;
+      else if (char === "`") stack.pop();
+      else if (char === "$" && next === "{") {
+        stack.push({ kind: "code", braceDepth: 1, templateExpr: true });
+        index += 1;
+      }
+    } else if (frame.kind === "line") {
+      if (char === "\n") stack.pop();
+    } else if (frame.kind === "block") {
+      if (char === "*" && next === "/") {
+        stack.pop();
+        index += 1;
+      }
+    } else {
+      if (char === "'") stack.push({ kind: "single" });
+      else if (char === '"') stack.push({ kind: "double" });
+      else if (char === "`") stack.push({ kind: "template" });
+      else if (char === "/" && next === "/") stack.push({ kind: "line" });
+      else if (char === "/" && next === "*") stack.push({ kind: "block" });
+      else if (char === "{") {
+        if (frame.templateExpr) frame.braceDepth += 1;
+        else if (open === "{") depth += 1;
+        else frame.braceDepth += 1;
+      } else if (char === "}") {
+        if (frame.templateExpr) {
+          frame.braceDepth -= 1;
+          if (frame.braceDepth === 0) stack.pop();
+        } else if (open === "{") depth -= 1;
+        else frame.braceDepth -= 1;
+      } else if (char === open) depth += 1;
+      else if (char === close) depth -= 1;
+    }
+    index += 1;
+  }
+  assert.equal(depth, 0, "unbalanced span; update the grep guard scanner");
+  return index;
+}
+
+/**
+ * Remove balanced capture-wrapper call spans from any file: direct writes
+ * to registered tables are allowed only inside one (same-transaction
+ * capture), and each such span that writes must contain a capture call.
  */
 function stripCaptureSpans(content: string, writePattern: RegExp): string {
-  const marker = "withSyncCapture(";
+  const markers = ["withSyncCapture(", "withExistingTransactionCapture("];
   let result = "";
   let cursor = 0;
   for (;;) {
-    const start = content.indexOf(marker, cursor);
+    let start = -1;
+    let marker = "";
+    for (const candidate of markers) {
+      const at = content.indexOf(candidate, cursor);
+      if (at >= 0 && (start < 0 || at < start)) {
+        start = at;
+        marker = candidate;
+      }
+    }
     if (start < 0) return result + content.slice(cursor);
     result += content.slice(cursor, start);
-    let index = start + marker.length;
-    let parenDepth = 1;
-    type Frame =
-      | { kind: "code"; braceDepth: number; templateExpr: boolean }
-      | { kind: "template" }
-      | { kind: "single" }
-      | { kind: "double" }
-      | { kind: "line" }
-      | { kind: "block" };
-    const stack: Frame[] = [{ kind: "code", braceDepth: 0, templateExpr: false }];
-    while (index < content.length && parenDepth > 0) {
-      const char = content[index];
-      const next = content[index + 1] ?? "";
-      const frame = stack[stack.length - 1];
-      if (frame.kind === "single" || frame.kind === "double") {
-        if (char === "\\") index += 1;
-        else if (char === (frame.kind === "single" ? "'" : '"')) stack.pop();
-      } else if (frame.kind === "template") {
-        if (char === "\\") index += 1;
-        else if (char === "`") stack.pop();
-        else if (char === "$" && next === "{") {
-          stack.push({ kind: "code", braceDepth: 1, templateExpr: true });
-          index += 1;
-        }
-      } else if (frame.kind === "line") {
-        if (char === "\n") stack.pop();
-      } else if (frame.kind === "block") {
-        if (char === "*" && next === "/") {
-          stack.pop();
-          index += 1;
-        }
-      } else {
-        if (char === "'") stack.push({ kind: "single" });
-        else if (char === '"') stack.push({ kind: "double" });
-        else if (char === "`") stack.push({ kind: "template" });
-        else if (char === "/" && next === "/") stack.push({ kind: "line" });
-        else if (char === "/" && next === "*") stack.push({ kind: "block" });
-        else if (char === "(") parenDepth += 1;
-        else if (char === ")") parenDepth -= 1;
-        else if (char === "{") frame.braceDepth += 1;
-        else if (char === "}") {
-          frame.braceDepth -= 1;
-          if (frame.templateExpr && frame.braceDepth === 0) stack.pop();
-        }
-      }
-      index += 1;
-    }
-    assert.equal(parenDepth, 0, "unbalanced withSyncCapture span; update the grep guard scanner");
-    const span = content.slice(start, index);
+    const openIndex = start + marker.length - 1;
+    const end = scanBalancedSpan(content, openIndex, "(", ")");
+    const span = content.slice(start, end);
     if (writePattern.test(span)) {
       assert.ok(
         /capture(?:Row|Rows|SnapshottedRows)AfterWrite|captureSnapshottedRows|bumpSyncEpochAfterRestore/.test(span),
-        "withSyncCapture span writes a registered table without a capture call",
+        "capture span writes a registered table without a capture call",
       );
     }
     writePattern.lastIndex = 0;
-    cursor = index;
+    cursor = end;
   }
+}
+
+/** Remove one balanced function-body span starting at its marker. */
+function stripFunctionSpan(content: string, marker: string): string {
+  const start = content.indexOf(marker);
+  assert.ok(start >= 0, `${marker} moved; update the grep guard`);
+  const openIndex = content.indexOf("{", start);
+  assert.ok(openIndex > start, `${marker} body not found; update the grep guard`);
+  const end = scanBalancedSpan(content, openIndex, "{", "}");
+  return content.slice(0, start) + content.slice(end);
 }
 
 test("grep guard: no unlisted direct writes to registered tables", () => {
@@ -369,20 +377,34 @@ test("grep guard: no unlisted direct writes to registered tables", () => {
           const start = content.indexOf(RESTORE_SPAN_START);
           const end = content.indexOf(RESTORE_SPAN_END);
           assert.ok(start >= 0 && end > start, "restoreSchoolBackup span markers moved; update the grep guard");
-          content = content.slice(0, start) + content.slice(end);
-          // saveDailyAttendance already runs in one transaction and captures
-          // inside it (S6); strip its handler span after proving that.
-          const attStart = content.indexOf("export const saveDailyAttendance");
-          const attEnd = content.indexOf("export const createHomeworkTask");
-          assert.ok(attStart >= 0 && attEnd > attStart, "saveDailyAttendance span markers moved; update the grep guard");
-          const attSpan = content.slice(attStart, attEnd);
+          const restoreSpan = content.slice(start, end);
           assert.ok(
-            attSpan.includes("captureRowsAfterWrite") && attSpan.includes('"daily_attendance"'),
-            "saveDailyAttendance must capture attendance writes in its transaction",
+            restoreSpan.includes("bumpSyncEpochAfterRestore"),
+            "restoreSchoolBackup must bump the sync epoch",
           );
-          content = content.slice(0, attStart) + content.slice(attEnd);
-          content = stripCaptureSpans(content, pattern);
+          content = content.slice(0, start) + content.slice(end);
         }
+        if (relativePath === "src/lib/school/offline-sync.ts") {
+          // Capture must exist in all three legacy write paths before the
+          // helper definitions are exempted.
+          for (const fn of [
+            "syncDesktopDevice",
+            "applyDesktopSyncResponse",
+            "resolveDesktopLocalConflict",
+          ]) {
+            const fnStart = content.indexOf(fn);
+            assert.ok(fnStart >= 0, `${fn} moved; update the grep guard`);
+          }
+          const captureCalls = content.match(/captureLegacySyncChange\(/g) ?? [];
+          assert.ok(
+            captureCalls.length >= 7,
+            "legacy capture call sites missing (definition + server upsert/delete + apply upsert/delete + resolve upsert/delete)",
+          );
+          for (const marker of LEGACY_HELPER_MARKERS) {
+            content = stripFunctionSpan(content, marker);
+          }
+        }
+        content = stripCaptureSpans(content, pattern);
         for (const match of content.matchAll(pattern)) {
           if (!offenders.has(relativePath)) offenders.set(relativePath, new Set());
           offenders.get(relativePath)!.add(match[1].toLowerCase());

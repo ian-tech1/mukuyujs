@@ -19,8 +19,9 @@ import type { ActorScope } from "./auth.ts";
  * - Parent: linked children only; student: self only. When the
  *   family-results policy is off, learner-scoped records are emptied.
  * - Staff-audience entities (role-access policy, admission settings, staff
- *   directory, assignments) never reach parent/student devices; a teacher
- *   receives only their own assignments.
+ *   directory, assignments, guardian contacts) never reach parent/student
+ *   devices; a teacher receives only their own assignments and guardian
+ *   contacts for class-teacher/DOS streams (web contact policy).
  *
  * Out-of-scope records are absent from the response, not merely hidden.
  * Clauses are parameterised SQL fragments; callers pass the next parameter
@@ -50,6 +51,7 @@ const STAFF_ENTITIES = new Set([
   "admission_number_settings",
   "staff_directory",
   "assignments",
+  "guardian_contacts",
 ]);
 
 const LEARNER_RECORD_ENTITIES = new Set([
@@ -170,6 +172,19 @@ function scopeClauseFor(
   if (STRUCTURE_ENTITIES.has(entity)) return done("true");
   if (isPowerful(actor)) return done("true");
 
+  if (entity === "guardian_contacts") {
+    // Web policy (requireLearnerContactAccess): admins, plus teachers with
+    // a class-teacher/DOS assignment to the learner's stream. Parents and
+    // students never receive guardian contacts (staff audience above).
+    if (actor.role === "admin") return done("true");
+    if (actor.role === "teacher") {
+      return done(
+        teacherAssignmentClause(bag, actor, exprs.grade, exprs.stream, null, "class", null),
+      );
+    }
+    return done("false");
+  }
+
   if (STAFF_ENTITIES.has(entity)) {
     // Staff directory / policy / settings: staff roles (gated above).
     // Assignments: admin sees all, teacher only their own.
@@ -250,11 +265,15 @@ export function bootstrapScopeClause(
   const exprs: RowExprs = {
     learner: entityName === "learners" ? "t.id" : "t.learner_id",
     grade:
-      entityName === "term_notes" || entityName === "subject_remarks"
+      entityName === "term_notes" ||
+      entityName === "subject_remarks" ||
+      entityName === "guardian_contacts"
         ? "(select l.grade_id from learners l where l.id = t.learner_id)"
         : "t.grade_id",
     stream:
-      entityName === "term_notes" || entityName === "subject_remarks"
+      entityName === "term_notes" ||
+      entityName === "subject_remarks" ||
+      entityName === "guardian_contacts"
         ? "(select l.stream_id from learners l where l.id = t.learner_id)"
         : "t.stream_id",
     subject: "t.subject_id",

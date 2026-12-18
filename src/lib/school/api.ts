@@ -31,7 +31,9 @@ import { nextQrFeedbackStatus } from "@/lib/school/qr-feedback-status";
 import { calculatePathwayEstimate } from "@/lib/school/pathway-estimates";
 import { applyDesktopSyncResponse, createDesktopPairingCode as createPairCode, getDesktopLocalSyncChanges as buildLocalSyncChanges, listDesktopLocalConflicts, listDesktopSyncDevices as listSyncDevices, resolveDesktopLocalConflict, revokeDesktopSyncDevice as revokeSyncDevice } from "@/lib/school/offline-sync";
 import { canAssignTextbook, canAssignTextbookToAll, canDeleteTextbookAssignment, canViewTextbookAssignment, MAX_TEXTBOOK_RECIPIENTS, type TextbookWorkspace } from "@/lib/school/model";
-import { bumpSyncEpochAfterRestore, captureRowAfterWrite, captureRowsAfterWrite, captureSnapshottedRows, snapshotSyncRows, syncCaptureEnabled, withSyncCapture } from "@/lib/school/domain/capture";
+import { bumpSyncEpochAfterRestore, captureRowAfterWrite, captureRowsAfterWrite, captureSnapshottedRows, snapshotSyncRows, withExistingTransactionCapture, withSyncCapture } from "@/lib/school/domain/capture";
+import { designateNativeSyncTestAccount as designateTestAccount, getNativeSyncAdminOverview as loadNativeSyncAdminOverview, removeNativeSyncTestAccount as removeTestAccount, updateNativeSyncSettings as patchNativeSyncSettings, type NativeSyncSettingsPatch } from "@/lib/native-sync/admin";
+import { pruneNativeSyncRetention, reconcileNativeSyncRowState, seedNativeSyncRowState } from "@/lib/native-sync/maintenance";
 
 type SessionData = { userId: string; v: number };
 let spotifyTokenCache: { accessToken: string; expiresAt: number } | null = null;
@@ -236,10 +238,13 @@ export const saveAdmissionNumberSettings = createServerFn({ method: "POST" })
     if (!isTrueSuper(me)) throw new Error("Only the super admin can change admission-number formatting settings.");
     const settings = validateAdmissionNumberSettings(data);
     const sql = await getSql();
-    await sql`insert into admission_number_settings (id, prefix, include_year, number_digits, updated_by, updated_at)
-      values (1, ${settings.prefix}, ${settings.includeYear}, ${settings.numberDigits}, ${me.id}, now())
-      on conflict (id) do update set prefix = excluded.prefix, include_year = excluded.include_year,
-        number_digits = excluded.number_digits, updated_by = excluded.updated_by, updated_at = now()`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      await tx`insert into admission_number_settings (id, prefix, include_year, number_digits, updated_by, updated_at)
+        values (1, ${settings.prefix}, ${settings.includeYear}, ${settings.numberDigits}, ${me.id}, now())
+        on conflict (id) do update set prefix = excluded.prefix, include_year = excluded.include_year,
+          number_digits = excluded.number_digits, updated_by = excluded.updated_by, updated_at = now()`;
+      await captureRowAfterWrite(tx, capture, "admission_number_settings", [1], { actorId: me.id, origin: "web" });
+    });
     return settings;
   });
 
@@ -405,9 +410,12 @@ export const setupSchool = createServerFn({ method: "POST" })
     const existing = await sql<{ n: number }>`select count(*)::int as n from users where role = 'super_admin'`;
     if ((existing[0]?.n ?? 0) > 0) throw new Error("A super admin already exists. Sign in instead.");
     const id = newId("usr");
-    await sql`
-      insert into users (id, email, password_hash, full_name, role)
-      values (${id}, ${email}, ${hashPassword(password)}, ${fullName}, 'super_admin')`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      await tx`
+        insert into users (id, email, password_hash, full_name, role)
+        values (${id}, ${email}, ${hashPassword(password)}, ${fullName}, 'super_admin')`;
+      await captureRowAfterWrite(tx, capture, "staff_directory", [id], { actorId: id, origin: "web" });
+    });
     const session = await sessionApi();
     await session.update({ userId: id, v: 1 });
     return { ok: true };
@@ -650,7 +658,11 @@ export const completeParentFirstLoginPasswordChange = createServerFn({ method: "
     if (verifyPassword(password, rows[0].password_hash)) {
       throw new Error("Choose a password different from your initial password.");
     }
-    const updated = await sql<{ id: string }>`update users set password_hash = ${hashPassword(password)}, must_change_password = false, must_change_password_expires_at = null where id = ${me.id} and role = 'parent' and must_change_password = true returning id`;
+    const updated = await withSyncCapture(sql, async (tx, capture) => {
+      const rows = await tx<{ id: string }>`update users set password_hash = ${hashPassword(password)}, must_change_password = false, must_change_password_expires_at = null where id = ${me.id} and role = 'parent' and must_change_password = true returning id`;
+      await captureRowAfterWrite(tx, capture, "staff_directory", [me.id], { actorId: me.id, origin: "web" }, { deleteIfMissing: false });
+      return rows;
+    });
     if (!updated[0]) throw new Error("The password could not be changed. Please sign in again.");
     return { ok: true };
   });
@@ -717,7 +729,7 @@ export const verifyParentLoginCode = createServerFn({ method: "POST" })
     const code = String(data.code ?? "").trim();
     if (!isValidParentEmail(email) || !/^\d{6}$/.test(code)) throw new Error("That email or code is not valid. Request a new code and try again.");
     const sql = await getSql();
-    const signedIn = await sql.transaction(async (tx) => {
+    const signedIn = await withExistingTransactionCapture(sql, async (tx, capture) => {
       const challenges = await tx<{ id: string; code_hash: string; learner_ids: string[]; parent_name: string; parent_phone: string | null }>`select id, code_hash, learner_ids, parent_name, parent_phone from parent_login_codes where email = ${email} and consumed_at is null and expires_at > now() and attempts < 5 order by created_at desc limit 1 for update`;
       const challenge = challenges[0];
       if (!challenge) return null;
@@ -769,6 +781,7 @@ export const verifyParentLoginCode = createServerFn({ method: "POST" })
       const learner = await tx<{ full_name: string }>`select full_name from learners where id = ${challenge.learner_ids[0]}`;
       await tx`insert into parent_login_events (parent_user_id, parent_name, parent_email, parent_phone, learner_id, learner_name) values (${user.id}, ${challenge.parent_name}, ${email}, ${challenge.parent_phone}, ${challenge.learner_ids[0]}, ${learner[0]?.full_name ?? "Learner"})`;
       await tx`update parent_login_codes set consumed_at = now() where id = ${challenge.id}`;
+      await captureRowAfterWrite(tx, capture, "staff_directory", [user.id], { actorId: user.id, origin: "web" }, { deleteIfMissing: false });
       return { userId: user.id, version: sessionVersion, mustChangePassword: Boolean(user.must_change_password), createdFromVerification };
     });
     if (!signedIn) throw new Error("That email or code is not valid. Request a new code and try again.");
@@ -822,7 +835,7 @@ export const resetParentPassword = createServerFn({ method: "POST" })
     if (!isValidParentEmail(email) || !/^\d{6}$/.test(code)) throw new Error("That email or code is not valid. Request a new reset code and try again.");
     if (password.length < 12 || password.length > 128) throw new Error("New password must be between 12 and 128 characters.");
     const sql = await getSql();
-    const reset = await sql.transaction(async (tx) => {
+    const reset = await withExistingTransactionCapture(sql, async (tx, capture) => {
       const challenges = await tx<{ id: string; code_hash: string }>`select id, code_hash from parent_password_reset_codes where email = ${email} and consumed_at is null and expires_at > now() and attempts < 5 order by created_at desc limit 1 for update`;
       const challenge = challenges[0];
       if (!challenge) return null;
@@ -840,6 +853,7 @@ export const resetParentPassword = createServerFn({ method: "POST" })
       }
       const sessionVersion = Number(user.session_version) + 1;
       await tx`update users set password_hash = ${hashPassword(password)}, session_version = ${sessionVersion}, must_change_password = false, must_change_password_expires_at = null where id = ${user.id}`;
+      await captureRowAfterWrite(tx, capture, "staff_directory", [user.id], { actorId: user.id, origin: "web" }, { deleteIfMissing: false });
       await tx`update parent_password_reset_codes set consumed_at = now() where id = ${challenge.id}`;
       return { userId: user.id, sessionVersion };
     });
@@ -905,7 +919,10 @@ export const saveRoleAccessPolicy = createServerFn({ method: "POST" })
     if (me.role !== "super_admin") throw new Error("Only the Super Admin can change role view and download controls.");
     const policy = normalizeRoleAccess(data.policy);
     const sql = await getSql();
-    await sql`insert into role_access_policy (id, policy_json, updated_by, updated_at) values (1, ${JSON.stringify(policy)}::jsonb, ${me.id}, now()) on conflict (id) do update set policy_json = excluded.policy_json, updated_by = excluded.updated_by, updated_at = now()`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      await tx`insert into role_access_policy (id, policy_json, updated_by, updated_at) values (1, ${JSON.stringify(policy)}::jsonb, ${me.id}, now()) on conflict (id) do update set policy_json = excluded.policy_json, updated_by = excluded.updated_by, updated_at = now()`;
+      await captureRowAfterWrite(tx, capture, "role_access_policy", [1], { actorId: me.id, origin: "web" });
+    });
     return policy;
   });
 
@@ -1102,7 +1119,10 @@ export const changePassword = createServerFn({ method: "POST" })
     const row = rows[0];
     if (!row || !verifyPassword(data.current ?? "", row.password_hash)) throw new Error("Current password is not correct.");
     const version = row.session_version + 1;
-    await sql`update users set password_hash = ${hashPassword(data.next)}, session_version = ${version} where id = ${me.id}`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      await tx`update users set password_hash = ${hashPassword(data.next)}, session_version = ${version} where id = ${me.id}`;
+      await captureRowAfterWrite(tx, capture, "staff_directory", [me.id], { actorId: me.id, origin: "web" }, { deleteIfMissing: false });
+    });
     const session = await sessionApi();
     await session.update({ userId: me.id, v: version });
     return { ok: true };
@@ -1115,7 +1135,8 @@ export const saveProfile = createServerFn({ method: "POST" })
     if (!isAdmin(me.role) || !hasPrivilege(me, "settings")) throw new Error("Only admins can change school settings.");
     if (data.logoData && data.logoData.length > 1400000) throw new Error("That logo is too large. Use an image under 1 MB.");
     const sql = await getSql();
-    await sql`
+    await withSyncCapture(sql, async (tx, capture) => {
+    await tx`
       update school_profile set
         po_box = ${data.poBox.trim()},
         mission = ${data.mission.trim()},
@@ -1144,12 +1165,15 @@ export const saveProfile = createServerFn({ method: "POST" })
         color_t1 = ${data.term1Color || "#1d4e89"}, color_t2 = ${data.term2Color || "#9a7430"}, color_t3 = ${data.term3Color || "#1f7a4d"},
         whatsapp_group_enabled = ${Boolean(data.whatsappGroupEnabled)}, whatsapp_group_url = ${data.whatsappGroupUrl.trim().slice(0, 500)}, whatsapp_group_label = ${data.whatsappGroupLabel.trim().slice(0, 100)}
       where id = 1`;
-    await sql`
+    await tx`
       update term_dates set
         closing_date = ${data.closingDate.trim()},
         opening_date = ${data.resumptionDate.trim()},
         report_title = ${data.reportTitle.trim()}
       where year_id = ${data.activeYearId} and term_id = ${data.activeTermId}`;
+    await captureRowAfterWrite(tx, capture, "school_profile", [1], { actorId: me.id, origin: "web" }, { deleteIfMissing: false });
+    await captureRowAfterWrite(tx, capture, "term_dates", [data.activeYearId, data.activeTermId], { actorId: me.id, origin: "web" }, { deleteIfMissing: false });
+    });
     return { ok: true };
   });
 
@@ -1161,7 +1185,10 @@ export const saveSchoolName = createServerFn({ method: "POST" })
     const name = String(data.name ?? "").trim().replace(/\s+/g, " ");
     if (name.length < 2 || name.length > 120) throw new Error("School name must be between 2 and 120 characters.");
     const sql = await getSql();
-    await sql`update school_profile set name = ${name} where id = 1`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      await tx`update school_profile set name = ${name} where id = 1`;
+      await captureRowAfterWrite(tx, capture, "school_profile", [1], { actorId: me.id, origin: "web" }, { deleteIfMissing: false });
+    });
     return { name };
   });
 
@@ -1173,12 +1200,17 @@ export const saveBands = createServerFn({ method: "POST" })
     const bands = [...data.bands].sort((a, b) => a.minScore - b.minScore);
     if (bands.length < 4) throw new Error("Keep at least four grading bands.");
     const sql = await getSql();
-    await sql`delete from grading_bands`;
-    for (const band of bands) {
-      await sql`
-        insert into grading_bands (min_score, code, points, subject_remark, head_remark, class_remark)
-        values (${band.minScore}, ${band.code.trim()}, ${band.points}, ${band.subjectRemark.trim()}, ${band.headRemark.trim()}, ${band.classRemark.trim()})`;
-    }
+    await withSyncCapture(sql, async (tx, capture) => {
+      const snapshots = await snapshotSyncRows(tx, capture, "grading_bands", "true", []);
+      await tx`delete from grading_bands`;
+      for (const band of bands) {
+        await tx`
+          insert into grading_bands (min_score, code, points, subject_remark, head_remark, class_remark)
+          values (${band.minScore}, ${band.code.trim()}, ${band.points}, ${band.subjectRemark.trim()}, ${band.headRemark.trim()}, ${band.classRemark.trim()})`;
+      }
+      await captureSnapshottedRows(tx, capture, "grading_bands", snapshots, { actorId: me.id, origin: "web" });
+      await captureRowsAfterWrite(tx, capture, "grading_bands", bands.map((band) => [band.minScore]), { actorId: me.id, origin: "web" });
+    });
     return { ok: true };
   });
 
@@ -1188,12 +1220,15 @@ export const saveSubjects = createServerFn({ method: "POST" })
     const me = await requireActor();
     if (!isAdmin(me.role)) throw new Error("Only admins can edit subjects.");
     const sql = await getSql();
-    for (const subject of data.subjects) {
-      if (!subject.name.trim()) throw new Error("Subject name cannot be empty.");
-      await sql`
-        update subjects set name = ${subject.name.trim().toUpperCase()}, short_name = ${subject.shortName.trim().toUpperCase()}, sort = ${subject.sort}
-        where id = ${subject.id}`;
-    }
+    await withSyncCapture(sql, async (tx, capture) => {
+      for (const subject of data.subjects) {
+        if (!subject.name.trim()) throw new Error("Subject name cannot be empty.");
+        await tx`
+          update subjects set name = ${subject.name.trim().toUpperCase()}, short_name = ${subject.shortName.trim().toUpperCase()}, sort = ${subject.sort}
+          where id = ${subject.id}`;
+      }
+      await captureRowsAfterWrite(tx, capture, "subjects", data.subjects.map((subject) => [subject.id]), { actorId: me.id, origin: "web" }, { deleteIfMissing: false });
+    });
     return { ok: true };
   });
 
@@ -1208,9 +1243,12 @@ export const addSubject = createServerFn({ method: "POST" })
     const sql = await getSql();
     const sortRows = await sql<{ n: number }>`select coalesce(max(sort), 0)::int as n from subjects`;
     const id = shortName.toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 12) || newId("sub");
-    await sql`
-      insert into subjects (id, name, short_name, sort)
-      values (${id}, ${name}, ${shortName}, ${(sortRows[0]?.n ?? 0) + 1})`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      await tx`
+        insert into subjects (id, name, short_name, sort)
+        values (${id}, ${name}, ${shortName}, ${(sortRows[0]?.n ?? 0) + 1})`;
+      await captureRowAfterWrite(tx, capture, "subjects", [id], { actorId: me.id, origin: "web" });
+    });
     return { ok: true };
   });
 
@@ -1225,7 +1263,13 @@ export const deleteSubject = createServerFn({ method: "POST" })
     const marks = await sql<{ n: number }>`select count(*)::int as n from marks where subject_id = ${data.id}`;
     const assignments = await sql<{ n: number }>`select count(*)::int as n from assignments where subject_id = ${data.id}`;
     if ((marks[0]?.n ?? 0) > 0 || (assignments[0]?.n ?? 0) > 0) throw new Error(`${subject[0].name} cannot be removed because it has marks or teacher/class assignments. Archive or clear those records first.`);
-    await sql`delete from subjects where id = ${data.id}`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      // Subject remarks cascade with the subject; snapshot for tombstones.
+      const remarkSnapshots = await snapshotSyncRows(tx, capture, "subject_remarks", "subject_id = $1", [data.id]);
+      await tx`delete from subjects where id = ${data.id}`;
+      await captureSnapshottedRows(tx, capture, "subject_remarks", remarkSnapshots, { actorId: me.id, origin: "web" });
+      await captureRowAfterWrite(tx, capture, "subjects", [data.id], { actorId: me.id, origin: "web" });
+    });
     return { ok: true };
   });
 
@@ -1240,7 +1284,10 @@ export const addExam = createServerFn({ method: "POST" })
     const max = await sql<{ n: number }>`select coalesce(max(sort), 0)::int as n from exams`;
     const id = newId("exam");
     const sort = (max[0]?.n ?? 0) + 1;
-    await sql`insert into exams (id, name, code, sort) values (${id}, ${name}, ${`cat${sort}`}, ${sort})`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      await tx`insert into exams (id, name, code, sort) values (${id}, ${name}, ${`cat${sort}`}, ${sort})`;
+      await captureRowAfterWrite(tx, capture, "exams", [id], { actorId: me.id, origin: "web" });
+    });
     return { ok: true, id };
   });
 
@@ -1250,10 +1297,13 @@ export const saveExams = createServerFn({ method: "POST" })
     const me = await requireActor();
     if (!isAdmin(me.role)) throw new Error("Only admins can rename exams.");
     const sql = await getSql();
-    for (const exam of data.exams) {
-      if (!exam.name.trim()) throw new Error("Exam name cannot be empty.");
-      await sql`update exams set name = ${exam.name.trim()} where id = ${exam.id}`;
-    }
+    await withSyncCapture(sql, async (tx, capture) => {
+      for (const exam of data.exams) {
+        if (!exam.name.trim()) throw new Error("Exam name cannot be empty.");
+        await tx`update exams set name = ${exam.name.trim()} where id = ${exam.id}`;
+      }
+      await captureRowsAfterWrite(tx, capture, "exams", data.exams.map((exam) => [exam.id]), { actorId: me.id, origin: "web" }, { deleteIfMissing: false });
+    });
     return { ok: true };
   });
 
@@ -1271,15 +1321,21 @@ export const saveStream = createServerFn({ method: "POST" })
           select id from assignments where user_id = ${me.id} and kind = 'class_teacher' and stream_id = ${data.id}`;
         if (!own.length) throw new Error("You can only rename your own stream.");
       }
-      await sql`update streams set name = ${name}, class_teacher_label = ${label} where id = ${data.id}`;
+      await withSyncCapture(sql, async (tx, capture) => {
+        await tx`update streams set name = ${name}, class_teacher_label = ${label} where id = ${data.id}`;
+        await captureRowAfterWrite(tx, capture, "streams", [data.id], { actorId: me.id, origin: "web" }, { deleteIfMissing: false });
+      });
       return { ok: true };
     }
     if (!isAdmin(me.role)) throw new Error("Only admins can add a stream.");
     const sortRows = await sql<{ n: number }>`select coalesce(max(sort), 0)::int as n from streams where grade_id = ${data.gradeId}`;
     const id = newId("str");
-    await sql`
-      insert into streams (id, grade_id, name, class_teacher_label, sort)
-      values (${id}, ${data.gradeId}, ${name}, ${label}, ${(sortRows[0]?.n ?? 0) + 1})`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      await tx`
+        insert into streams (id, grade_id, name, class_teacher_label, sort)
+        values (${id}, ${data.gradeId}, ${name}, ${label}, ${(sortRows[0]?.n ?? 0) + 1})`;
+      await captureRowAfterWrite(tx, capture, "streams", [id], { actorId: me.id, origin: "web" });
+    });
     return { ok: true };
   });
 
@@ -1291,7 +1347,11 @@ export const deleteStream = createServerFn({ method: "POST" })
     const sql = await getSql();
     const used = await sql<{ n: number }>`select count(*)::int as n from learners where stream_id = ${data.id}`;
     if ((used[0]?.n ?? 0) > 0) throw new Error("Move learners out of this stream before deleting it.");
-    await sql`delete from streams where id = ${data.id}`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      const snapshots = await snapshotSyncRows(tx, capture, "streams", "id = $1", [data.id]);
+      await tx`delete from streams where id = ${data.id}`;
+      await captureSnapshottedRows(tx, capture, "streams", snapshots, { actorId: me.id, origin: "web" });
+    });
     return { ok: true };
   });
 
@@ -1370,9 +1430,11 @@ export const deleteLearner = createServerFn({ method: "POST" })
       if (!allowed.length) throw new Error("You cannot remove this learner.");
     }
     await withSyncCapture(sql, async (tx, capture) => {
+      const staffSnapshots = await snapshotSyncRows(tx, capture, "staff_directory", "learner_id = $1", [data.id]);
       await tx`update learners set status = 'archived' where id = ${data.id}`;
       await tx`update users set active = false, session_version = session_version + 1 where learner_id = ${data.id}`;
       await captureRowAfterWrite(tx, capture, "learners", [data.id], { actorId: me.id, origin: "web" });
+      await captureSnapshottedRows(tx, capture, "staff_directory", staffSnapshots, { actorId: me.id, origin: "web" });
     });
     return { ok: true, archived: true };
   });
@@ -1415,9 +1477,12 @@ export const saveMarkControl = createServerFn({ method: "POST" })
     const sql = await getSql();
     const valid = await sql`select (select count(*) from academic_years where id = ${data.yearId}) as years, (select count(*) from terms where id = ${data.termId}) as terms, (select count(*) from exams where id = ${data.examId}) as exams`;
     if (Number(valid[0]?.years) < 1 || Number(valid[0]?.terms) < 1 || Number(valid[0]?.exams) < 1) throw new Error("Choose a valid year, term and CAT.");
-    await sql`insert into mark_controls (year_id, term_id, exam_id, entry_allowed, edit_allowed, reason, deadline_at, admins_can_enter, subject_teachers_can_enter, class_teachers_can_enter, class_teachers_all_subjects, admins_can_view_marks, subject_teachers_can_view_marks, class_teachers_can_view_marks, admins_can_edit_locked, subject_teachers_can_edit_locked, class_teachers_can_edit_locked, updated_by, updated_at)
+    await withSyncCapture(sql, async (tx, capture) => {
+    await tx`insert into mark_controls (year_id, term_id, exam_id, entry_allowed, edit_allowed, reason, deadline_at, admins_can_enter, subject_teachers_can_enter, class_teachers_can_enter, class_teachers_all_subjects, admins_can_view_marks, subject_teachers_can_view_marks, class_teachers_can_view_marks, admins_can_edit_locked, subject_teachers_can_edit_locked, class_teachers_can_edit_locked, updated_by, updated_at)
       values (${data.yearId}, ${data.termId}, ${data.examId}, ${Boolean(data.entryAllowed)}, ${Boolean(data.editAllowed)}, ${reason}, ${deadlineAt}, ${data.adminsCanEnter ?? true}, ${data.subjectTeachersCanEnter ?? true}, ${data.classTeachersCanEnter ?? true}, ${data.classTeachersAllSubjects ?? true}, ${data.adminsCanViewMarks ?? true}, ${data.subjectTeachersCanViewMarks ?? true}, ${data.classTeachersCanViewMarks ?? true}, ${data.adminsCanEditLocked ?? false}, ${data.subjectTeachersCanEditLocked ?? false}, ${data.classTeachersCanEditLocked ?? false}, ${me.id}, now())
       on conflict (year_id, term_id, exam_id) do update set entry_allowed = ${Boolean(data.entryAllowed)}, edit_allowed = ${Boolean(data.editAllowed)}, reason = ${reason}, deadline_at = ${deadlineAt}, admins_can_enter = ${data.adminsCanEnter ?? true}, subject_teachers_can_enter = ${data.subjectTeachersCanEnter ?? true}, class_teachers_can_enter = ${data.classTeachersCanEnter ?? true}, class_teachers_all_subjects = ${data.classTeachersAllSubjects ?? true}, admins_can_view_marks = ${data.adminsCanViewMarks ?? true}, subject_teachers_can_view_marks = ${data.subjectTeachersCanViewMarks ?? true}, class_teachers_can_view_marks = ${data.classTeachersCanViewMarks ?? true}, admins_can_edit_locked = ${data.adminsCanEditLocked ?? false}, subject_teachers_can_edit_locked = ${data.subjectTeachersCanEditLocked ?? false}, class_teachers_can_edit_locked = ${data.classTeachersCanEditLocked ?? false}, updated_by = ${me.id}, updated_at = now()`;
+    await captureRowAfterWrite(tx, capture, "mark_controls", [data.yearId, data.termId, data.examId], { actorId: me.id, origin: "web" });
+    });
     return { ok: true };
   });
 
@@ -1536,15 +1601,20 @@ export const createStaff = createServerFn({ method: "POST" })
     const staff = role === "admin" ? priv.staff !== false : false;
     const allowImport = role === "admin" ? priv.import !== false : false;
     const calendar = role === "admin" ? priv.calendar !== false : false;
-    await sql`
-      insert into users (id, email, password_hash, full_name, role, priv_settings, priv_staff, priv_import, priv_calendar)
-      values (${id}, ${email}, ${hashPassword(issuedPassword)}, ${fullName}, ${role}, ${settings}, ${staff}, ${allowImport}, ${calendar})`;
     const assignment = data.assignment;
-    if (role === "teacher" && assignment?.kind) {
-      await sql`
-        insert into assignments (id, user_id, kind, grade_id, stream_id, subject_id)
-        values (${newId("asg")}, ${id}, ${assignment.kind}, ${assignment.gradeId || null}, ${assignment.streamId || null}, ${assignment.subjectId || null})`;
-    }
+    const assignmentId = role === "teacher" && assignment?.kind ? newId("asg") : null;
+    await withSyncCapture(sql, async (tx, capture) => {
+      await tx`
+        insert into users (id, email, password_hash, full_name, role, priv_settings, priv_staff, priv_import, priv_calendar)
+        values (${id}, ${email}, ${hashPassword(issuedPassword)}, ${fullName}, ${role}, ${settings}, ${staff}, ${allowImport}, ${calendar})`;
+      await captureRowAfterWrite(tx, capture, "staff_directory", [id], { actorId: me.id, origin: "web" });
+      if (assignmentId && assignment?.kind) {
+        await tx`
+          insert into assignments (id, user_id, kind, grade_id, stream_id, subject_id)
+          values (${assignmentId}, ${id}, ${assignment.kind}, ${assignment.gradeId || null}, ${assignment.streamId || null}, ${assignment.subjectId || null})`;
+        await captureRowAfterWrite(tx, capture, "assignments", [assignmentId], { actorId: me.id, origin: "web" });
+      }
+    });
     const portalUrl = await schoolPortalUrl(sql);
     const portalFallback = await schoolPortalEmailFooter(sql);
     const subject = `Your ${role === "admin" ? "administrator" : "teacher"} account for Mukuyu School Portal`;
@@ -1566,9 +1636,13 @@ export const addAssignment = createServerFn({ method: "POST" })
     const user = await sql<{ role: string; active: boolean }>`select role, active from users where id = ${data.userId}`;
     if (!user[0] || !["teacher", "admin", "super_admin"].includes(user[0].role)) throw new Error("Assignments are for staff who teach subjects.");
     if (!user[0].active) throw new Error("Enable the staff account before assigning teaching duties.");
-    await sql`
-      insert into assignments (id, user_id, kind, grade_id, stream_id, subject_id)
-      values (${newId("asg")}, ${data.userId}, ${data.kind}, ${data.gradeId || null}, ${data.streamId || null}, ${data.subjectId || null})`;
+    const assignmentId = newId("asg");
+    await withSyncCapture(sql, async (tx, capture) => {
+      await tx`
+        insert into assignments (id, user_id, kind, grade_id, stream_id, subject_id)
+        values (${assignmentId}, ${data.userId}, ${data.kind}, ${data.gradeId || null}, ${data.streamId || null}, ${data.subjectId || null})`;
+      await captureRowAfterWrite(tx, capture, "assignments", [assignmentId], { actorId: me.id, origin: "web" });
+    });
     return { ok: true };
   });
 
@@ -1578,7 +1652,11 @@ export const removeAssignment = createServerFn({ method: "POST" })
     const me = await requireActor();
     if (!isAdmin(me.role)) throw new Error("Only admins can remove assignments.");
     const sql = await getSql();
-    await sql`delete from assignments where id = ${data.id}`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      const snapshots = await snapshotSyncRows(tx, capture, "assignments", "id = $1", [data.id]);
+      await tx`delete from assignments where id = ${data.id}`;
+      await captureSnapshottedRows(tx, capture, "assignments", snapshots, { actorId: me.id, origin: "web" });
+    });
     return { ok: true };
   });
 
@@ -1592,8 +1670,11 @@ export const setUserActive = createServerFn({ method: "POST" })
     const rows = await sql<{ role: string }>`select role from users where id = ${data.id}`;
     if (rows[0]?.role === "super_admin" && me.role !== "super_admin") throw new Error("Only the super admin can change another super admin.");
     if (rows[0]?.role === "admin" && !isPowerful(me)) throw new Error("Only the super admin or deputy can change an admin account.");
-    await sql`update users set active = ${data.active} where id = ${data.id}`;
-    if (!data.active) await sql`update users set session_version = session_version + 1 where id = ${data.id}`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      await tx`update users set active = ${data.active} where id = ${data.id}`;
+      if (!data.active) await tx`update users set session_version = session_version + 1 where id = ${data.id}`;
+      await captureRowAfterWrite(tx, capture, "staff_directory", [data.id], { actorId: me.id, origin: "web" }, { deleteIfMissing: false });
+    });
     return { ok: true };
   });
 
@@ -1620,7 +1701,10 @@ export const resetPassword = createServerFn({ method: "POST" })
       if (!assignment[0]) throw new Error("Only the student's class teacher can reset this password.");
     }
     const password = tempPassword();
-    await sql`update users set password_hash = ${hashPassword(password)}, session_version = session_version + 1, active = true, must_change_password = ${target.role === "parent"}, must_change_password_expires_at = case when ${target.role === "parent"} then now() + interval '24 hours' else null end where id = ${target.id}`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      await tx`update users set password_hash = ${hashPassword(password)}, session_version = session_version + 1, active = true, must_change_password = ${target.role === "parent"}, must_change_password_expires_at = case when ${target.role === "parent"} then now() + interval '24 hours' else null end where id = ${target.id}`;
+      await captureRowAfterWrite(tx, capture, "staff_directory", [target.id], { actorId: me.id, origin: "web" }, { deleteIfMissing: false });
+    });
     await clearLoginAccountLimitForEmail(sql, email);
     const school = await sql<{ name: string }>`select name from school_profile where id = 1`;
     const portalUrl = await schoolPortalUrl(sql);
@@ -1671,9 +1755,12 @@ export const createLearnerLogin = createServerFn({ method: "POST" })
       const emailTaken = await sql<{ id: string }>`select id from users where email = ${email}`;
       if (emailTaken[0]) throw new Error("That email already belongs to another account.");
       const id = newId("usr");
-      await sql`
-        insert into users (id, email, password_hash, full_name, role, learner_id, active)
-        values (${id}, ${email}, ${hashPassword(data.password)}, ${learner[0].full_name}, 'student', ${data.learnerId}, true)`;
+      await withSyncCapture(sql, async (tx, capture) => {
+        await tx`
+          insert into users (id, email, password_hash, full_name, role, learner_id, active)
+          values (${id}, ${email}, ${hashPassword(data.password)}, ${learner[0].full_name}, 'student', ${data.learnerId}, true)`;
+        await captureRowAfterWrite(tx, capture, "staff_directory", [id], { actorId: me.id, origin: "web" });
+      });
       return { ok: true, email, password: data.password, name: learner[0].full_name };
     }
     const parentName = data.parentName?.trim() || `Parent of ${learner[0].full_name}`;
@@ -1681,9 +1768,12 @@ export const createLearnerLogin = createServerFn({ method: "POST" })
     if (found[0] && found[0].role !== "parent") throw new Error("That email already belongs to a staff or student account.");
     const parentId = found[0]?.id ?? newId("usr");
     if (!found[0]) {
-      await sql`
-        insert into users (id, email, password_hash, full_name, role, active, must_change_password)
-        values (${parentId}, ${email}, ${hashPassword(data.password)}, ${parentName}, 'parent', true, true)`;
+      await withSyncCapture(sql, async (tx, capture) => {
+        await tx`
+          insert into users (id, email, password_hash, full_name, role, active, must_change_password)
+          values (${parentId}, ${email}, ${hashPassword(data.password)}, ${parentName}, 'parent', true, true)`;
+        await captureRowAfterWrite(tx, capture, "staff_directory", [parentId], { actorId: me.id, origin: "web" });
+      });
     }
     await sql`
       insert into parent_links (parent_user_id, learner_id) values (${parentId}, ${data.learnerId})
@@ -1699,13 +1789,16 @@ export const savePrivileges = createServerFn({ method: "POST" })
     const sql = await getSql();
     const rows = await sql<{ role: string }>`select role from users where id = ${data.id}`;
     if (rows[0]?.role !== "admin") throw new Error("Privileges are set on admin accounts.");
-    await sql`
-      update users set
-        priv_settings = ${data.privSettings},
-        priv_staff = ${data.privStaff},
-        priv_import = ${data.privImport},
-        priv_calendar = ${data.privCalendar}
-      where id = ${data.id}`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      await tx`
+        update users set
+          priv_settings = ${data.privSettings},
+          priv_staff = ${data.privStaff},
+          priv_import = ${data.privImport},
+          priv_calendar = ${data.privCalendar}
+        where id = ${data.id}`;
+      await captureRowAfterWrite(tx, capture, "staff_directory", [data.id], { actorId: me.id, origin: "web" }, { deleteIfMissing: false });
+    });
     return { ok: true };
   });
 
@@ -1715,7 +1808,8 @@ export const saveTermDate = createServerFn({ method: "POST" })
     const me = await requireActor();
     if (!hasPrivilege(me, "calendar")) throw new Error("You cannot change term dates.");
     const sql = await getSql();
-    await sql`
+    await withSyncCapture(sql, async (tx, capture) => {
+    await tx`
       insert into term_dates (year_id, term_id, closing_date, opening_date, report_title, requirements, cat_note, greeting)
       values (${data.yearId}, ${data.termId}, ${data.closingDate.trim()}, ${data.openingDate.trim()}, ${data.reportTitle.trim()}, ${data.requirements.trim()}, ${data.catNote.trim()}, ${data.greeting.trim()})
       on conflict (year_id, term_id) do update set
@@ -1725,9 +1819,10 @@ export const saveTermDate = createServerFn({ method: "POST" })
         requirements = ${data.requirements.trim()},
         cat_note = ${data.catNote.trim()},
         greeting = ${data.greeting.trim()}`;
-    const active = await sql<{ active_year_id: string; active_term_id: string }>`select active_year_id, active_term_id from school_profile where id = 1`;
+    await captureRowAfterWrite(tx, capture, "term_dates", [data.yearId, data.termId], { actorId: me.id, origin: "web" });
+    const active = await tx<{ active_year_id: string; active_term_id: string }>`select active_year_id, active_term_id from school_profile where id = 1`;
     if (active[0]?.active_year_id === data.yearId && active[0]?.active_term_id === data.termId) {
-      await sql`
+      await tx`
         update school_profile set
           closing_date = ${data.closingDate.trim()},
           resumption_date = ${data.openingDate.trim()},
@@ -1735,7 +1830,9 @@ export const saveTermDate = createServerFn({ method: "POST" })
           requirements = ${data.requirements.trim()},
           greeting = ${data.greeting.trim()}
         where id = 1`;
+      await captureRowAfterWrite(tx, capture, "school_profile", [1], { actorId: me.id, origin: "web" }, { deleteIfMissing: false });
     }
+    });
     return { ok: true };
   });
 
@@ -1750,7 +1847,8 @@ export const setActivePeriod = createServerFn({ method: "POST" })
     const dates = await sql<{ closing_date: string; opening_date: string; report_title: string; requirements: string; greeting: string }>`
       select closing_date, opening_date, report_title, requirements, greeting from term_dates where year_id = ${data.yearId} and term_id = ${data.termId}`;
     if (!year[0] || !term[0]) throw new Error("Choose a year and a term.");
-    await sql`
+    await withSyncCapture(sql, async (tx, capture) => {
+    await tx`
       update school_profile set
         active_year_id = ${data.yearId},
         active_term_id = ${data.termId},
@@ -1762,6 +1860,8 @@ export const setActivePeriod = createServerFn({ method: "POST" })
         requirements = ${dates[0]?.requirements ?? ""},
         greeting = ${dates[0]?.greeting ?? ""}
       where id = 1`;
+    await captureRowAfterWrite(tx, capture, "school_profile", [1], { actorId: me.id, origin: "web" }, { deleteIfMissing: false });
+    });
     return { ok: true };
   });
 
@@ -1774,15 +1874,19 @@ export const addYear = createServerFn({ method: "POST" })
     if (!/^\d{4}$/.test(name)) throw new Error("Enter a four-digit year, such as 2028.");
     const sql = await getSql();
     const id = `y${name}`;
-    await sql`insert into academic_years (id, name, sort) values (${id}, ${name}, ${Number(name)}) on conflict (id) do nothing`;
-    const terms = await sql<{ id: string; name: string }>`select id, name from terms order by sort`;
-    for (const term of terms) {
-      const title = `${term.name.toUpperCase()} YEAR ${name} REPORT CARDS`;
-      await sql`
-        insert into term_dates (year_id, term_id, report_title)
-        values (${id}, ${term.id}, ${title})
-        on conflict (year_id, term_id) do nothing`;
-    }
+    await withSyncCapture(sql, async (tx, capture) => {
+      await tx`insert into academic_years (id, name, sort) values (${id}, ${name}, ${Number(name)}) on conflict (id) do nothing`;
+      await captureRowAfterWrite(tx, capture, "academic_years", [id], { actorId: me.id, origin: "web" }, { deleteIfMissing: false });
+      const terms = await tx<{ id: string; name: string }>`select id, name from terms order by sort`;
+      for (const term of terms) {
+        const title = `${term.name.toUpperCase()} YEAR ${name} REPORT CARDS`;
+        await tx`
+          insert into term_dates (year_id, term_id, report_title)
+          values (${id}, ${term.id}, ${title})
+          on conflict (year_id, term_id) do nothing`;
+      }
+      await captureRowsAfterWrite(tx, capture, "term_dates", terms.map((term) => [id, term.id]), { actorId: me.id, origin: "web" }, { deleteIfMissing: false });
+    });
     return { ok: true };
   });
 
@@ -1932,7 +2036,7 @@ export async function buildSchoolBackupPayload(sql: Awaited<ReturnType<typeof ge
     format: "mukuyu-school-backup-v1",
     generatedAt: new Date().toISOString(),
     generatedBy,
-    note: "This export excludes passwords, hashes, and the live audit trail. It includes private learner health, guardian, support, attendance and staff-request records; store it encrypted and restrict access.",
+    note: "This export excludes passwords, hashes, native device tokens, the native sync change log/row state/operation ledger, test-account designations, and the live audit trail. It includes private learner health, guardian, support, attendance and staff-request records; store it encrypted and restrict access.",
     tables: { school_profile: profile, grades, streams, subjects, exams, grading_bands: gradingBands, academic_years: years, terms, term_assessments: termAssessments, term_dates: termDates, learners, marks, assignments, parent_links: parentLinks, accounts, learner_move_history: movements, learner_term_notes: termNotes, subject_remarks: subjectRemarks, timetable_periods: timetablePeriods, timetable_entries: timetableEntries, timetable_rooms: timetableRooms, timetable_availability: timetableAvailability, timetable_requirements: timetableRequirements, teacher_contracts: teacherContracts, timetable_state: timetableStates, timetable_versions: timetableVersions, welcome_page: welcomePage, daily_attendance: dailyAttendance, homework_tasks: homeworkTasks, homework_progress: homeworkProgress, school_events: schoolEvents, guardian_contacts: guardianContacts, guardian_contact_log: guardianContactLog, parent_meeting_requests: parentMeetings, staff_absence_requests: staffAbsences, learner_support_events: learnerSupportEvents, learner_emergency_profiles: emergencyProfiles },
   } as {
     format: string;
@@ -2509,7 +2613,9 @@ export const deleteUser = createServerFn({ method: "POST" })
     if (target.role === "admin" && !isTrueSuper(me)) throw new Error("Only the super admin can remove another admin.");
     if (target.role !== "teacher" && !isTrueSuper(me)) throw new Error("Admins can delete teacher accounts only.");
     if (target.role !== "admin" && target.role !== "teacher" && target.role !== "student" && target.role !== "parent") throw new Error("This account type cannot be removed here.");
-    await sql.transaction(async (tx) => {
+    await withExistingTransactionCapture(sql, async (tx, capture) => {
+      const assignmentSnapshots = await snapshotSyncRows(tx, capture, "assignments", "user_id = $1", [data.id]);
+      const staffSnapshots = await snapshotSyncRows(tx, capture, "staff_directory", "id = $1", [data.id]);
       if (target.role === "teacher" || target.role === "admin") {
         const affectedScopes = await tx<{ year_id: string; term_id: string }>`
           select year_id, term_id from timetable_entries where teacher_user_id = ${data.id}
@@ -2529,6 +2635,8 @@ export const deleteUser = createServerFn({ method: "POST" })
       await tx`delete from assignments where user_id = ${data.id}`;
       await tx`delete from parent_links where parent_user_id = ${data.id}`;
       await tx`delete from users where id = ${data.id}`;
+      await captureSnapshottedRows(tx, capture, "assignments", assignmentSnapshots, { actorId: me.id, origin: "web" });
+      await captureSnapshottedRows(tx, capture, "staff_directory", staffSnapshots, { actorId: me.id, origin: "web" });
     });
     return { ok: true };
   });
@@ -2547,11 +2655,14 @@ export const changeStaffRole = createServerFn({ method: "POST" })
     if (target.role === data.requestedRole) throw new Error("The account already has that role.");
     if (target.is_deputy && !isTrueSuper(me)) throw new Error("Only the super admin can change a deputy super admin's role.");
     if (target.is_deputy && data.requestedRole === "teacher") throw new Error("Remove deputy super admin status before changing this account to teacher.");
-    if (data.requestedRole === "teacher") {
-      await sql`update users set role = 'teacher', is_deputy = false, priv_settings = false, priv_staff = false, priv_import = false, priv_calendar = false, session_version = session_version + 1 where id = ${data.userId}`;
-    } else {
-      await sql`update users set role = 'admin', is_deputy = false, priv_settings = false, priv_staff = false, priv_import = false, priv_calendar = false, session_version = session_version + 1 where id = ${data.userId}`;
-    }
+    await withSyncCapture(sql, async (tx, capture) => {
+      if (data.requestedRole === "teacher") {
+        await tx`update users set role = 'teacher', is_deputy = false, priv_settings = false, priv_staff = false, priv_import = false, priv_calendar = false, session_version = session_version + 1 where id = ${data.userId}`;
+      } else {
+        await tx`update users set role = 'admin', is_deputy = false, priv_settings = false, priv_staff = false, priv_import = false, priv_calendar = false, session_version = session_version + 1 where id = ${data.userId}`;
+      }
+      await captureRowAfterWrite(tx, capture, "staff_directory", [data.userId], { actorId: me.id, origin: "web" }, { deleteIfMissing: false });
+    });
     await sql`update role_change_requests set status = 'cancelled' where user_id = ${data.userId} and status = 'pending'`;
     return { ok: true, role: data.requestedRole };
   });
@@ -2605,8 +2716,11 @@ export const approveStaffRoleChange = createServerFn({ method: "POST" })
     }
     const refreshed = await sql<{ super_approved: boolean; deputy_approved: boolean }>`select super_approved, deputy_approved from role_change_requests where id = ${data.requestId}`;
     if (refreshed[0]?.super_approved && refreshed[0]?.deputy_approved) {
-      await sql`update users set role = ${row.requested_role}, is_deputy = false where id = ${row.user_id}`;
-      await sql`update role_change_requests set status = 'approved' where id = ${data.requestId}`;
+      await withSyncCapture(sql, async (tx, capture) => {
+        await tx`update users set role = ${row.requested_role}, is_deputy = false where id = ${row.user_id}`;
+        await captureRowAfterWrite(tx, capture, "staff_directory", [row.user_id], { actorId: me.id, origin: "web" }, { deleteIfMissing: false });
+        await tx`update role_change_requests set status = 'approved' where id = ${data.requestId}`;
+      });
     }
     return { ok: true, complete: Boolean(refreshed[0]?.super_approved && refreshed[0]?.deputy_approved) };
   });
@@ -2623,7 +2737,10 @@ export const setDeputy = createServerFn({ method: "POST" })
       const count = await sql<{ n: number }>`select count(*)::int as n from users where is_deputy = true and id <> ${data.id}`;
       if ((count[0]?.n ?? 0) >= 3) throw new Error("A maximum of three deputy super admins is allowed.");
     }
-    await sql`update users set is_deputy = ${data.isDeputy}, delegated_responsibilities = case when ${data.isDeputy} then case when cardinality(coalesce(delegated_responsibilities, ARRAY[]::text[])) = 0 then ARRAY['settings','staff','import','calendar']::text[] else delegated_responsibilities end else ARRAY[]::text[] end where id = ${data.id}`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      await tx`update users set is_deputy = ${data.isDeputy}, delegated_responsibilities = case when ${data.isDeputy} then case when cardinality(coalesce(delegated_responsibilities, ARRAY[]::text[])) = 0 then ARRAY['settings','staff','import','calendar']::text[] else delegated_responsibilities end else ARRAY[]::text[] end where id = ${data.id}`;
+      await captureRowAfterWrite(tx, capture, "staff_directory", [data.id], { actorId: me.id, origin: "web" }, { deleteIfMissing: false });
+    });
     return { ok: true };
   });
 
@@ -2635,7 +2752,10 @@ export const saveInitials = createServerFn({ method: "POST" })
     const initials = data.initials.trim().toUpperCase();
     if (initials.length > 12) throw new Error("Initials must be 12 characters or fewer.");
     const sql = await getSql();
-    await sql`update users set initials = ${initials || null} where id = ${data.userId}`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      await tx`update users set initials = ${initials || null} where id = ${data.userId}`;
+      await captureRowAfterWrite(tx, capture, "staff_directory", [data.userId], { actorId: me.id, origin: "web" }, { deleteIfMissing: false });
+    });
     return { ok: true };
   });
 
@@ -2649,7 +2769,10 @@ export const saveDeputyDelegations = createServerFn({ method: "POST" })
     const sql = await getSql();
     const target = await sql<{ is_deputy: boolean }>`select is_deputy from users where id = ${data.userId} and role = 'admin'`;
     if (!target[0]?.is_deputy) throw new Error("Choose an appointed deputy super admin first.");
-    await sql`update users set delegated_responsibilities = ${responsibilities}::text[] where id = ${data.userId}`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      await tx`update users set delegated_responsibilities = ${responsibilities}::text[] where id = ${data.userId}`;
+      await captureRowAfterWrite(tx, capture, "staff_directory", [data.userId], { actorId: me.id, origin: "web" }, { deleteIfMissing: false });
+    });
     return { ok: true };
   });
 
@@ -2715,7 +2838,8 @@ export const saveReportOptions = createServerFn({ method: "POST" })
     }));
     const primaryDomain = normalizeReportDomain(data.reportPrimaryDomain, DEFAULT_REPORT_PRIMARY_DOMAIN);
     const backupDomain = normalizeReportDomain(data.reportBackupDomain, DEFAULT_REPORT_BACKUP_DOMAIN);
-    await sql`update school_profile set
+    await withSyncCapture(sql, async (tx, capture) => {
+    await tx`update school_profile set
       report_exam_count = ${count},
       show_teacher_initials = ${Boolean(data.showTeacherInitials)},
       show_subject_teacher_initials = ${Boolean(data.showSubjectTeacherInitials)},
@@ -2741,6 +2865,8 @@ export const saveReportOptions = createServerFn({ method: "POST" })
       show_attendance = ${Boolean(data.showAttendance)},
       show_custom_remarks = ${Boolean(data.showCustomRemarks)}
       where id = 1`;
+    await captureRowAfterWrite(tx, capture, "school_profile", [1], { actorId: me.id, origin: "web" }, { deleteIfMissing: false });
+    });
     return { ok: true };
   });
 
@@ -2767,13 +2893,18 @@ export const saveTermNote = createServerFn({ method: "POST" })
     if (present != null && expected != null && present > expected) throw new Error("Days present cannot be more than the days expected.");
     const conduct = (data.conduct ?? "").trim().slice(0, 40);
     const comment = (data.comment ?? "").trim().slice(0, 180);
-    if (present == null && expected == null && !conduct && !comment) {
-      await sql`delete from learner_term_notes where learner_id = ${data.learnerId} and year_id = ${data.yearId} and term_id = ${data.termId}`;
-      return { ok: true };
-    }
-    await sql`insert into learner_term_notes (learner_id, year_id, term_id, days_present, days_expected, conduct, comment)
-      values (${data.learnerId}, ${data.yearId}, ${data.termId}, ${present}, ${expected}, ${conduct}, ${comment})
-      on conflict (learner_id, year_id, term_id) do update set days_present = ${present}, days_expected = ${expected}, conduct = ${conduct}, comment = ${comment}`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      if (present == null && expected == null && !conduct && !comment) {
+        const snapshots = await snapshotSyncRows(tx, capture, "term_notes", "learner_id = $1 and year_id = $2 and term_id = $3", [data.learnerId, data.yearId, data.termId]);
+        await tx`delete from learner_term_notes where learner_id = ${data.learnerId} and year_id = ${data.yearId} and term_id = ${data.termId}`;
+        await captureSnapshottedRows(tx, capture, "term_notes", snapshots, { actorId: me.id, origin: "web" });
+        return;
+      }
+      await tx`insert into learner_term_notes (learner_id, year_id, term_id, days_present, days_expected, conduct, comment)
+        values (${data.learnerId}, ${data.yearId}, ${data.termId}, ${present}, ${expected}, ${conduct}, ${comment})
+        on conflict (learner_id, year_id, term_id) do update set days_present = ${present}, days_expected = ${expected}, conduct = ${conduct}, comment = ${comment}`;
+      await captureRowAfterWrite(tx, capture, "term_notes", [data.learnerId, data.yearId, data.termId], { actorId: me.id, origin: "web" });
+    });
     return { ok: true };
   });
 
@@ -2819,13 +2950,18 @@ export const saveSubjectRemarks = createServerFn({ method: "POST" })
       if (!learner) throw new Error("A learner in this list was not in a class for this year.");
       if (!canEditMark(me, assignments, learner, data.subjectId)) throw new Error(`You are not assigned to write a remark for ${learner.fullName}.`);
       const remark = (row.remark ?? "").trim().slice(0, 80);
-      if (!remark) {
-        await sql`delete from subject_remarks where learner_id = ${row.learnerId} and subject_id = ${data.subjectId} and year_id = ${data.yearId} and term_id = ${data.termId}`;
-        continue;
-      }
-      await sql`insert into subject_remarks (learner_id, subject_id, year_id, term_id, remark)
-        values (${row.learnerId}, ${data.subjectId}, ${data.yearId}, ${data.termId}, ${remark})
-        on conflict (learner_id, subject_id, year_id, term_id) do update set remark = ${remark}`;
+      await withSyncCapture(sql, async (tx, capture) => {
+        if (!remark) {
+          const snapshots = await snapshotSyncRows(tx, capture, "subject_remarks", "learner_id = $1 and subject_id = $2 and year_id = $3 and term_id = $4", [row.learnerId, data.subjectId, data.yearId, data.termId]);
+          await tx`delete from subject_remarks where learner_id = ${row.learnerId} and subject_id = ${data.subjectId} and year_id = ${data.yearId} and term_id = ${data.termId}`;
+          await captureSnapshottedRows(tx, capture, "subject_remarks", snapshots, { actorId: me.id, origin: "web" });
+          return;
+        }
+        await tx`insert into subject_remarks (learner_id, subject_id, year_id, term_id, remark)
+          values (${row.learnerId}, ${data.subjectId}, ${data.yearId}, ${data.termId}, ${remark})
+          on conflict (learner_id, subject_id, year_id, term_id) do update set remark = ${remark}`;
+        await captureRowAfterWrite(tx, capture, "subject_remarks", [row.learnerId, data.subjectId, data.yearId, data.termId], { actorId: me.id, origin: "web" });
+      });
     }
     return { ok: true };
   });
@@ -2922,9 +3058,13 @@ export const bulkCreateStudentLogins = createServerFn({ method: "POST" })
         n++;
       }
       const password = tempPassword();
-      await sql`
-        insert into users (id, email, password_hash, full_name, role, learner_id, active)
-        values (${newId("usr")}, ${email}, ${hashPassword(password)}, ${learner.full_name}, 'student', ${learner.id}, true)`;
+      const studentUserId = newId("usr");
+      await withSyncCapture(sql, async (tx, capture) => {
+        await tx`
+          insert into users (id, email, password_hash, full_name, role, learner_id, active)
+          values (${studentUserId}, ${email}, ${hashPassword(password)}, ${learner.full_name}, 'student', ${learner.id}, true)`;
+        await captureRowAfterWrite(tx, capture, "staff_directory", [studentUserId], { actorId: me.id, origin: "web" });
+      });
       created.push({ name: learner.full_name, email, password });
     }
     return { ok: true, created };
@@ -2948,7 +3088,10 @@ export const resetStudentPassword = createServerFn({ method: "POST" })
     }
     if (!allowed) throw new Error("You cannot reset this student's password.");
     const password = tempPassword();
-    await sql`update users set password_hash = ${hashPassword(password)}, session_version = session_version + 1, active = true where id = ${user[0].id}`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      await tx`update users set password_hash = ${hashPassword(password)}, session_version = session_version + 1, active = true where id = ${user[0].id}`;
+      await captureRowAfterWrite(tx, capture, "staff_directory", [user[0].id], { actorId: me.id, origin: "web" }, { deleteIfMissing: false });
+    });
     const subject = "Your temporary Mukuyu student portal password";
     const portalUrl = await schoolPortalUrl(sql);
     const portalFallback = await schoolPortalEmailFooter(sql);
@@ -3052,9 +3195,11 @@ export const bulkDeleteLearners = createServerFn({ method: "POST" })
       if (!learner[0]) continue;
       // Archive instead of hard-delete: keep marks, admission number, cohort and movement history recoverable.
       await withSyncCapture(sql, async (tx, capture) => {
+        const staffSnapshots = await snapshotSyncRows(tx, capture, "staff_directory", "learner_id = $1", [id]);
         await tx`update learners set status = 'archived' where id = ${id}`;
         await tx`update users set active = false, session_version = session_version + 1 where learner_id = ${id}`;
         await captureRowAfterWrite(tx, capture, "learners", [id], { actorId: me.id, origin: "web" });
+        await captureSnapshottedRows(tx, capture, "staff_directory", staffSnapshots, { actorId: me.id, origin: "web" });
       });
       archived++;
     }
@@ -3121,9 +3266,11 @@ export const restoreArchivedLearner = createServerFn({ method: "POST" })
     const learner = await sql<{ id: string; full_name: string }>`select id, full_name from learners where id = ${data.learnerId} and status = 'archived'`;
     if (!learner[0]) throw new Error("Archived learner not found.");
     await withSyncCapture(sql, async (tx, capture) => {
+      const staffSnapshots = await snapshotSyncRows(tx, capture, "staff_directory", "learner_id = $1", [data.learnerId]);
       await tx`update learners set status = 'active' where id = ${data.learnerId}`;
       await tx`update users set active = true, session_version = session_version + 1 where learner_id = ${data.learnerId}`;
       await captureRowAfterWrite(tx, capture, "learners", [data.learnerId], { actorId: me.id, origin: "web" });
+      await captureSnapshottedRows(tx, capture, "staff_directory", staffSnapshots, { actorId: me.id, origin: "web" });
     });
     return { ok: true, name: learner[0].full_name };
   });
@@ -3156,6 +3303,10 @@ export const deleteClassLearners = createServerFn({ method: "POST" })
       const markSnapshots = await snapshotSyncRows(tx, capture, "marks", "learner_id = any($1::text[])", [ids]);
       const learnerSnapshots = await snapshotSyncRows(tx, capture, "learners", "id = any($1::text[])", [ids]);
       const attendanceSnapshots = await snapshotSyncRows(tx, capture, "daily_attendance", "learner_id = any($1::text[])", [ids]);
+      const noteSnapshots = await snapshotSyncRows(tx, capture, "term_notes", "learner_id = any($1::text[])", [ids]);
+      const remarkSnapshots = await snapshotSyncRows(tx, capture, "subject_remarks", "learner_id = any($1::text[])", [ids]);
+      const staffSnapshots = await snapshotSyncRows(tx, capture, "staff_directory", "learner_id = any($1::text[])", [ids]);
+      const guardianSnapshots = await snapshotSyncRows(tx, capture, "guardian_contacts", "learner_id = any($1::text[])", [ids]);
       const deletedMarks = await tx<{ learner_id: string }>`delete from marks where learner_id = any(${ids}::text[]) returning learner_id`;
       await tx`delete from parent_links where learner_id = any(${ids}::text[])`;
       await tx`delete from learner_move_history where learner_id = any(${ids}::text[])`;
@@ -3167,6 +3318,10 @@ export const deleteClassLearners = createServerFn({ method: "POST" })
       // tombstones for the three entities now missing.
       await captureSnapshottedRows(tx, capture, "marks", markSnapshots, { actorId: me.id, origin: "web" });
       await captureSnapshottedRows(tx, capture, "daily_attendance", attendanceSnapshots, { actorId: me.id, origin: "web" });
+      await captureSnapshottedRows(tx, capture, "term_notes", noteSnapshots, { actorId: me.id, origin: "web" });
+      await captureSnapshottedRows(tx, capture, "subject_remarks", remarkSnapshots, { actorId: me.id, origin: "web" });
+      await captureSnapshottedRows(tx, capture, "staff_directory", staffSnapshots, { actorId: me.id, origin: "web" });
+      await captureSnapshottedRows(tx, capture, "guardian_contacts", guardianSnapshots, { actorId: me.id, origin: "web" });
       await captureSnapshottedRows(tx, capture, "learners", learnerSnapshots, { actorId: me.id, origin: "web" });
       return deletedMarks;
     });
@@ -4332,7 +4487,19 @@ export const deleteYear = createServerFn({ method: "POST" })
     const sql = await getSql();
     const used = await sql`select id from marks where year_id = ${data.id} limit 1`;
     if (used.length) throw new Error("This year has marks. Remove or reassign marks before deleting the year.");
-    await sql`delete from academic_years where id = ${data.id}`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      const termDateSnapshots = await snapshotSyncRows(tx, capture, "term_dates", "year_id = $1", [data.id]);
+      const noteSnapshots = await snapshotSyncRows(tx, capture, "term_notes", "year_id = $1", [data.id]);
+      const remarkSnapshots = await snapshotSyncRows(tx, capture, "subject_remarks", "year_id = $1", [data.id]);
+      const controlSnapshots = await snapshotSyncRows(tx, capture, "mark_controls", "year_id = $1", [data.id]);
+      const yearSnapshots = await snapshotSyncRows(tx, capture, "academic_years", "id = $1", [data.id]);
+      await tx`delete from academic_years where id = ${data.id}`;
+      await captureSnapshottedRows(tx, capture, "term_dates", termDateSnapshots, { actorId: me.id, origin: "web" });
+      await captureSnapshottedRows(tx, capture, "term_notes", noteSnapshots, { actorId: me.id, origin: "web" });
+      await captureSnapshottedRows(tx, capture, "subject_remarks", remarkSnapshots, { actorId: me.id, origin: "web" });
+      await captureSnapshottedRows(tx, capture, "mark_controls", controlSnapshots, { actorId: me.id, origin: "web" });
+      await captureSnapshottedRows(tx, capture, "academic_years", yearSnapshots, { actorId: me.id, origin: "web" });
+    });
     return { ok: true };
   });
 
@@ -4344,11 +4511,62 @@ export const deleteExam = createServerFn({ method: "POST" })
     const sql = await getSql();
     await withSyncCapture(sql, async (tx, capture) => {
       const snapshots = await snapshotSyncRows(tx, capture, "marks", "exam_id = $1", [data.id]);
+      const controlSnapshots = await snapshotSyncRows(tx, capture, "mark_controls", "exam_id = $1", [data.id]);
+      const examSnapshots = await snapshotSyncRows(tx, capture, "exams", "id = $1", [data.id]);
       await tx`delete from marks where exam_id = ${data.id}`;
       await tx`delete from exams where id = ${data.id}`;
       await captureSnapshottedRows(tx, capture, "marks", snapshots, { actorId: me.id, origin: "web" });
+      await captureSnapshottedRows(tx, capture, "mark_controls", controlSnapshots, { actorId: me.id, origin: "web" });
+      await captureSnapshottedRows(tx, capture, "exams", examSnapshots, { actorId: me.id, origin: "web" });
     });
     return { ok: true };
+  });
+
+// Native sync administration (S9): super-admin server functions only.
+// No website redesign; a future Settings view renders these. Settings
+// changes never flip a production default by themselves -- every value
+// must be passed explicitly, and the env kill switch still overrides.
+export const getNativeSyncAdminOverview = createServerFn({ method: "GET" }).handler(async () => {
+  const me = await requireActor();
+  if (!isTrueSuper(me)) throw new Error("Only the super admin can view native sync administration.");
+  return loadNativeSyncAdminOverview(await getSql(), me);
+});
+
+export const designateNativeSyncTestAccount = createServerFn({ method: "POST" })
+  .validator((input: { userId: string; note?: string; expiresAt?: string | null }) => input)
+  .handler(async ({ data }) => {
+    const me = await requireActor();
+    if (!isTrueSuper(me)) throw new Error("Only the super admin can designate native sync test accounts.");
+    return designateTestAccount(await getSql(), me, data);
+  });
+
+export const removeNativeSyncTestAccount = createServerFn({ method: "POST" })
+  .validator((input: { userId: string }) => input)
+  .handler(async ({ data }) => {
+    const me = await requireActor();
+    if (!isTrueSuper(me)) throw new Error("Only the super admin can remove native sync test accounts.");
+    return removeTestAccount(await getSql(), me, data.userId);
+  });
+
+export const updateNativeSyncSettings = createServerFn({ method: "POST" })
+  .validator((input: NativeSyncSettingsPatch) => input)
+  .handler(async ({ data }) => {
+    const me = await requireActor();
+    if (!isTrueSuper(me)) throw new Error("Only the super admin can change native sync settings.");
+    return patchNativeSyncSettings(await getSql(), me, data);
+  });
+
+export const runNativeSyncMaintenance = createServerFn({ method: "POST" })
+  .validator((input: { action: "seed" | "reconcile_report" | "reconcile_repair" | "prune"; dryRun?: boolean }) => input)
+  .handler(async ({ data }) => {
+    const me = await requireActor();
+    if (!isTrueSuper(me)) throw new Error("Only the super admin can run native sync maintenance.");
+    const sql = await getSql();
+    if (data.action === "seed") return seedNativeSyncRowState(sql, { actorId: me.id });
+    if (data.action === "reconcile_report") return reconcileNativeSyncRowState(sql, { actorId: me.id });
+    if (data.action === "reconcile_repair") return reconcileNativeSyncRowState(sql, { actorId: me.id, repair: true });
+    if (data.action === "prune") return pruneNativeSyncRetention(sql, { actorId: me.id, dryRun: data.dryRun === true });
+    throw new Error("Unknown native sync maintenance action.");
   });
 
 export const importMarksExcel = createServerFn({ method: "POST" })
@@ -5223,7 +5441,7 @@ export const saveDailyAttendance = createServerFn({ method: "POST" })
     const me = await requireActor(); const sql = await getSql(); const assignments = await serviceAssignments(sql, me);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(data.date) || !Array.isArray(data.records) || data.records.length > 500) throw new Error("Choose a valid date and a class list under 500 learners.");
     const written = new Set<string>();
-    await sql.transaction(async (tx) => {
+    await withExistingTransactionCapture(sql, async (tx, capture) => {
       const resolved: Array<{ learnerId: string; gradeId: string; streamId: string; status: "present" | "absent" | "late" | "excused"; note: string }> = [];
       const seenLearners = new Set<string>();
       const statuses = new Set(["present", "absent", "late", "excused"]);
@@ -5239,7 +5457,7 @@ export const saveDailyAttendance = createServerFn({ method: "POST" })
         await tx`insert into daily_attendance (id,learner_id,attendance_date,year_id,term_id,grade_id,stream_id,status,note,recorded_by) values (${newId("att")},${record.learnerId},${data.date}::date,${data.yearId},${data.termId},${record.gradeId},${record.streamId},${record.status},${record.note},${me.id}) on conflict (learner_id,attendance_date) do update set year_id=excluded.year_id,term_id=excluded.term_id,grade_id=excluded.grade_id,stream_id=excluded.stream_id,status=excluded.status,note=excluded.note,recorded_by=excluded.recorded_by,updated_at=now()`;
         written.add(record.streamId);
       }
-      await captureRowsAfterWrite(tx, await syncCaptureEnabled(tx), "daily_attendance", resolved.map((record) => [record.learnerId, data.date]), { actorId: me.id, origin: "web" });
+      await captureRowsAfterWrite(tx, capture, "daily_attendance", resolved.map((record) => [record.learnerId, data.date]), { actorId: me.id, origin: "web" });
       await writeServiceAudit(tx, me, "attendance_saved", "daily_attendance", data.date, `${resolved.length} attendance record(s) saved.`);
     });
     return { saved:data.records.length, streams:[...written] };
@@ -5281,7 +5499,7 @@ export const createSchoolEvent = createServerFn({ method: "POST" })
   });
 
 async function requireLearnerContactAccess(sql:SqlHandle,me:Me,learnerId:string){const learner=await sql<{streamId:string}>`select stream_id as "streamId" from learners where id=${learnerId} and status='active'`;if(!learner[0])throw new Error("Active learner not found.");const assignments=await serviceAssignments(sql,me);if(!canAccessStream(me,assignments,learner[0].streamId,undefined,true))throw new Error("Only school admins and the assigned class teacher can access this learner's contact information.");return learner[0];}
-export const saveGuardianContact = createServerFn({method:"POST"}).validator((input:{id?:string;learnerId:string;name:string;relationship:string;phone:string;email:string;preferredChannel:"phone"|"email"|"in_person";notes:string})=>input).handler(async({data})=>{const me=await requireActor();const sql=await getSql();await requireLearnerContactAccess(sql,me,data.learnerId);if(!data.name.trim()||data.name.length>120||data.notes.length>500)throw new Error("Enter a contact name and keep notes under 500 characters.");const id=data.id||newId("gct");if(data.id){const own=await sql`select id from guardian_contacts where id=${data.id} and learner_id=${data.learnerId}`;if(!own[0])throw new Error("Contact not found.");await sql`update guardian_contacts set name=${data.name.trim()},relationship=${data.relationship.slice(0,80)},phone=${data.phone.slice(0,60)},email=${data.email.slice(0,160)},preferred_channel=${data.preferredChannel},notes=${data.notes.trim()},updated_at=now() where id=${id}`;}else await sql`insert into guardian_contacts(id,learner_id,name,relationship,phone,email,preferred_channel,notes,created_by) values(${id},${data.learnerId},${data.name.trim()},${data.relationship.slice(0,80)},${data.phone.slice(0,60)},${data.email.slice(0,160)},${data.preferredChannel},${data.notes.trim()},${me.id})`;await writeServiceAudit(sql,me,"guardian_contact_saved","learner",data.learnerId,"Guardian contact record updated.");return{id};});
+export const saveGuardianContact = createServerFn({method:"POST"}).validator((input:{id?:string;learnerId:string;name:string;relationship:string;phone:string;email:string;preferredChannel:"phone"|"email"|"in_person";notes:string})=>input).handler(async({data})=>{const me=await requireActor();const sql=await getSql();await requireLearnerContactAccess(sql,me,data.learnerId);if(!data.name.trim()||data.name.length>120||data.notes.length>500)throw new Error("Enter a contact name and keep notes under 500 characters.");const id=data.id||newId("gct");await withSyncCapture(sql, async (tx, capture) => {if(data.id){const own=await tx`select id from guardian_contacts where id=${data.id} and learner_id=${data.learnerId}`;if(!own[0])throw new Error("Contact not found.");await tx`update guardian_contacts set name=${data.name.trim()},relationship=${data.relationship.slice(0,80)},phone=${data.phone.slice(0,60)},email=${data.email.slice(0,160)},preferred_channel=${data.preferredChannel},notes=${data.notes.trim()},updated_at=now() where id=${id}`;}else await tx`insert into guardian_contacts(id,learner_id,name,relationship,phone,email,preferred_channel,notes,created_by) values(${id},${data.learnerId},${data.name.trim()},${data.relationship.slice(0,80)},${data.phone.slice(0,60)},${data.email.slice(0,160)},${data.preferredChannel},${data.notes.trim()},${me.id})`;await captureRowAfterWrite(tx, capture, "guardian_contacts", [id], { actorId: me.id, origin: "web" });});await writeServiceAudit(sql,me,"guardian_contact_saved","learner",data.learnerId,"Guardian contact record updated.");return{id};});
 export const logGuardianContact = createServerFn({method:"POST"}).validator((input:{learnerId:string;contactId?:string;direction:"incoming"|"outgoing";method:string;summary:string;followUpDate?:string})=>input).handler(async({data})=>{const me=await requireActor();const sql=await getSql();await requireLearnerContactAccess(sql,me,data.learnerId);if(!data.summary.trim()||data.summary.length>1000)throw new Error("Enter a concise contact outcome under 1000 characters.");const id=newId("gcl");await sql`insert into guardian_contact_log(id,learner_id,contact_id,direction,method,summary,follow_up_date,created_by) values(${id},${data.learnerId},${data.contactId||null},${data.direction},${data.method.slice(0,40)},${data.summary.trim()},${data.followUpDate||null}::date,${me.id})`;return{id};});
 
 export const createParentMeetingRequest = createServerFn({method:"POST"}).validator((input:{learnerId:string;topic:string;preferredMethod:"phone"|"email"|"in_person";preferredDate?:string})=>input).handler(async({data})=>{const me=await requireActor();const sql=await getSql();if(me.role!=="parent")throw new Error("Meeting requests are for parent accounts.");const links=await linkedFamilyLearnerIds(sql,me);if(!links.includes(data.learnerId))throw new Error("You can request a meeting only for a linked child.");if(!data.topic.trim()||data.topic.length>300)throw new Error("Choose a brief topic under 300 characters.");const id=newId("mtg");await sql`insert into parent_meeting_requests(id,learner_id,parent_user_id,topic,preferred_method,preferred_date) values(${id},${data.learnerId},${me.id},${data.topic.trim()},${data.preferredMethod},${data.preferredDate||null}::date)`;await writeServiceAudit(sql,me,"meeting_requested","learner",data.learnerId,"Parent requested a school conversation.");return{id};});
