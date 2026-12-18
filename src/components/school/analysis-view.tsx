@@ -263,6 +263,7 @@ export function AnalysisView({ ws, flash }: Gate) {
       ...item,
       meanMarks: item.mean,
       meanPoints: pointSubjectMeans.find((subject) => subject.name === item.name)?.mean ?? null,
+      subjectLevel: item.mean == null ? null : bandFor(item.mean, ws.bands)?.code ?? null,
     }));
     return {
       levelDistribution: downloadLevelDistribution,
@@ -356,6 +357,10 @@ export function AnalysisView({ ws, flash }: Gate) {
       ...item,
       meanMarks: markSubjectMeans.find((subject) => subject.name === item.name)?.mean ?? null,
       meanPoints: item.mean,
+      subjectLevel: (() => {
+        const meanMarks = markSubjectMeans.find((subject) => subject.name === item.name)?.mean ?? null;
+        return meanMarks == null ? null : bandFor(meanMarks, ws.bands)?.code ?? null;
+      })(),
     }));
     return {
       ...analytics,
