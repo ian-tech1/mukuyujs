@@ -289,7 +289,11 @@ function stripCaptureSpans(content: string, writePattern: RegExp): string {
     let parenDepth = 1;
     type Frame =
       | { kind: "code"; braceDepth: number; templateExpr: boolean }
-      | { kind: "template" | "single" | "double" | "line" | "block" };
+      | { kind: "template" }
+      | { kind: "single" }
+      | { kind: "double" }
+      | { kind: "line" }
+      | { kind: "block" };
     const stack: Frame[] = [{ kind: "code", braceDepth: 0, templateExpr: false }];
     while (index < content.length && parenDepth > 0) {
       const char = content[index];
