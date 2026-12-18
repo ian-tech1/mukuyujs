@@ -1127,18 +1127,18 @@ export async function downloadMeritListPdf(options: {
   const compactPortrait = options.compactPointsLayout && orientation === "portrait";
   const base = options.compactPointsLayout
       ? compactPortrait
-      ? { pos: 6, roll: 6, adm: 14, name: 31, stream: 10, mean: 11, level: 14 }
-      : { pos: 7, roll: 7, adm: 16, name: 37, stream: 13, mean: 13, level: 13 }
+      ? { pos: 6, roll: 6, adm: 14, name: 28, stream: 9, mean: 11, level: 14 }
+      : { pos: 7, roll: 7, adm: 16, name: 34, stream: 11, mean: 13, level: 13 }
     : orientation === "portrait"
-      ? { pos: 7, roll: 7, adm: 17, name: 34, stream: 12, mean: 12, level: 11 }
-      : { pos: 10, roll: 9, adm: 20, name: 46, stream: 16, mean: 13, level: 11 };
+      ? { pos: 7, roll: 7, adm: 17, name: 31, stream: 10, mean: 12, level: 11 }
+      : { pos: 10, roll: 9, adm: 20, name: 42, stream: 14, mean: 13, level: 11 };
   const showMean = options.meanHeader !== null;
   const showTotalPoints = options.totalPointsHeader != null;
   const showTotalMarks = options.totalMarksHeader != null;
   const showLevel = options.levelHeader !== null;
   const identityWidths = [base.pos, base.roll, base.adm, base.name, base.stream];
   const totalPointsWidth = options.compactPointsLayout ? 14 : 13;
-  const totalMarksWidth = compactPortrait ? 15 : options.compactPointsLayout ? 16 : 17;
+  const totalMarksWidth = compactPortrait ? 13 : options.compactPointsLayout ? 14 : 15;
   const endingWidths = [
     ...(showMean ? [base.mean] : []),
     ...(showTotalPoints ? [totalPointsWidth] : []),
@@ -1516,7 +1516,7 @@ export async function downloadSubjectLevelMeritListPdf(options: {
 
   let firstPage = true;
   subjectSections.forEach((section, sectionIndex) => {
-    const identityWidths = orientation === "portrait" ? [6, 5, 14, 32, 11, 10, 10, 10, 10] : [10, 9, 21, 49, 18, 14, 14, 13, 13];
+    const identityWidths = orientation === "portrait" ? [6, 5, 14, 29, 10, 10, 10, 10, 10] : [10, 9, 21, 45, 16, 14, 14, 13, 13];
     const subjectWidth = subjectLevelSubjectColumnWidth(tableW, identityWidths, section.length);
     const widths = [...identityWidths.slice(0, 5), ...section.map(() => subjectWidth), ...identityWidths.slice(5)];
     const subjectHeaderLimit = orientation === "portrait" ? Math.max(3, Math.floor(subjectWidth * 0.72)) : 12;
