@@ -18,6 +18,7 @@ import { Route as ApiDesktopHealthRouteImport } from './routes/api/desktop-healt
 import { Route as ApiOfflineSyncIndexRouteImport } from './routes/api/offline-sync/index'
 import { Route as ApiOfflineSyncEnrollRouteImport } from './routes/api/offline-sync/enroll'
 import { Route as ApiOfflineSyncPairRouteImport } from './routes/api/offline-sync/pair'
+import { Route as ApiNativeV1SyncPushRouteImport } from './routes/api/native/v1/sync/push'
 import { Route as ApiNativeV1SyncCheckpointRouteImport } from './routes/api/native/v1/sync/checkpoint'
 import { Route as ApiNativeV1SyncPullRouteImport } from './routes/api/native/v1/sync/pull'
 import { Route as ApiNativeV1SyncBootstrapRouteImport } from './routes/api/native/v1/sync/bootstrap'
@@ -73,6 +74,11 @@ const ApiOfflineSyncEnrollRoute = ApiOfflineSyncEnrollRouteImport.update({
 const ApiOfflineSyncPairRoute = ApiOfflineSyncPairRouteImport.update({
   id: '/api/offline-sync/pair',
   path: '/api/offline-sync/pair',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiNativeV1SyncPushRoute = ApiNativeV1SyncPushRouteImport.update({
+  id: '/api/native/v1/sync/push',
+  path: '/api/native/v1/sync/push',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiNativeV1SyncCheckpointRoute = ApiNativeV1SyncCheckpointRouteImport.update({
@@ -152,6 +158,7 @@ export interface FileRoutesByFullPath {
   '/api/native/v1/sync/bootstrap': typeof ApiNativeV1SyncBootstrapRoute
   '/api/native/v1/sync/pull': typeof ApiNativeV1SyncPullRoute
   '/api/native/v1/sync/checkpoint': typeof ApiNativeV1SyncCheckpointRoute
+  '/api/native/v1/sync/push': typeof ApiNativeV1SyncPushRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -174,6 +181,7 @@ export interface FileRoutesByTo {
   '/api/native/v1/sync/bootstrap': typeof ApiNativeV1SyncBootstrapRoute
   '/api/native/v1/sync/pull': typeof ApiNativeV1SyncPullRoute
   '/api/native/v1/sync/checkpoint': typeof ApiNativeV1SyncCheckpointRoute
+  '/api/native/v1/sync/push': typeof ApiNativeV1SyncPushRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -197,6 +205,7 @@ export interface FileRoutesById {
   '/api/native/v1/sync/bootstrap': typeof ApiNativeV1SyncBootstrapRoute
   '/api/native/v1/sync/pull': typeof ApiNativeV1SyncPullRoute
   '/api/native/v1/sync/checkpoint': typeof ApiNativeV1SyncCheckpointRoute
+  '/api/native/v1/sync/push': typeof ApiNativeV1SyncPushRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -258,6 +267,7 @@ export interface RootRouteChildren {
   ApiNativeV1SyncBootstrapRoute: typeof ApiNativeV1SyncBootstrapRoute
   ApiNativeV1SyncPullRoute: typeof ApiNativeV1SyncPullRoute
   ApiNativeV1SyncCheckpointRoute: typeof ApiNativeV1SyncCheckpointRoute
+  ApiNativeV1SyncPushRoute: typeof ApiNativeV1SyncPushRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -323,6 +333,13 @@ declare module '@tanstack/react-router' {
       path: '/api/offline-sync/pair'
       fullPath: '/api/offline-sync/pair'
       preLoaderRoute: typeof ApiOfflineSyncPairRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/native/v1/sync/push': {
+      id: '/api/native/v1/sync/push'
+      path: '/api/native/v1/sync/push'
+      fullPath: '/api/native/v1/sync/push'
+      preLoaderRoute: typeof ApiNativeV1SyncPushRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/native/v1/sync/checkpoint': {
@@ -426,6 +443,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiNativeV1SyncBootstrapRoute: ApiNativeV1SyncBootstrapRoute,
   ApiNativeV1SyncPullRoute: ApiNativeV1SyncPullRoute,
   ApiNativeV1SyncCheckpointRoute: ApiNativeV1SyncCheckpointRoute,
+  ApiNativeV1SyncPushRoute: ApiNativeV1SyncPushRoute
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

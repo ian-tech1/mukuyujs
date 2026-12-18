@@ -31,6 +31,7 @@ export const NATIVE_RATE_LIMITS = {
   bootstrap: { limit: 10, windowMs: 60 * 60 * 1000 },
   pull: { limit: 60, windowMs: 60 * 1000 },
   checkpoint: { limit: 60, windowMs: 60 * 1000 },
+  push: { limit: 30, windowMs: 60 * 1000 },
 } as const satisfies Record<string, RateLimitRule>;
 
 export type NativeRateLimitBucket = keyof typeof NATIVE_RATE_LIMITS;

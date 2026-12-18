@@ -215,10 +215,11 @@ export async function nativeCapabilities(sql: Sql, options: NativeSyncOptions = 
     enrolment: settings.enrolment,
     features: {
       nativeAuth: settings.syncEnabled,
-      // Bootstrap/pull land in S5, push in S7; never advertise push early.
+      // Bootstrap/pull (S5) and push (S7) advertise only when sync is on;
+      // per-role enrolment flags still gate who may enrol a device.
       bootstrap: settings.syncEnabled,
       pull: settings.syncEnabled,
-      push: false,
+      push: settings.syncEnabled,
     },
   };
 }

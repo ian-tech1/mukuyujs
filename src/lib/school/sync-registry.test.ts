@@ -265,6 +265,10 @@ const WRITE_GUARD_BASELINE: Record<string, { tables: string[]; reason: string }>
   },
 };
 const WRITE_GUARD_ALLOWED_PREFIXES = ["src/lib/school/domain/"];
+// S7 push applies domain writes + appendChange capture + ledger claim in one
+// savepoint transaction; it is the only native-sync file allowed direct
+// writes to registered tables.
+const WRITE_GUARD_ALLOWED_FILES = new Set(["src/lib/native-sync/push.ts"]);
 // Merge-restore span in api.ts: writes here are covered by the epoch bump,
 // not per-row capture. The markers must exist or the guard fails loudly.
 const RESTORE_SPAN_START = "export const restoreSchoolBackup";
@@ -390,6 +394,7 @@ test("grep guard: no unlisted direct writes to registered tables", () => {
   const unlisted: string[] = [];
   for (const [path, written] of offenders) {
     if (WRITE_GUARD_ALLOWED_PREFIXES.some((prefix) => path.startsWith(prefix))) continue;
+    if (WRITE_GUARD_ALLOWED_FILES.has(path)) continue;
     const allowed = new Set(WRITE_GUARD_BASELINE[path]?.tables ?? []);
     for (const table of written) {
       if (!allowed.has(table)) unlisted.push(`${path} -> ${table}`);
