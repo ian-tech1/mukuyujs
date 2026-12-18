@@ -1353,7 +1353,7 @@ export async function downloadMeritListPdf(options: {
     heading("Advanced learner analytics");
     const subjectColumnX = pageW - 88;
     const analyticsSideTableBottom = drawSubjectPositionColumn(doc, a.subjectPositions ?? [], a.levelDistribution ?? [], subjectColumnX, y - 5, pageH, levelColors);
-    const sideInsights = orientation === "portrait" ? a.insights.slice(-3) : [];
+    const sideInsights = orientation === "portrait" ? a.insights.slice(-5) : [];
     const sideColumnWidth = pageW - subjectColumnX - 5;
     const sideColumnLines = (text: string, width = sideColumnWidth) => doc.splitTextToSize(text, width) as string[];
     const portraitSideDetailsFit = orientation === "portrait";
