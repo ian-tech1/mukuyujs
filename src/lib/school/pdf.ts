@@ -1210,11 +1210,7 @@ export async function downloadMeritListPdf(options: {
       doc.setFillColor(...meritColors[kind].fill);
       doc.rect(xs[i], y - 3.8, widths[i], rowH, "F");
       const isCombinedCell = options.compactPointsLayout && ((i >= 5 && i < 5 + subjects.length) || kind === "levels");
-      if (compactPortrait && isCombinedCell) {
-        drawMeritSingleLineText(doc, String(cell).replace(/\s*·\s*/g, "·"), xs[i], y, widths[i] - 1, rowFontSize, meritColors[kind].text);
-      } else {
-        drawMeritSemanticText(doc, String(cell), xs[i], y, widths[i] - 1, kind, rowFontSize, isCombinedCell, levelColors);
-      }
+      drawMeritSemanticText(doc, String(cell), xs[i], y, widths[i] - 1, kind, rowFontSize, isCombinedCell, levelColors);
     });
     y += rowH;
   });
@@ -1357,10 +1353,54 @@ export async function downloadMeritListPdf(options: {
     heading("Advanced learner analytics");
     const subjectColumnX = pageW - 88;
     const analyticsSideTableBottom = drawSubjectPositionColumn(doc, a.subjectPositions ?? [], a.levelDistribution ?? [], subjectColumnX, y - 5, pageH, levelColors);
+    const sideInsights = orientation === "portrait" ? a.insights.slice(-3) : [];
+    const sideColumnWidth = pageW - subjectColumnX - 5;
+    const sideColumnLines = (text: string, width = sideColumnWidth) => doc.splitTextToSize(text, width) as string[];
+    const portraitSideDetailsFit = orientation === "portrait" && analyticsSideTableBottom + 8 < pageH - 28;
+    let portraitSideAnalyticsRendered = false;
+    if (portraitSideDetailsFit) {
+      let sideY = analyticsSideTableBottom + 8;
+      const sidePanelTop = sideY - 3;
+      const sidePanelWidth = pageW - subjectColumnX - 4;
+      doc.setFillColor(255, 255, 255);
+      doc.rect(subjectColumnX - 2, sidePanelTop, sidePanelWidth, pageH - sidePanelTop - 9, "F");
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.5);
+      doc.setTextColor(14, 42, 74);
+      doc.text("ADDITIONAL ANALYTICS", subjectColumnX, sideY);
+      sideY += 5;
+      for (const item of sideInsights) {
+        const labelLines = sideColumnLines(item.label.toUpperCase());
+        const valueLines = sideColumnLines(item.value);
+        const detailLines = sideColumnLines(item.detail);
+        const lineCount = Math.max(labelLines.length, valueLines.length, detailLines.length, 1);
+        if (sideY + lineCount * 3.2 + 3 > pageH - 12) break;
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(6.3);
+        doc.setTextColor(25, 35, 48);
+        doc.text(labelLines, subjectColumnX, sideY);
+        doc.text(valueLines, subjectColumnX + 30, sideY);
+        doc.setFont("helvetica", "normal");
+        doc.setTextColor(40, 40, 40);
+        doc.text(detailLines, subjectColumnX, sideY + lineCount * 3.2);
+        sideY += lineCount * 3.2 + 4;
+      }
+      const trendLines = sideColumnLines(a.trend || "No term results available.");
+      if (sideY + 8 + trendLines.length * 3.5 < pageH - 8) {
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(7.5);
+        doc.setTextColor(14, 42, 74);
+        doc.text("TERM TREND", subjectColumnX, sideY);
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(7);
+        doc.setTextColor(30, 30, 30);
+        doc.text(trendLines, subjectColumnX, sideY + 4);
+        portraitSideAnalyticsRendered = true;
+      }
+    }
     let subjectTableBottom: number | null = analyticsSideTableBottom;
     doc.setFontSize(7.5);
     const insightLineHeight = 3.5;
-    const sideInsights = orientation === "portrait" ? a.insights.slice(-3) : [];
     const mainInsights = sideInsights.length ? a.insights.slice(0, -sideInsights.length) : a.insights;
     for (const item of mainInsights) {
       if (subjectTableBottom != null && y >= subjectTableBottom) subjectTableBottom = null;
@@ -1411,10 +1451,8 @@ export async function downloadMeritListPdf(options: {
         offset += chunk.length;
       }
     };
-    const sideColumnWidth = pageW - subjectColumnX - 5;
-    const sideColumnLines = (text: string, width = sideColumnWidth) => doc.splitTextToSize(text, width) as string[];
     const sideDetailsFit = orientation === "portrait" && analyticsSideTableBottom + 8 < pageH - 28;
-    if (sideDetailsFit) {
+    if (sideDetailsFit && !portraitSideAnalyticsRendered) {
       let sideY = analyticsSideTableBottom + 8;
       const sidePanelTop = sideY - 3;
       const sidePanelWidth = pageW - subjectColumnX - 4;
