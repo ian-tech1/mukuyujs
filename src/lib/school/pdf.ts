@@ -106,7 +106,7 @@ function drawMeritFittedText(doc: import("jspdf").jsPDF, value: string, x: numbe
   doc.text(value, align === "center" ? x + width / 2 : x + 0.5, y, { align, maxWidth: Math.max(1, width - 1) });
 }
 
-function drawMeritSingleLineText(doc: import("jspdf").jsPDF, value: string, x: number, y: number, width: number, fontSize: number, color: [number, number, number]) {
+function drawMeritSingleLineText(doc: import("jspdf").jsPDF, value: string, x: number, y: number, width: number, fontSize: number, color: [number, number, number], align: "left" | "center" = "center") {
   let size = fontSize;
   doc.setFont("helvetica", "bold");
   doc.setFontSize(size);
@@ -117,7 +117,8 @@ function drawMeritSingleLineText(doc: import("jspdf").jsPDF, value: string, x: n
   const textWidth = doc.getTextWidth(value);
   const charSpace = textWidth > width && value.length > 1 ? (width - textWidth) / (value.length - 1) : 0;
   doc.setTextColor(...color);
-  doc.text(value, x + Math.max(0.3, (width - textWidth) / 2), y, charSpace ? { charSpace } : undefined);
+  const textX = align === "center" ? x + Math.max(0.3, (width - textWidth) / 2) : x + 0.5;
+  doc.text(value, textX, y, charSpace ? { charSpace, align } : { align });
 }
 
 function drawReportMarkSegments(doc: import("jspdf").jsPDF, value: string, x: number, y: number, width: number, fontSize: number, colors: ReportCardColors, levelColors: Record<string, string>) {
@@ -1204,7 +1205,11 @@ export async function downloadMeritListPdf(options: {
       const kind = semanticKindAt(i);
       if (!kind) {
         doc.setTextColor(20, 20, 20);
-        drawMeritFittedText(doc, String(cell), xs[i], y, widths[i], rowFontSize, i === 0 || i === 1 ? "center" : "left");
+        if (compactPortrait) {
+          drawMeritSingleLineText(doc, String(cell), xs[i], y, widths[i] - 1, rowFontSize, [20, 20, 20], i === 0 || i === 1 ? "center" : "left");
+        } else {
+          drawMeritFittedText(doc, String(cell), xs[i], y, widths[i], rowFontSize, i === 0 || i === 1 ? "center" : "left");
+        }
         return;
       }
       doc.setFillColor(...meritColors[kind].fill);
