@@ -20,6 +20,7 @@ import { DEFAULT_ROLE_ACCESS, normalizeRoleAccess, canActorAccess, type RoleAcce
 import { normalizeReportCode, resolveReportCode } from "@/lib/school/report-code";
 import { buildReportExamChoices, filterReportMarksToGrade, remapMarksForReport, reportExamLabel, validateReportExamSelection } from "@/lib/school/report-period";
 import { isValidParentEmail, matchLearnerName, matchesGuardianContact, normalizeLearnerName, normalizeParentEmail } from "@/lib/school/parent-access";
+import { ACCOUNT_ESCALATED_LOCK_MS, ACCOUNT_FAILURE_LIMIT, ACCOUNT_LOCK_MS, ACCOUNT_WINDOW_MS, IP_LOCK_MS, IP_WINDOW_MS, LOGIN_LOCKOUT_MESSAGE, evaluateLoginLimits, extractClientIp, isLoginRateLimitEnabled, loginAccountKey, loginFailureLimit, loginIpKey, type LoginLimitState } from "@/lib/school/login-rate-limit";
 import { resolveSubjectHeader } from "@/lib/school/subject-header";
 import { reportCardColors } from "@/lib/school/report-card-presentation";
 import { DEFAULT_REPORT_BACKUP_DOMAIN, DEFAULT_REPORT_PRIMARY_DOMAIN, normalizeReportDomain, reportLinksEmailText } from "@/lib/school/report-link";
@@ -417,6 +418,149 @@ function parentTemporaryPasswordExpired(expiresAt: Date | string | null | undefi
   return !Number.isFinite(expiryTime) || expiryTime <= Date.now();
 }
 
+
+/**
+ * Login rate limiting (staging plan section 7.2 defaults, for Ian's review):
+ * 5 failures / 15 min per account locks that email for 15 min (repeat lock
+ * within 24h: 60 min); 30 failures / 15 min per IP locks that IP for 15 min.
+ * Counters live in login_attempt_limits keyed by HMAC-hashed email/IP, so
+ * unknown and known accounts behave identically (no enumeration oracle) and
+ * no plaintext email/IP is stored. The parent email-code / reset-code caps
+ * in parent_login_rate_limits are separate and untouched.
+ *
+ * Fail-open: if the limiter itself errors (table missing, DB hiccup, secret
+ * not configured), sign-in proceeds and the error is logged without any
+ * email/IP/key. A limiter bug must not lock the whole school out.
+ * Kill switch: LOGIN_RATE_LIMIT_ENABLED=false|0|off disables limiting.
+ */
+type LoginRateLimitGuard = { accountKey: string; ipKey: string; ip: string };
+
+function loginRateLimitSecret() {
+  const secret = process.env.SESSION_SECRET ?? (process.env.NODE_ENV === "production" ? "" : "mukuyu-local-preview-only-session-secret");
+  if (!secret) throw new Error("SESSION_SECRET must be configured before login rate limiting can be used.");
+  return secret;
+}
+
+async function loginClientIp() {
+  try {
+    const { getRequest } = await import("@tanstack/react-start/server");
+    return extractClientIp(getRequest()?.headers);
+  } catch {
+    return extractClientIp(null);
+  }
+}
+
+function loginLimitStateFromRow(row: { locked_until: Date | string | null }): LoginLimitState {
+  const lockedUntil = row.locked_until == null
+    ? null
+    : row.locked_until instanceof Date
+      ? row.locked_until.getTime()
+      : new Date(row.locked_until).getTime();
+  return {
+    windowStartedAt: null,
+    failureCount: 0,
+    lockedUntil: lockedUntil !== null && Number.isFinite(lockedUntil) ? lockedUntil : null,
+    lastLockedAt: null,
+  };
+}
+
+/**
+ * Check account + IP locks before password verification. Throws the generic
+ * lockout message when locked; returns null when limiting is disabled or
+ * the limiter failed open.
+ */
+async function checkLoginRateLimit(sql: Sql, email: string): Promise<LoginRateLimitGuard | null> {
+  if (!isLoginRateLimitEnabled(process.env.LOGIN_RATE_LIMIT_ENABLED)) return null;
+  try {
+    const secret = loginRateLimitSecret();
+    const ip = await loginClientIp();
+    const guard: LoginRateLimitGuard = {
+      accountKey: loginAccountKey(email, secret),
+      ipKey: loginIpKey(ip, secret),
+      ip,
+    };
+    // Opportunistic cleanup of stale counters (7-day retention).
+    await sql`delete from login_attempt_limits where updated_at < now() - interval '7 days'`;
+    const rows = await sql<{ key: string; locked_until: Date | string | null }>`select key, locked_until from login_attempt_limits where key in (${guard.accountKey}, ${guard.ipKey})`;
+    const byKey = new Map(rows.map((row) => [row.key, loginLimitStateFromRow(row)]));
+    const decision = evaluateLoginLimits(byKey.get(guard.accountKey), byKey.get(guard.ipKey), Date.now());
+    if (!decision.allowed) throw new Error(decision.message ?? LOGIN_LOCKOUT_MESSAGE);
+    return guard;
+  } catch (error) {
+    if (error instanceof Error && error.message === LOGIN_LOCKOUT_MESSAGE) throw error;
+    console.error("[login-rate-limit] check failed; allowing sign-in attempt:", error instanceof Error ? error.name : "unknown error");
+    return null;
+  }
+}
+
+/**
+ * Atomically count one failed attempt against both the account and IP
+ * counters. Mirrors recordLoginFailure in login-rate-limit.ts: failures
+ * while locked do not extend the lock, an expired window restarts the
+ * count, crossing the limit sets locked_until (escalated for a repeat
+ * account lock within 24 hours).
+ */
+async function recordLoginRateLimitFailure(sql: Sql, guard: LoginRateLimitGuard | null) {
+  if (!guard) return;
+  const upsert = async (key: string, failureLimit: number, windowMs: number, lockMs: number, escalatedLockMs: number) => {
+    await sql.query(
+      `insert into login_attempt_limits (key, window_started_at, failure_count, locked_until, last_locked_at, updated_at)
+       values ($1, now(), 1, null, null, now())
+       on conflict (key) do update set
+         window_started_at = case
+           when login_attempt_limits.locked_until > now() then login_attempt_limits.window_started_at
+           when login_attempt_limits.window_started_at <= now() - make_interval(mins => $3) then now()
+           else login_attempt_limits.window_started_at end,
+         failure_count = case
+           when login_attempt_limits.locked_until > now() then login_attempt_limits.failure_count
+           when login_attempt_limits.window_started_at <= now() - make_interval(mins => $3) then 1
+           else login_attempt_limits.failure_count + 1 end,
+         locked_until = case
+           when login_attempt_limits.locked_until > now() then login_attempt_limits.locked_until
+           when login_attempt_limits.window_started_at <= now() - make_interval(mins => $3) then null
+           when login_attempt_limits.failure_count + 1 >= $2
+             then now() + make_interval(mins => case when login_attempt_limits.last_locked_at > now() - interval '24 hours' then $5 else $4 end)
+           else null end,
+         last_locked_at = case
+           when login_attempt_limits.locked_until > now() then login_attempt_limits.last_locked_at
+           when login_attempt_limits.window_started_at > now() - make_interval(mins => $3)
+             and login_attempt_limits.failure_count + 1 >= $2 then now()
+           else login_attempt_limits.last_locked_at end,
+         updated_at = now()`,
+      [key, failureLimit, Math.round(windowMs / 60000), Math.round(lockMs / 60000), Math.round(escalatedLockMs / 60000)],
+    );
+  };
+  try {
+    await upsert(guard.accountKey, ACCOUNT_FAILURE_LIMIT, ACCOUNT_WINDOW_MS, ACCOUNT_LOCK_MS, ACCOUNT_ESCALATED_LOCK_MS);
+    await upsert(guard.ipKey, loginFailureLimit("ip", guard.ip), IP_WINDOW_MS, IP_LOCK_MS, IP_LOCK_MS);
+  } catch (error) {
+    console.error("[login-rate-limit] recording failure failed; continuing:", error instanceof Error ? error.name : "unknown error");
+  }
+}
+
+/**
+ * Clear the per-account counter/lock after a successful sign-in or a
+ * password reset. The IP counter is deliberately not cleared; it decays
+ * by window. last_locked_at is retained so repeat locks still escalate.
+ */
+async function clearLoginAccountLimit(sql: Sql, accountKey: string) {
+  if (!isLoginRateLimitEnabled(process.env.LOGIN_RATE_LIMIT_ENABLED)) return;
+  try {
+    await sql`update login_attempt_limits set failure_count = 0, locked_until = null, window_started_at = now(), updated_at = now() where key = ${accountKey}`;
+  } catch (error) {
+    console.error("[login-rate-limit] clearing account limit failed; continuing:", error instanceof Error ? error.name : "unknown error");
+  }
+}
+
+async function clearLoginAccountLimitForEmail(sql: Sql, email: string) {
+  if (!isLoginRateLimitEnabled(process.env.LOGIN_RATE_LIMIT_ENABLED)) return;
+  try {
+    await clearLoginAccountLimit(sql, loginAccountKey(email, loginRateLimitSecret()));
+  } catch (error) {
+    console.error("[login-rate-limit] clearing account limit failed; continuing:", error instanceof Error ? error.name : "unknown error");
+  }
+}
+
 export const login = createServerFn({ method: "POST" })
   .validator((input: { email: string; password: string }) => input)
   .handler(async ({ data }) => {
@@ -424,6 +568,7 @@ export const login = createServerFn({ method: "POST" })
     const password = data.password ?? "";
     if (!email || !password) throw new Error("Enter your email and password.");
     const sql = await getSql();
+    const rateLimit = await checkLoginRateLimit(sql, email);
     const rows = await sql<{
       id: string;
       password_hash: string;
@@ -434,11 +579,18 @@ export const login = createServerFn({ method: "POST" })
       must_change_password_expires_at: Date | string | null;
     }>`select id, password_hash, active, session_version, role, must_change_password, must_change_password_expires_at from users where email = ${email}`;
     const row = rows[0];
-    if (!row || !verifyPassword(password, row.password_hash)) throw new Error("Email or password is not correct.");
-    if (!row.active) throw new Error("This account is disabled. Ask the super admin.");
+    if (!row || !verifyPassword(password, row.password_hash)) {
+      await recordLoginRateLimitFailure(sql, rateLimit);
+      throw new Error("Email or password is not correct.");
+    }
+    if (!row.active) {
+      await recordLoginRateLimitFailure(sql, rateLimit);
+      throw new Error("This account is disabled. Ask the super admin.");
+    }
     if (row.role === "parent" && row.must_change_password && parentTemporaryPasswordExpired(row.must_change_password_expires_at)) {
       throw new Error("This temporary parent password has expired. Please ask the super admin or a deputy to issue a new one.");
     }
+    if (rateLimit) await clearLoginAccountLimit(sql, rateLimit.accountKey);
     const session = await sessionApi();
     await session.update({ userId: row.id, v: Number(row.session_version) });
     return { ok: true };
@@ -451,13 +603,21 @@ export const loginParent = createServerFn({ method: "POST" })
     const password = String(data.password ?? "");
     if (!isValidParentEmail(email) || !password) throw new Error("Enter your parent email and password.");
     const sql = await getSql();
+    const rateLimit = await checkLoginRateLimit(sql, email);
     const rows = await sql<{ id: string; password_hash: string; active: boolean; role: string; session_version: number; must_change_password: boolean; must_change_password_expires_at: Date | string | null }>`select id, password_hash, active, role, session_version, must_change_password, must_change_password_expires_at from users where email = ${email}`;
     const user = rows[0];
-    if (!user || user.role !== "parent" || !verifyPassword(password, user.password_hash)) throw new Error("Parent email or password is not correct.");
-    if (!user.active) throw new Error("This parent account is disabled. Please contact the school office.");
+    if (!user || user.role !== "parent" || !verifyPassword(password, user.password_hash)) {
+      await recordLoginRateLimitFailure(sql, rateLimit);
+      throw new Error("Parent email or password is not correct.");
+    }
+    if (!user.active) {
+      await recordLoginRateLimitFailure(sql, rateLimit);
+      throw new Error("This parent account is disabled. Please contact the school office.");
+    }
     if (user.must_change_password && parentTemporaryPasswordExpired(user.must_change_password_expires_at)) {
       throw new Error("This temporary parent password has expired. Please ask the super admin or a deputy to issue a new one.");
     }
+    if (rateLimit) await clearLoginAccountLimit(sql, rateLimit.accountKey);
     const session = await sessionApi();
     await session.update({ userId: user.id, v: Number(user.session_version) });
     return { ok: true, mustChangePassword: Boolean(user.must_change_password) };
@@ -683,6 +843,7 @@ export const resetParentPassword = createServerFn({ method: "POST" })
       return { userId: user.id, sessionVersion };
     });
     if (!reset) throw new Error("That email or code is not valid. Request a new reset code and try again.");
+    await clearLoginAccountLimitForEmail(sql, email);
     return { ok: true };
   });
 
@@ -1440,6 +1601,7 @@ export const resetPassword = createServerFn({ method: "POST" })
     }
     const password = tempPassword();
     await sql`update users set password_hash = ${hashPassword(password)}, session_version = session_version + 1, active = true, must_change_password = ${target.role === "parent"}, must_change_password_expires_at = case when ${target.role === "parent"} then now() + interval '24 hours' else null end where id = ${target.id}`;
+    await clearLoginAccountLimitForEmail(sql, email);
     const school = await sql<{ name: string }>`select name from school_profile where id = 1`;
     const portalUrl = await schoolPortalUrl(sql);
     const portalFallback = await schoolPortalEmailFooter(sql);
