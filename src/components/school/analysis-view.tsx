@@ -528,7 +528,7 @@ export function AnalysisView({ ws, flash }: Gate) {
         levelCodes: ws.bands.map((band) => band.code),
         logo: await logoDataUrl(ws.profile.logoData),
         title: `${pointsOnly ? "POINTS MERIT LIST — MARKS AND POINTS" : "GENERAL MERIT LIST — MARKS, POINTS AND LEVELS"} — ${grade.name}${streamId ? ` · ${ws.streams.find((item) => item.id === streamId)?.name ?? ""}` : " · All streams"}`,
-        periodLabel: `${meritPeriod} · Ranked by total subject points`,
+        periodLabel: `${meritPeriod} · Ranked by ${rankingMode === "points" ? "total subject points" : "total marks"}`,
         subjects,
         orientation: exportSettings.orientation,
         rows: pointsOnly ? pointsOnlyExportRows : pointExportRows,
@@ -541,7 +541,7 @@ export function AnalysisView({ ws, flash }: Gate) {
         analytics: exportSettings.includeAnalytics ? buildPointsAnalytics() : null,
       });
       notifyDownloadReady();
-      flash(`${pointsOnly ? "Points-only" : "General"} merit list downloaded with ${downloadPointsRanked.length} learners, ${exportSettings.includeUnmarked ? "including" : "excluding"} those without marks.`);
+      flash(`${pointsOnly ? "Points-only" : "General"} merit list downloaded with ${downloadRows.length} learners, ${exportSettings.includeUnmarked ? "including" : "excluding"} those without marks.`);
     } catch (error) {
       flash(errText(error), true);
     } finally {
