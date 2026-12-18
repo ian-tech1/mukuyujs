@@ -135,8 +135,8 @@ export async function getNativeSyncAdminOverview(
     created_at: Date | string;
     updated_at: Date | string;
   }>(
-    `select operation_id, actor_id, device_id, entity_type, entity_key,
-            created_at, updated_at
+    `select operation_id, actor_id, device_id, entity_type,
+            entity_id as entity_key, created_at, updated_at
        from local_first_operation_ledger
       where school_id = 1 and status = 'conflict'
       order by updated_at desc limit 50`,

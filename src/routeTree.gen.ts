@@ -14,6 +14,7 @@ import { Route as PortalRouteImport } from './routes/portal'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as ApiAppVersionRouteImport } from './routes/api/app-version'
 import { Route as ApiCronBackupRouteImport } from './routes/api/cron-backup'
+import { Route as ApiCronNativeSyncMaintenanceRouteImport } from './routes/api/cron-native-sync-maintenance'
 import { Route as ApiDesktopHealthRouteImport } from './routes/api/desktop-health'
 import { Route as ApiOfflineSyncIndexRouteImport } from './routes/api/offline-sync/index'
 import { Route as ApiOfflineSyncEnrollRouteImport } from './routes/api/offline-sync/enroll'
@@ -54,6 +55,11 @@ const ApiAppVersionRoute = ApiAppVersionRouteImport.update({
 const ApiCronBackupRoute = ApiCronBackupRouteImport.update({
   id: '/api/cron-backup',
   path: '/api/cron-backup',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCronNativeSyncMaintenanceRoute = ApiCronNativeSyncMaintenanceRouteImport.update({
+  id: '/api/cron-native-sync-maintenance',
+  path: '/api/cron-native-sync-maintenance',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiDesktopHealthRoute = ApiDesktopHealthRouteImport.update({
@@ -143,6 +149,7 @@ export interface FileRoutesByFullPath {
   '/setup': typeof SetupRoute
   '/api/app-version': typeof ApiAppVersionRoute
   '/api/cron-backup': typeof ApiCronBackupRoute
+  '/api/cron-native-sync-maintenance': typeof ApiCronNativeSyncMaintenanceRoute
   '/api/desktop-health': typeof ApiDesktopHealthRoute
   '/api/offline-sync/enroll': typeof ApiOfflineSyncEnrollRoute
   '/api/offline-sync/pair': typeof ApiOfflineSyncPairRoute
@@ -166,6 +173,7 @@ export interface FileRoutesByTo {
   '/setup': typeof SetupRoute
   '/api/app-version': typeof ApiAppVersionRoute
   '/api/cron-backup': typeof ApiCronBackupRoute
+  '/api/cron-native-sync-maintenance': typeof ApiCronNativeSyncMaintenanceRoute
   '/api/desktop-health': typeof ApiDesktopHealthRoute
   '/api/offline-sync/enroll': typeof ApiOfflineSyncEnrollRoute
   '/api/offline-sync/pair': typeof ApiOfflineSyncPairRoute
@@ -190,6 +198,7 @@ export interface FileRoutesById {
   '/setup': typeof SetupRoute
   '/api/app-version': typeof ApiAppVersionRoute
   '/api/cron-backup': typeof ApiCronBackupRoute
+  '/api/cron-native-sync-maintenance': typeof ApiCronNativeSyncMaintenanceRoute
   '/api/desktop-health': typeof ApiDesktopHealthRoute
   '/api/offline-sync/enroll': typeof ApiOfflineSyncEnrollRoute
   '/api/offline-sync/pair': typeof ApiOfflineSyncPairRoute
@@ -215,6 +224,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/api/app-version'
     | '/api/cron-backup'
+    | '/api/cron-native-sync-maintenance'
     | '/api/desktop-health'
     | '/api/offline-sync/enroll'
     | '/api/offline-sync/pair'
@@ -227,6 +237,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/api/app-version'
     | '/api/cron-backup'
+    | '/api/cron-native-sync-maintenance'
     | '/api/desktop-health'
     | '/api/offline-sync/enroll'
     | '/api/offline-sync/pair'
@@ -239,6 +250,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/api/app-version'
     | '/api/cron-backup'
+    | '/api/cron-native-sync-maintenance'
     | '/api/desktop-health'
     | '/api/offline-sync/enroll'
     | '/api/offline-sync/pair'
@@ -252,6 +264,7 @@ export interface RootRouteChildren {
   SetupRoute: typeof SetupRoute
   ApiAppVersionRoute: typeof ApiAppVersionRoute
   ApiCronBackupRoute: typeof ApiCronBackupRoute
+  ApiCronNativeSyncMaintenanceRoute: typeof ApiCronNativeSyncMaintenanceRoute
   ApiDesktopHealthRoute: typeof ApiDesktopHealthRoute
   ApiOfflineSyncEnrollRoute: typeof ApiOfflineSyncEnrollRoute
   ApiOfflineSyncPairRoute: typeof ApiOfflineSyncPairRoute
@@ -305,6 +318,13 @@ declare module '@tanstack/react-router' {
       path: '/api/cron-backup'
       fullPath: '/api/cron-backup'
       preLoaderRoute: typeof ApiCronBackupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/cron-native-sync-maintenance': {
+      id: '/api/cron-native-sync-maintenance'
+      path: '/api/cron-native-sync-maintenance'
+      fullPath: '/api/cron-native-sync-maintenance'
+      preLoaderRoute: typeof ApiCronNativeSyncMaintenanceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/desktop-health': {
@@ -428,6 +448,7 @@ const rootRouteChildren: RootRouteChildren = {
   SetupRoute: SetupRoute,
   ApiAppVersionRoute: ApiAppVersionRoute,
   ApiCronBackupRoute: ApiCronBackupRoute,
+  ApiCronNativeSyncMaintenanceRoute: ApiCronNativeSyncMaintenanceRoute,
   ApiDesktopHealthRoute: ApiDesktopHealthRoute,
   ApiOfflineSyncEnrollRoute: ApiOfflineSyncEnrollRoute,
   ApiOfflineSyncPairRoute: ApiOfflineSyncPairRoute,
