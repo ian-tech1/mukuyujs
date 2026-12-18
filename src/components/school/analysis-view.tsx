@@ -121,11 +121,6 @@ export function AnalysisView({ ws, flash }: Gate) {
     return { name: stream.name, mean: mean ?? 0, meanLabel: fmt(mean), learnerCount: group.length, topLearner: streamLeader?.learner.fullName ?? "—" };
   });
   const pointsRanked = [...rankedAll].sort((a, b) => (subjectPointsForMode(b) ?? -1) - (subjectPointsForMode(a) ?? -1) || a.learner.fullName.localeCompare(b.learner.fullName));
-  const pointsRankOf = (row: Decorated) => {
-    const points = subjectPointsForMode(row);
-    if (points == null) return "—";
-    return String(pointsRanked.findIndex((item) => subjectPointsForMode(item) === points) + 1);
-  };
   const bestStream = [...streamCompare].sort((a, b) => b.mean - a.mean)[0];
   const girls = meanOf(rankedAll.filter((row) => row.learner.gender === "FEMALE").map(valueOf));
   const boys = meanOf(rankedAll.filter((row) => row.learner.gender === "MALE").map(valueOf));
@@ -385,7 +380,7 @@ export function AnalysisView({ ws, flash }: Gate) {
     return { name: stream.name, mean: mean ?? 0, meanLabel: fmt(mean, 0), learnerCount: group.length, topLearner: leader?.learner.fullName ?? "—" };
   }).filter((item) => item.learnerCount > 0);
   const pointExportRows = downloadPointsRanked.map((row) => ({
-    position: pointsRankOf(row),
+    position: downloadRankOf(row),
     roll: row.learner.roll,
     admission: row.learner.admissionNumber ?? "",
     name: row.learner.fullName,
@@ -406,7 +401,7 @@ export function AnalysisView({ ws, flash }: Gate) {
     level: `${row.level ?? "—"} · ${row.levelPoints ?? "—"} pts`,
   }));
   const pointsOnlyExportRows = downloadPointsRanked.map((row) => ({
-    position: pointsRankOf(row),
+    position: downloadRankOf(row),
     roll: row.learner.roll,
     admission: row.learner.admissionNumber ?? "",
     name: row.learner.fullName,
