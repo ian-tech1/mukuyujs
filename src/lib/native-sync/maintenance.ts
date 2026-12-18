@@ -44,13 +44,18 @@ import {
 
 export type MaintenanceEnv = Record<string, string | undefined>;
 
-export interface MaintenanceOptions {
+// Result/option shapes are type aliases, not interfaces: they cross the
+// TanStack Start server-function boundary (runNativeSyncMaintenance in
+// api.ts), whose strict serializability check rejects interface types
+// (no implicit index signature).
+
+export type MaintenanceOptions = {
   env?: MaintenanceEnv;
   actorId?: string | null;
   /** Restrict to these registry entities (default: all). */
   entities?: readonly string[];
   nowMs?: number;
-}
+};
 
 function entityNames(options: MaintenanceOptions): string[] {
   const names = options.entities ?? SYNC_ENTITY_NAMES;
@@ -66,11 +71,11 @@ async function requireCaptureEnabled(sql: Sql, env: MaintenanceEnv | undefined):
   }
 }
 
-export interface SeedResult {
+export type SeedResult = {
   seeded: Record<string, number>;
   totalSeeded: number;
   alreadyPresent: number;
-}
+};
 
 /**
  * Seed row state (version 1, canonical hash, scope columns) for domain
@@ -134,20 +139,20 @@ export type DriftKind =
   | "tombstone_with_live_row"
   | "orphan_state";
 
-export interface DriftItem {
+export type DriftItem = {
   entity: string;
   key: string;
   kind: DriftKind;
-}
+};
 
-export interface ReconcileResult {
+export type ReconcileResult = {
   /** Drift found, capped for reporting; `driftCount` is the true total. */
   drift: DriftItem[];
   driftCount: number;
   byKind: Record<DriftKind, number>;
   repaired: number;
   repair: boolean;
-}
+};
 
 const DRIFT_REPORT_CAP = 200;
 
@@ -181,7 +186,7 @@ export async function reconcileNativeSyncRowState(
 
   for (const entity of entityNames(options)) {
     const domainRows = await readAllSyncRows(sql, entity);
-    const domainByKey = new Map(domainRows.map((row) => [entityKeyFor(entity, row), row]));
+    const domainByKey = new Map(domainRows.map((row) => [entityKeyFor(entity, row), row] as const));
     const stateRows = await sql.query<{
       entity_key: string;
       row_hash: string | null;
@@ -198,7 +203,7 @@ export async function reconcileNativeSyncRowState(
          from native_sync_row_state where entity_type = $1`,
       [entity],
     );
-    const stateByKey = new Map(stateRows.map((row) => [row.entity_key, row]));
+    const stateByKey = new Map(stateRows.map((row) => [row.entity_key, row] as const));
 
     const upserts: Record<string, unknown>[] = [];
     const orphanDeletes: { key: string; scope: Record<string, unknown> }[] = [];
@@ -275,15 +280,15 @@ export async function reconcileNativeSyncRowState(
   return { drift, driftCount, byKind, repaired, repair };
 }
 
-export interface PruneOptions extends MaintenanceOptions {
+export type PruneOptions = MaintenanceOptions & {
   dryRun?: boolean;
   /** Overrides settings; defaults to change_log_retention_days (180). */
   changeLogRetentionDays?: number;
   /** Row-state tombstone retention; design default 365 days. */
   tombstoneRetentionDays?: number;
-}
+};
 
-export interface PruneResult {
+export type PruneResult = {
   dryRun: boolean;
   changeLogRetentionDays: number;
   tombstoneRetentionDays: number;
@@ -296,7 +301,7 @@ export interface PruneResult {
   rateLimitsDeleted: number;
   /** Diagnostic only: lowest ack among devices seen in the last 30 days. */
   minAckedSeqRecentDevices: number | null;
-}
+};
 
 async function countRows(sql: Sql, query: string, params: unknown[]): Promise<number> {
   const rows = await sql.query<{ n: number | string }>(query, params);

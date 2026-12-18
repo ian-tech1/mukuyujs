@@ -55,6 +55,102 @@ async function auditAdminAction(
   );
 }
 
+/**
+ * JSON value as stored in `native_device_events.detail`. A concrete
+ * serializable type (not `Record<string, unknown>`) so the admin overview
+ * can cross the TanStack Start server-function boundary, whose strict
+ * serializability check rejects `unknown`-valued records.
+ */
+export type NativeSyncJsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | NativeSyncJsonValue[]
+  | { [key: string]: NativeSyncJsonValue };
+
+/**
+ * Admin overview shape. A type alias (not an interface) for the same
+ * server-function serializability reason: interfaces have no implicit
+ * index signature and fail TanStack Start's strict output check.
+ */
+export type NativeSyncAdminOverview = {
+  settings: {
+    syncEnabled: boolean;
+    enrolment: Record<Role, boolean>;
+    enrolmentFlags: Record<Role, boolean>;
+    enrolmentTestAccountsOnly: boolean;
+    offlineWindowStaffDays: number;
+    offlineWindowFamilyDays: number;
+    minProtocolVersion: number;
+    minAppVersionCode: number;
+    changeLogRetentionDays: number;
+  };
+  state: {
+    epoch: number;
+    minAvailableSeq: number;
+    registryVersion: number;
+    highWaterSeq: number;
+  };
+  counts: {
+    devicesActive: number;
+    devicesRevoked: number;
+    changeLogRows: number;
+    rowStateRows: number;
+    rowStateTombstones: number;
+    ledgerConflicts: number;
+    ledgerRejected: number;
+    testAccounts: number;
+  };
+  devices: {
+    deviceId: string;
+    ownerId: string;
+    ownerName: string;
+    ownerRole: string;
+    name: string;
+    platform: string;
+    appVersionCode: number | null;
+    protocolVersion: number;
+    bootstrapEpoch: number | null;
+    lastAckedSeq: number;
+    lastSeenAt: string | null;
+    lastSyncAt: string | null;
+    tokenExpiresAt: string | null;
+    offlineGrantValidUntil: string | null;
+    revokedAt: string | null;
+    revokeReason: string | null;
+    createdAt: string | null;
+  }[];
+  recentEvents: {
+    id: number;
+    deviceId: string | null;
+    ownerId: string | null;
+    eventType: string;
+    detail: Record<string, NativeSyncJsonValue>;
+    createdAt: string | null;
+  }[];
+  recentConflicts: {
+    operationId: string;
+    actorId: string;
+    deviceId: string | null;
+    entity: string;
+    key: string;
+    createdAt: string | null;
+    updatedAt: string | null;
+  }[];
+  testAccounts: {
+    userId: string;
+    fullName: string;
+    email: string;
+    role: string;
+    active: boolean;
+    designatedBy: string | null;
+    note: string;
+    expiresAt: string | null;
+    createdAt: string | null;
+  }[];
+};
+
 function iso(value: Date | string | null | undefined): string | null {
   if (value == null) return null;
   const ms = value instanceof Date ? value.getTime() : new Date(value).getTime();
@@ -76,7 +172,7 @@ export async function getNativeSyncAdminOverview(
   sql: Sql,
   actor: Me,
   env: NativeSyncEnv = process.env,
-) {
+): Promise<NativeSyncAdminOverview> {
   requireSuperAdmin(actor);
   const settings = await loadNativeSyncSettings(sql, env);
   const stateRows = await sql.query<{
@@ -225,7 +321,7 @@ export async function getNativeSyncAdminOverview(
       deviceId: row.device_id,
       ownerId: row.owner_id,
       eventType: row.event_type,
-      detail: row.detail ?? {},
+      detail: (row.detail ?? {}) as Record<string, NativeSyncJsonValue>,
       createdAt: iso(row.created_at),
     })),
     recentConflicts: conflicts.map((row) => ({
@@ -251,12 +347,12 @@ export async function getNativeSyncAdminOverview(
   };
 }
 
-export interface DesignateTestAccountInput {
+export type DesignateTestAccountInput = {
   userId: string;
   note?: string;
   /** ISO timestamp; omit/null for no expiry (prefer a dated test window). */
   expiresAt?: string | null;
-}
+};
 
 /**
  * Designate an existing active account as a native-sync test account.
@@ -347,7 +443,7 @@ export async function removeNativeSyncTestAccount(sql: Sql, actor: Me, userId: s
   return { ok: true, userId: target, removed: removed > 0 };
 }
 
-export interface NativeSyncSettingsPatch {
+export type NativeSyncSettingsPatch = {
   syncEnabled?: boolean;
   enrolmentTestAccountsOnly?: boolean;
   enrolment?: Partial<Record<Role, boolean>>;
@@ -356,7 +452,7 @@ export interface NativeSyncSettingsPatch {
   minProtocolVersion?: number;
   minAppVersionCode?: number;
   changeLogRetentionDays?: number;
-}
+};
 
 const ENROLMENT_COLUMNS: Record<Role, string> = {
   super_admin: "enrolment_super_admin",

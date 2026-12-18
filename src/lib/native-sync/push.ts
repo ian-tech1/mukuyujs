@@ -1134,7 +1134,7 @@ async function prepareGuardianContact(
     };
   }
   if (op.kind === "upsert") {
-    const invalid = validateDataFields(op, new Set());
+    const invalid = validateDataFields(op, new Set<string>());
     if (invalid) return { result: rejected(op, "VALIDATION_FAILED", invalid) };
   }
   const data = op.data ?? {};

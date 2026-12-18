@@ -68,7 +68,11 @@ async function setup() {
       const columns = def.fields
         .map((f) => `${f.column} ${COLUMN_TYPES[f.type]}`)
         .join(", ");
-      const extra = def.table === "school_profile" ? ", academic_year text default '2026'" : "";
+      const extra =
+        def.table === "school_profile" &&
+        !def.fields.some((f) => f.column === "academic_year")
+          ? ", academic_year text default '2026'"
+          : "";
       return `create table if not exists ${def.table} (${columns}${extra});`;
     })
     .join("\n");

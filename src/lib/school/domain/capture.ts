@@ -173,7 +173,7 @@ export async function learnerScopeMap(
   learnerIds: readonly string[],
 ): Promise<Map<string, { gradeId: string; streamId: string }>> {
   const map = new Map<string, { gradeId: string; streamId: string }>();
-  const ids = [...new Set(learnerIds.filter(Boolean))];
+  const ids = [...new Set(learnerIds.filter((id) => id.length > 0))];
   if (ids.length === 0) return map;
   const rows = await tx.query<{ id: string; grade_id: string; stream_id: string }>(
     "select id, grade_id, stream_id from learners where id = any($1::text[])",
