@@ -159,6 +159,7 @@ async function setup() {
       enrolment_admin boolean not null default true,
       enrolment_teacher boolean not null default true,
       enrolment_parent boolean not null default true,
+      enrolment_test_accounts_only boolean not null default false,
       enrolment_student boolean not null default true,
       offline_window_staff_days int not null default 30,
       offline_window_family_days int not null default 14,
@@ -661,15 +662,20 @@ test("learner identity: server-assigned admission, identity conflict, non-identi
     ]);
     assert.equal(confirmed.results[0].status, "applied");
 
-    // Learner delete from a device is refused (archive is online-only).
+    // Learner delete from a device archives (never hard-deletes): the
+    // result carries the archived row and the domain row is retained.
     const deleted = await push(sql, tokens.admin, [
       {
         operationId: opId(), entity: "learners", kind: "delete", key: "lrn_a",
         baseVersion: 0, baseHash: null, data: null, dependsOn: [],
       },
     ]);
-    assert.equal(deleted.results[0].status, "rejected");
-    assert.equal(deleted.results[0].code, "READ_ONLY_OFFLINE_ENTITY");
+    assert.equal(deleted.results[0].status, "applied");
+    assert.equal(deleted.results[0].data?.status, "archived");
+    const archivedRows = await sql.query<{ status: string }>(
+      "select status from learners where id = 'lrn_a'",
+    );
+    assert.deepEqual(archivedRows, [{ status: "archived" }]);
   } finally {
     await pg.close();
   }

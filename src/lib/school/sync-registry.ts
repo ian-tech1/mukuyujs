@@ -16,11 +16,13 @@ import type { Sql } from "@/lib/db";
  * no database queries at all, so wiring it into a write path changes no
  * behaviour until both switches are deliberately turned on.
  *
- * Web-mutation capture for marks/learners/daily_attendance is wired in
- * `domain/capture.ts` (S6) and the legacy offline-sync write path captures
- * with `origin='legacy_sync'` (S4); structure/settings/notes/remarks/staff
- * capture lands in later tranches (see the grep-guard baseline in
- * `sync-registry.test.ts`).
+ * Web-mutation capture for every registry entity is wired in
+ * `domain/capture.ts` + `api.ts` (marks/learners/daily_attendance in S6;
+ * structure/settings/notes/remarks/mark-controls/staff in the
+ * consolidated tranche) and the legacy offline-sync write path captures
+ * with `origin='legacy_sync'`. The grep guard in `sync-registry.test.ts`
+ * keeps direct writes to registered tables at a zero baseline outside
+ * capture spans, apart from the documented restore-epoch exception.
  */
 
 export const NATIVE_SYNC_PROTOCOL_VERSION = 1;
@@ -233,7 +235,8 @@ export const SYNC_REGISTRY: Readonly<Record<string, SyncEntityDef>> = {
     table: "learners",
     keyFields: ["id"],
     // `public_code` is a report-access credential and is deliberately NOT
-    // allow-listed (design §3.1); guardian contacts never ride along here.
+    // allow-listed (design §3.1); guardian contacts sync as their own
+    // staff-audience entity below, never riding along on the learner row.
     fields: [
       field("id", "id", "string", false, 120),
       field("roll", "roll", "number"),
@@ -492,6 +495,35 @@ export const SYNC_REGISTRY: Readonly<Record<string, SyncEntityDef>> = {
     offlineWritePhase: "never",
     sensitivity: "normal",
     dependencyRank: 16,
+  }),
+  guardian_contacts: entity({
+    entity: "guardian_contacts",
+    table: "guardian_contacts",
+    keyFields: ["id"],
+    // Guardian contact details are sensitive personal data. Access policy
+    // mirrors the web rule (requireLearnerContactAccess): school admins and
+    // the learner's class teacher / DOS only -- never parents or students,
+    // not even for their own child. Audience is therefore "staff" and
+    // scope.ts adds the class-teacher stream clause; grade/stream scope
+    // columns are populated from the learner row at capture/push/seed time
+    // (the contact row itself carries no grade/stream). `created_by` and
+    // `updated_at` are deliberately not allow-listed: minimisation, and a
+    // re-save with identical details must hash as unchanged.
+    fields: [
+      field("id", "id", "string", false, 120),
+      field("learnerId", "learner_id", "string", false, 120),
+      field("name", "name", "string", false, 120),
+      field("relationship", "relationship", "string", false, 80),
+      field("phone", "phone", "string", false, 60),
+      field("email", "email", "string", false, 160),
+      field("preferredChannel", "preferred_channel", "string", false, 20),
+      field("notes", "notes", "string", false, 500),
+    ],
+    scope: { audience: "staff", learnerIdField: "learnerId" },
+    conflictPolicy: "explicit",
+    offlineWritePhase: 3,
+    sensitivity: "sensitive",
+    dependencyRank: 21,
   }),
 };
 

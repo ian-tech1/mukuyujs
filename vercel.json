@@ -8,6 +8,10 @@
     {
       "path": "/api/cron-backup",
       "schedule": "0 2 * * *"
+    },
+    {
+      "path": "/api/cron-native-sync-maintenance",
+      "schedule": "30 3 * * *"
     }
   ]
 }

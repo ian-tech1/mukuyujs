@@ -447,11 +447,15 @@ function insertBaselineRows(sql: Sql, deviceId: string, rows: Array<{ entity: De
  * Native sync v2 capture for legacy writes (package S4). Called only after
  * `isNativeSyncCaptureEnabled` verified both flags inside this transaction;
  * with capture off (the default) the legacy path is byte-for-byte unchanged.
- * Web-mutation capture in `api.ts` is the S6 follow-up, not wired here.
+ * All three legacy write paths capture: the server batch
+ * (`syncDesktopDevice`, device-attributed) and the local apply/resolve
+ * paths (`applyDesktopSyncResponse` / `resolveDesktopLocalConflict`,
+ * actor-attributed, no device). On a desktop-local database without the
+ * native tables the capture check fails closed (settings table absent).
  */
 async function captureLegacySyncChange(
   tx: Sql,
-  device: { id: string; ownerId: string },
+  context: { actorId: string; deviceId: string | null },
   entity: DesktopSyncEntity,
   operation: "upsert" | "delete",
   row: SyncRecord,
@@ -471,8 +475,8 @@ async function captureLegacySyncChange(
       entity: LEGACY_SYNC_ENTITY_MAP[entity],
       operation,
       data,
-      actorId: device.ownerId,
-      deviceId: device.id,
+      actorId: context.actorId,
+      deviceId: context.deviceId,
       origin: "legacy_sync",
     },
     { captureEnabled: true },
@@ -555,7 +559,7 @@ export async function syncDesktopDevice(sql: Sql, device: { id: string; ownerId:
           KEY_FIELDS[change.entity].forEach((fieldName, index) => {
             keyRow[fieldName] = parts[index];
           });
-          await captureLegacySyncChange(tx, device, change.entity, "delete", keyRow);
+          await captureLegacySyncChange(tx, { actorId: device.ownerId, deviceId: device.id }, change.entity, "delete", keyRow);
         }
         currentRows.delete(combined);
         baselineMap.delete(combined);
@@ -575,7 +579,7 @@ export async function syncDesktopDevice(sql: Sql, device: { id: string; ownerId:
             values (${makeId("mka")}, ${device.ownerId}, ${device.ownerName}, ${device.ownerRole}, ${old ? "edited" : "entered"}, 'offline-sync', ${String(row.learnerId)}, ${learner[0]?.full_name ?? ""}, ${String(row.subjectId)}, ${subject[0]?.name ?? ""}, ${String(row.examId)}, ${String(row.yearId)}, ${String(row.termId)}, ${old ? Number(old.score) : null}, ${Number(row.score)}, 'Synchronized from an authorized enrolled Android device')`;
         }
         if (captureEnabled) {
-          await captureLegacySyncChange(tx, device, change.entity, "upsert", row);
+          await captureLegacySyncChange(tx, { actorId: device.ownerId, deviceId: device.id }, change.entity, "upsert", row);
         }
       }
       applied.push({ entity: change.entity, key: change.key, hash: incomingHash });
@@ -643,6 +647,15 @@ async function deleteLocalSyncRow(sql: Sql, entity: DesktopSyncEntity, key: stri
   else if (entity === "learnerTermNotes") await sql`delete from learner_term_notes where learner_id=${String(parts[0])} and year_id=${String(parts[1])} and term_id=${String(parts[2])}`;
 }
 
+function legacyKeyRow(entity: DesktopSyncEntity, key: string): SyncRecord {
+  const parts = parseRecordKey(entity, key);
+  const row: SyncRecord = {};
+  KEY_FIELDS[entity].forEach((fieldName, index) => {
+    row[fieldName] = parts[index];
+  });
+  return row;
+}
+
 export async function applyDesktopSyncResponse(sql: Sql, actorId: string, rawResult: unknown) {
   const result = objectValue(rawResult);
   if (!Array.isArray(result.snapshot) || !result.conflicts || !Array.isArray(result.conflicts)) throw new Error("The server sync response is incomplete.");
@@ -665,6 +678,7 @@ export async function applyDesktopSyncResponse(sql: Sql, actorId: string, rawRes
   }
 
   return sql.transaction(async (tx) => {
+    const captureEnabled = await isNativeSyncCaptureEnabled(tx);
     const localSnapshot = await readDesktopSyncSnapshot(tx);
     const localRows = localSnapshotMap(localSnapshot);
     const oldBaselines = await tx<{ entity: string; key: string; hash: string }>`select entity_type as entity, record_key as key, row_hash as hash from desktop_sync_local_baselines`;
@@ -704,6 +718,9 @@ export async function applyDesktopSyncResponse(sql: Sql, actorId: string, rawRes
           continue;
         }
         await writeSyncRow(tx, entity, remote, actorId);
+        if (captureEnabled) {
+          await captureLegacySyncChange(tx, { actorId, deviceId: null }, entity, "upsert", remote);
+        }
         await tx`insert into desktop_sync_local_baselines (entity_type, record_key, row_hash) values (${entity}, ${key}, ${remoteHash}) on conflict (entity_type, record_key) do update set row_hash=excluded.row_hash, updated_at=now()`;
       }
     }
@@ -717,6 +734,10 @@ export async function applyDesktopSyncResponse(sql: Sql, actorId: string, rawRes
       const localHash = syncRowHash(local);
       if (baseline && localHash === baseline && REMOTE_DELETE_SUPPORTED.has(entity)) {
         await deleteLocalSyncRow(tx, entity, key);
+        if (captureEnabled) {
+          // Scope from the pre-delete local row (grade/stream survive).
+          await captureLegacySyncChange(tx, { actorId, deviceId: null }, entity, "delete", local);
+        }
         await tx`delete from desktop_sync_local_baselines where entity_type=${entity} and record_key=${key}`;
       } else if (baseline) {
         nextConflicts.set(combined, { local, remote: null });
@@ -780,8 +801,24 @@ export async function resolveDesktopLocalConflict(sql: Sql, actorId: string, ent
     const remote = conflict.remote_row === null ? null : normalizeSyncRow(entity, conflict.remote_row);
     const remoteHash = conflict.remote_hash?.trim() ?? null;
     if (choice === "remote") {
-      if (!remote) await deleteLocalSyncRow(tx, entity, key);
-      else await writeSyncRow(tx, entity, remote, actorId);
+      const captureEnabled = await isNativeSyncCaptureEnabled(tx);
+      if (!remote) {
+        await deleteLocalSyncRow(tx, entity, key);
+        if (captureEnabled) {
+          await captureLegacySyncChange(
+            tx,
+            { actorId, deviceId: null },
+            entity,
+            "delete",
+            local ?? legacyKeyRow(entity, key),
+          );
+        }
+      } else {
+        await writeSyncRow(tx, entity, remote, actorId);
+        if (captureEnabled) {
+          await captureLegacySyncChange(tx, { actorId, deviceId: null }, entity, "upsert", remote);
+        }
+      }
     } else {
       if (!local || syncRecordKey(entity, local) !== JSON.stringify(parts)) throw new Error("The local conflict record key is invalid.");
     }
