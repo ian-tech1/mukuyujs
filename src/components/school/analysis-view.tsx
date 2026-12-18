@@ -667,6 +667,28 @@ export function AnalysisView({ ws, flash }: Gate) {
           <button type="button" role="tab" aria-selected={exportTab === "preview"} className={`rounded-t-md border-b-2 px-3 py-2 text-sm font-semibold ${exportTab === "preview" ? "border-amber-600 bg-amber-50 text-amber-900" : "border-transparent text-amber-800 hover:bg-amber-50"}`} onClick={() => setExportTab("preview")}>Preview & analytics ({previewRows.length})</button>
         </div>
         {exportTab === "selections" ? <div role="tabpanel" className="space-y-4">
+          <div className="rounded-md border border-indigo-200 bg-indigo-50 p-3">
+            <h3 className="font-semibold text-indigo-950">Download period and assessment</h3>
+            <p className="mt-1 text-xs text-indigo-900">Choose the academic year, term, and assessment to use in the downloaded Analysis. CAT 1, CAT 2, and Average recalculate marks, levels, points, and positions for the selected period.</p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-3">
+              <label className="text-xs font-semibold text-indigo-950">Academic year
+                <select className={inputClass + " mt-1 block w-full"} value={period.yearId} onChange={(event) => period.setYearId(event.target.value)}>
+                  {ws.years.map((year) => <option key={year.id} value={year.id}>{year.name}</option>)}
+                </select>
+              </label>
+              <label className="text-xs font-semibold text-indigo-950">Term
+                <select className={inputClass + " mt-1 block w-full"} value={period.termId} onChange={(event) => period.setTermId(event.target.value)}>
+                  {ws.terms.map((term) => <option key={term.id} value={term.id}>{term.name}</option>)}
+                </select>
+              </label>
+              <label className="text-xs font-semibold text-indigo-950">Assessment
+                <select className={inputClass + " mt-1 block w-full"} value={currentMode} onChange={(event) => setMode(event.target.value)}>
+                  {exams.map((exam) => <option key={exam.id} value={exam.id}>{exam.name}</option>)}
+                  <option value="avg">Average of CATs</option>
+                </select>
+              </label>
+            </div>
+          </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <label className="text-xs font-semibold text-muted">Report type
               <select className={inputClass + " mt-1 block w-full"} value={exportSettingsDraft.format} onChange={(event) => { setExportSettingsDraft((current) => ({ ...current, format: event.target.value as AnalysisExportFormat })); setExportSettingsSaved(false); }}>
