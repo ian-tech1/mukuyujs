@@ -106,6 +106,20 @@ function drawMeritFittedText(doc: import("jspdf").jsPDF, value: string, x: numbe
   doc.text(value, align === "center" ? x + width / 2 : x + 0.5, y, { align, maxWidth: Math.max(1, width - 1) });
 }
 
+function drawMeritSingleLineText(doc: import("jspdf").jsPDF, value: string, x: number, y: number, width: number, fontSize: number, color: [number, number, number]) {
+  let size = fontSize;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(size);
+  while (size > 3.2 && doc.getTextWidth(value) > width) {
+    size -= 0.2;
+    doc.setFontSize(size);
+  }
+  const textWidth = doc.getTextWidth(value);
+  const charSpace = textWidth > width && value.length > 1 ? (width - textWidth) / (value.length - 1) : 0;
+  doc.setTextColor(...color);
+  doc.text(value, x + Math.max(0.3, (width - textWidth) / 2), y, charSpace ? { charSpace } : undefined);
+}
+
 function drawReportMarkSegments(doc: import("jspdf").jsPDF, value: string, x: number, y: number, width: number, fontSize: number, colors: ReportCardColors, levelColors: Record<string, string>) {
   const parts = reportMarkSegments(value);
   let size = fontSize;
@@ -1192,7 +1206,11 @@ export async function downloadMeritListPdf(options: {
       doc.setFillColor(...meritColors[kind].fill);
       doc.rect(xs[i], y - 3.8, widths[i], rowH, "F");
       const isCombinedCell = options.compactPointsLayout && ((i >= 5 && i < 5 + subjects.length) || kind === "levels");
-      drawMeritSemanticText(doc, String(cell), xs[i], y, widths[i] - 1, kind, rowFontSize, isCombinedCell, levelColors);
+      if (compactPortrait && isCombinedCell) {
+        drawMeritSingleLineText(doc, String(cell).replace(/\s*·\s*/g, "·"), xs[i], y, widths[i] - 1, rowFontSize, meritColors[kind].text);
+      } else {
+        drawMeritSemanticText(doc, String(cell), xs[i], y, widths[i] - 1, kind, rowFontSize, isCombinedCell, levelColors);
+      }
     });
     y += rowH;
   });
