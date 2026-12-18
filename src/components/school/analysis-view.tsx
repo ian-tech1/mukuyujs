@@ -379,7 +379,7 @@ export function AnalysisView({ ws, flash }: Gate) {
     const leader = [...scored].sort((a, b) => (subjectPointsForMode(b) ?? -1) - (subjectPointsForMode(a) ?? -1))[0];
     return { name: stream.name, mean: mean ?? 0, meanLabel: fmt(mean, 0), learnerCount: group.length, topLearner: leader?.learner.fullName ?? "—" };
   }).filter((item) => item.learnerCount > 0);
-  const pointExportRows = downloadPointsRanked.map((row) => ({
+  const pointExportRows = downloadRows.map((row) => ({
     position: downloadRankOf(row),
     roll: row.learner.roll,
     admission: row.learner.admissionNumber ?? "",
@@ -390,8 +390,8 @@ export function AnalysisView({ ws, flash }: Gate) {
       const score = currentMode === "avg" ? cell?.avg : cell?.byExam[currentMode];
       if (score == null) return "—";
       const parts = [String(Number(score.toFixed(0)))];
-      if (exportSettings.includeSubjectLevels) parts.push(cell?.level ?? "—");
       const subjectPoints = score == null ? null : bandFor(score, ws.bands)?.points ?? null;
+      if (exportSettings.includeSubjectLevels) parts.push(bandFor(score, ws.bands)?.code ?? "—");
       if (exportSettings.includeSubjectPoints) parts.push(`${subjectPoints ?? "—"}p`);
       return parts.join("·");
     }),
@@ -400,7 +400,7 @@ export function AnalysisView({ ws, flash }: Gate) {
     totalMarks: fmt(totalMarksForMode(row, currentMode), 0),
     level: `${row.level ?? "—"} · ${row.levelPoints ?? "—"} pts`,
   }));
-  const pointsOnlyExportRows = downloadPointsRanked.map((row) => ({
+  const pointsOnlyExportRows = downloadRows.map((row) => ({
     position: downloadRankOf(row),
     roll: row.learner.roll,
     admission: row.learner.admissionNumber ?? "",
