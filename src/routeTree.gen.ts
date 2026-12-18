@@ -18,6 +18,14 @@ import { Route as ApiDesktopHealthRouteImport } from './routes/api/desktop-healt
 import { Route as ApiOfflineSyncIndexRouteImport } from './routes/api/offline-sync/index'
 import { Route as ApiOfflineSyncEnrollRouteImport } from './routes/api/offline-sync/enroll'
 import { Route as ApiOfflineSyncPairRouteImport } from './routes/api/offline-sync/pair'
+import { Route as ApiNativeV1DevicesDeviceIdRevokeRouteImport } from './routes/api/native/v1/devices/$deviceId/revoke'
+import { Route as ApiNativeV1DevicesRevokeAllRouteImport } from './routes/api/native/v1/devices/revoke-all'
+import { Route as ApiNativeV1DevicesIndexRouteImport } from './routes/api/native/v1/devices/index'
+import { Route as ApiNativeV1AuthLogoutRouteImport } from './routes/api/native/v1/auth/logout'
+import { Route as ApiNativeV1AuthRefreshRouteImport } from './routes/api/native/v1/auth/refresh'
+import { Route as ApiNativeV1AuthLoginRouteImport } from './routes/api/native/v1/auth/login'
+import { Route as ApiNativeV1MeRouteImport } from './routes/api/native/v1/me'
+import { Route as ApiNativeV1CapabilitiesRouteImport } from './routes/api/native/v1/capabilities'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -64,6 +72,46 @@ const ApiOfflineSyncPairRoute = ApiOfflineSyncPairRouteImport.update({
   path: '/api/offline-sync/pair',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiNativeV1DevicesDeviceIdRevokeRoute = ApiNativeV1DevicesDeviceIdRevokeRouteImport.update({
+  id: '/api/native/v1/devices/$deviceId/revoke',
+  path: '/api/native/v1/devices/$deviceId/revoke',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiNativeV1DevicesRevokeAllRoute = ApiNativeV1DevicesRevokeAllRouteImport.update({
+  id: '/api/native/v1/devices/revoke-all',
+  path: '/api/native/v1/devices/revoke-all',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiNativeV1DevicesIndexRoute = ApiNativeV1DevicesIndexRouteImport.update({
+  id: '/api/native/v1/devices/',
+  path: '/api/native/v1/devices/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiNativeV1AuthLogoutRoute = ApiNativeV1AuthLogoutRouteImport.update({
+  id: '/api/native/v1/auth/logout',
+  path: '/api/native/v1/auth/logout',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiNativeV1AuthRefreshRoute = ApiNativeV1AuthRefreshRouteImport.update({
+  id: '/api/native/v1/auth/refresh',
+  path: '/api/native/v1/auth/refresh',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiNativeV1AuthLoginRoute = ApiNativeV1AuthLoginRouteImport.update({
+  id: '/api/native/v1/auth/login',
+  path: '/api/native/v1/auth/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiNativeV1MeRoute = ApiNativeV1MeRouteImport.update({
+  id: '/api/native/v1/me',
+  path: '/api/native/v1/me',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiNativeV1CapabilitiesRoute = ApiNativeV1CapabilitiesRouteImport.update({
+  id: '/api/native/v1/capabilities',
+  path: '/api/native/v1/capabilities',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -75,6 +123,14 @@ export interface FileRoutesByFullPath {
   '/api/offline-sync/enroll': typeof ApiOfflineSyncEnrollRoute
   '/api/offline-sync/pair': typeof ApiOfflineSyncPairRoute
   '/api/offline-sync/': typeof ApiOfflineSyncIndexRoute
+  '/api/native/v1/capabilities': typeof ApiNativeV1CapabilitiesRoute
+  '/api/native/v1/me': typeof ApiNativeV1MeRoute
+  '/api/native/v1/auth/login': typeof ApiNativeV1AuthLoginRoute
+  '/api/native/v1/auth/refresh': typeof ApiNativeV1AuthRefreshRoute
+  '/api/native/v1/auth/logout': typeof ApiNativeV1AuthLogoutRoute
+  '/api/native/v1/devices/': typeof ApiNativeV1DevicesIndexRoute
+  '/api/native/v1/devices/revoke-all': typeof ApiNativeV1DevicesRevokeAllRoute
+  '/api/native/v1/devices/$deviceId/revoke': typeof ApiNativeV1DevicesDeviceIdRevokeRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -86,6 +142,14 @@ export interface FileRoutesByTo {
   '/api/offline-sync/enroll': typeof ApiOfflineSyncEnrollRoute
   '/api/offline-sync/pair': typeof ApiOfflineSyncPairRoute
   '/api/offline-sync': typeof ApiOfflineSyncIndexRoute
+  '/api/native/v1/capabilities': typeof ApiNativeV1CapabilitiesRoute
+  '/api/native/v1/me': typeof ApiNativeV1MeRoute
+  '/api/native/v1/auth/login': typeof ApiNativeV1AuthLoginRoute
+  '/api/native/v1/auth/refresh': typeof ApiNativeV1AuthRefreshRoute
+  '/api/native/v1/auth/logout': typeof ApiNativeV1AuthLogoutRoute
+  '/api/native/v1/devices': typeof ApiNativeV1DevicesIndexRoute
+  '/api/native/v1/devices/revoke-all': typeof ApiNativeV1DevicesRevokeAllRoute
+  '/api/native/v1/devices/$deviceId/revoke': typeof ApiNativeV1DevicesDeviceIdRevokeRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -98,6 +162,14 @@ export interface FileRoutesById {
   '/api/offline-sync/enroll': typeof ApiOfflineSyncEnrollRoute
   '/api/offline-sync/pair': typeof ApiOfflineSyncPairRoute
   '/api/offline-sync/': typeof ApiOfflineSyncIndexRoute
+  '/api/native/v1/capabilities': typeof ApiNativeV1CapabilitiesRoute
+  '/api/native/v1/me': typeof ApiNativeV1MeRoute
+  '/api/native/v1/auth/login': typeof ApiNativeV1AuthLoginRoute
+  '/api/native/v1/auth/refresh': typeof ApiNativeV1AuthRefreshRoute
+  '/api/native/v1/auth/logout': typeof ApiNativeV1AuthLogoutRoute
+  '/api/native/v1/devices/': typeof ApiNativeV1DevicesIndexRoute
+  '/api/native/v1/devices/revoke-all': typeof ApiNativeV1DevicesRevokeAllRoute
+  '/api/native/v1/devices/$deviceId/revoke': typeof ApiNativeV1DevicesDeviceIdRevokeRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -111,6 +183,7 @@ export interface FileRouteTypes {
     | '/api/offline-sync/enroll'
     | '/api/offline-sync/pair'
     | '/api/offline-sync/'
+    | '/api/native/v1/capabilities'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -122,6 +195,7 @@ export interface FileRouteTypes {
     | '/api/offline-sync/enroll'
     | '/api/offline-sync/pair'
     | '/api/offline-sync'
+    | '/api/native/v1/capabilities'
   id:
     | '__root__'
     | '/'
@@ -133,6 +207,7 @@ export interface FileRouteTypes {
     | '/api/offline-sync/enroll'
     | '/api/offline-sync/pair'
     | '/api/offline-sync/'
+    | '/api/native/v1/capabilities'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -145,6 +220,14 @@ export interface RootRouteChildren {
   ApiOfflineSyncEnrollRoute: typeof ApiOfflineSyncEnrollRoute
   ApiOfflineSyncPairRoute: typeof ApiOfflineSyncPairRoute
   ApiOfflineSyncIndexRoute: typeof ApiOfflineSyncIndexRoute
+  ApiNativeV1CapabilitiesRoute: typeof ApiNativeV1CapabilitiesRoute
+  ApiNativeV1MeRoute: typeof ApiNativeV1MeRoute
+  ApiNativeV1AuthLoginRoute: typeof ApiNativeV1AuthLoginRoute
+  ApiNativeV1AuthRefreshRoute: typeof ApiNativeV1AuthRefreshRoute
+  ApiNativeV1AuthLogoutRoute: typeof ApiNativeV1AuthLogoutRoute
+  ApiNativeV1DevicesIndexRoute: typeof ApiNativeV1DevicesIndexRoute
+  ApiNativeV1DevicesRevokeAllRoute: typeof ApiNativeV1DevicesRevokeAllRoute
+  ApiNativeV1DevicesDeviceIdRevokeRoute: typeof ApiNativeV1DevicesDeviceIdRevokeRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -212,6 +295,62 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiOfflineSyncPairRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/native/v1/devices/$deviceId/revoke': {
+      id: '/api/native/v1/devices/$deviceId/revoke'
+      path: '/api/native/v1/devices/$deviceId/revoke'
+      fullPath: '/api/native/v1/devices/$deviceId/revoke'
+      preLoaderRoute: typeof ApiNativeV1DevicesDeviceIdRevokeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/native/v1/devices/revoke-all': {
+      id: '/api/native/v1/devices/revoke-all'
+      path: '/api/native/v1/devices/revoke-all'
+      fullPath: '/api/native/v1/devices/revoke-all'
+      preLoaderRoute: typeof ApiNativeV1DevicesRevokeAllRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/native/v1/devices/': {
+      id: '/api/native/v1/devices/'
+      path: '/api/native/v1/devices'
+      fullPath: '/api/native/v1/devices/'
+      preLoaderRoute: typeof ApiNativeV1DevicesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/native/v1/auth/logout': {
+      id: '/api/native/v1/auth/logout'
+      path: '/api/native/v1/auth/logout'
+      fullPath: '/api/native/v1/auth/logout'
+      preLoaderRoute: typeof ApiNativeV1AuthLogoutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/native/v1/auth/refresh': {
+      id: '/api/native/v1/auth/refresh'
+      path: '/api/native/v1/auth/refresh'
+      fullPath: '/api/native/v1/auth/refresh'
+      preLoaderRoute: typeof ApiNativeV1AuthRefreshRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/native/v1/auth/login': {
+      id: '/api/native/v1/auth/login'
+      path: '/api/native/v1/auth/login'
+      fullPath: '/api/native/v1/auth/login'
+      preLoaderRoute: typeof ApiNativeV1AuthLoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/native/v1/me': {
+      id: '/api/native/v1/me'
+      path: '/api/native/v1/me'
+      fullPath: '/api/native/v1/me'
+      preLoaderRoute: typeof ApiNativeV1MeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/native/v1/capabilities': {
+      id: '/api/native/v1/capabilities'
+      path: '/api/native/v1/capabilities'
+      fullPath: '/api/native/v1/capabilities'
+      preLoaderRoute: typeof ApiNativeV1CapabilitiesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -225,6 +364,14 @@ const rootRouteChildren: RootRouteChildren = {
   ApiOfflineSyncEnrollRoute: ApiOfflineSyncEnrollRoute,
   ApiOfflineSyncPairRoute: ApiOfflineSyncPairRoute,
   ApiOfflineSyncIndexRoute: ApiOfflineSyncIndexRoute,
+  ApiNativeV1CapabilitiesRoute: ApiNativeV1CapabilitiesRoute,
+  ApiNativeV1MeRoute: ApiNativeV1MeRoute,
+  ApiNativeV1AuthLoginRoute: ApiNativeV1AuthLoginRoute,
+  ApiNativeV1AuthRefreshRoute: ApiNativeV1AuthRefreshRoute,
+  ApiNativeV1AuthLogoutRoute: ApiNativeV1AuthLogoutRoute,
+  ApiNativeV1DevicesIndexRoute: ApiNativeV1DevicesIndexRoute,
+  ApiNativeV1DevicesRevokeAllRoute: ApiNativeV1DevicesRevokeAllRoute,
+  ApiNativeV1DevicesDeviceIdRevokeRoute: ApiNativeV1DevicesDeviceIdRevokeRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
