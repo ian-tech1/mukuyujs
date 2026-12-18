@@ -1356,10 +1356,13 @@ export async function downloadMeritListPdf(options: {
     }
     heading("Advanced learner analytics");
     const subjectColumnX = pageW - 88;
-    let subjectTableBottom: number | null = drawSubjectPositionColumn(doc, a.subjectPositions ?? [], a.levelDistribution ?? [], subjectColumnX, y - 5, pageH, levelColors);
+    const analyticsSideTableBottom = drawSubjectPositionColumn(doc, a.subjectPositions ?? [], a.levelDistribution ?? [], subjectColumnX, y - 5, pageH, levelColors);
+    let subjectTableBottom: number | null = analyticsSideTableBottom;
     doc.setFontSize(7.5);
     const insightLineHeight = 3.5;
-    for (const item of a.insights) {
+    const sideInsights = orientation === "portrait" ? a.insights.slice(-3) : [];
+    const mainInsights = sideInsights.length ? a.insights.slice(0, -sideInsights.length) : a.insights;
+    for (const item of mainInsights) {
       if (subjectTableBottom != null && y >= subjectTableBottom) subjectTableBottom = null;
       const detailWidth = Math.max(10, (subjectTableBottom == null ? pageW - 5 : subjectColumnX - 4) - left - 87);
       const labelLines = doc.splitTextToSize(item.label, 48) as string[];
@@ -1391,8 +1394,6 @@ export async function downloadMeritListPdf(options: {
         offset += lineCount;
       }
     }
-    y = Math.max(y + 3, (subjectTableBottom ?? y) + 3);
-    heading("Term trend");
     const drawFullWidthText = (text: string, continuationTitle: string) => {
       const lines = doc.splitTextToSize(text, pageW - 10) as string[];
       let offset = 0;
@@ -1409,9 +1410,52 @@ export async function downloadMeritListPdf(options: {
         offset += chunk.length;
       }
     };
-    drawFullWidthText(a.trend || "No term results available.", "Term trend");
-    heading("Learners needing review");
-    drawFullWidthText(a.review || "No learners currently fall below the intervention threshold.", "Learners needing review");
+    const sideColumnWidth = pageW - subjectColumnX - 5;
+    const sideColumnLines = (text: string, width = sideColumnWidth) => doc.splitTextToSize(text, width) as string[];
+    const sideDetailsFit = orientation === "portrait" && analyticsSideTableBottom + 8 < pageH - 28;
+    if (sideDetailsFit) {
+      let sideY = analyticsSideTableBottom + 8;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.5);
+      doc.setTextColor(14, 42, 74);
+      doc.text("ADDITIONAL ANALYTICS", subjectColumnX, sideY);
+      sideY += 5;
+      for (const item of sideInsights) {
+        const labelLines = sideColumnLines(item.label.toUpperCase());
+        const valueLines = sideColumnLines(item.value);
+        const detailLines = sideColumnLines(item.detail);
+        const lineCount = Math.max(labelLines.length, valueLines.length, detailLines.length, 1);
+        if (sideY + lineCount * 3.2 + 3 > pageH - 12) break;
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(6.3);
+        doc.setTextColor(25, 35, 48);
+        doc.text(labelLines, subjectColumnX, sideY);
+        doc.text(valueLines, subjectColumnX + 30, sideY);
+        doc.setFont("helvetica", "normal");
+        doc.setTextColor(40, 40, 40);
+        doc.text(detailLines, subjectColumnX, sideY + lineCount * 3.2);
+        sideY += lineCount * 3.2 + 4;
+      }
+      const trendLines = sideColumnLines(a.trend || "No term results available.");
+      if (sideY + 8 + trendLines.length * 3.5 < pageH - 8) {
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(7.5);
+        doc.setTextColor(14, 42, 74);
+        doc.text("TERM TREND", subjectColumnX, sideY);
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(7);
+        doc.setTextColor(30, 30, 30);
+        doc.text(trendLines, subjectColumnX, sideY + 4);
+      } else {
+        y = Math.max(y + 3, (subjectTableBottom ?? y) + 3);
+        heading("Term trend");
+        drawFullWidthText(a.trend || "No term results available.", "Term trend");
+      }
+    } else {
+      y = Math.max(y + 3, (subjectTableBottom ?? y) + 3);
+      heading("Term trend");
+      drawFullWidthText(a.trend || "No term results available.", "Term trend");
+    }
   }
 
   const pages = doc.getNumberOfPages();
@@ -1755,5 +1799,4 @@ function drawMeritAnalyticsPages(doc: import("jspdf").jsPDF, analytics: MeritPdf
     });
   };
   drawWideSection("Term trend", analytics.trend, "No term results available.");
-  drawWideSection("Learners needing review", analytics.review, "No learners currently fall below the intervention threshold.");
 }
