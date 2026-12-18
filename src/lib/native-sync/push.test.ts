@@ -260,6 +260,7 @@ function opId(): string {
 }
 
 function markOp(overrides: Record<string, unknown> = {}) {
+  const { data: dataOverrides, ...rest } = overrides;
   const data = {
     learnerId: "lrn_a",
     subjectId: "sub_1",
@@ -267,7 +268,7 @@ function markOp(overrides: Record<string, unknown> = {}) {
     yearId: "yr_1",
     termId: "trm_1",
     score: 74,
-    ...(overrides.data as Record<string, unknown> | undefined),
+    ...(dataOverrides as Record<string, unknown> | undefined),
   };
   return {
     operationId: opId(),
@@ -276,10 +277,9 @@ function markOp(overrides: Record<string, unknown> = {}) {
     key: `${data.learnerId}|${data.subjectId}|${data.examId}|${data.yearId}|${data.termId}`,
     baseVersion: 0,
     baseHash: null,
-    data,
     dependsOn: [],
     clientCreatedAt: "2026-12-18T00:00:00.000Z",
-    ...overrides,
+    ...rest,
     data,
   };
 }
@@ -512,15 +512,16 @@ test("attendance: status conflict is explicit; note-only change field-merges", a
   const { pg, sql, tokens } = await setup();
   try {
     const attendanceOp = (overrides: Record<string, unknown> = {}) => {
+      const { data: dataOverrides, ...rest } = overrides;
       const data = {
         learnerId: "lrn_a", attendanceDate: "2026-01-05", yearId: "yr_1", termId: "trm_1",
         status: "present", note: "",
-        ...(overrides.data as Record<string, unknown> | undefined),
+        ...(dataOverrides as Record<string, unknown> | undefined),
       };
       return {
         operationId: opId(), entity: "daily_attendance", kind: "upsert",
-        key: "lrn_a|2026-01-05", baseVersion: 0, baseHash: null, data, dependsOn: [],
-        ...overrides, data,
+        key: "lrn_a|2026-01-05", baseVersion: 0, baseHash: null, dependsOn: [],
+        ...rest, data,
       };
     };
     const first = await push(sql, tokens.teacher, [attendanceOp()]);
@@ -573,15 +574,16 @@ test("learner identity: server-assigned admission, identity conflict, non-identi
   const { pg, sql, tokens } = await setup();
   try {
     const learnerOp = (overrides: Record<string, unknown> = {}) => {
+      const { data: dataOverrides, ...rest } = overrides;
       const data = {
         id: "lrn_c00000000000000000000000000001", roll: 5, fullName: "NEW LEARNER",
         gender: "FEMALE", gradeId: "grd_1", streamId: "str_1",
-        ...(overrides.data as Record<string, unknown> | undefined),
+        ...(dataOverrides as Record<string, unknown> | undefined),
       };
       return {
         operationId: opId(), entity: "learners", kind: "upsert", key: data.id,
-        baseVersion: 0, baseHash: null, data, dependsOn: [],
-        ...overrides, data,
+        baseVersion: 0, baseHash: null, dependsOn: [],
+        ...rest, data,
       };
     };
     const created = await push(sql, tokens.admin, [learnerOp()]);
