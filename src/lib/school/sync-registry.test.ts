@@ -1,0 +1,468 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { PGlite } from "@electric-sql/pglite";
+import type { Sql } from "../db.ts";
+import {
+  appendChange,
+  canonicalJson,
+  canonicalRowData,
+  canonicalRowJson,
+  entityKeyFor,
+  entityKeyFromParts,
+  extractScope,
+  getSyncEntity,
+  isNativeSyncCaptureEnabled,
+  LEGACY_SYNC_ENTITY_MAP,
+  NATIVE_SYNC_PROTOCOL_VERSION,
+  NATIVE_SYNC_REGISTRY_VERSION,
+  nativeSyncRowHash,
+  NEVER_SYNC_ENTITIES,
+  NEVER_SYNC_FIELD_NAMES,
+  NEVER_SYNC_TABLES,
+  parseEntityKey,
+  SYNC_ENTITY_NAMES,
+  SYNC_REGISTRY,
+  validateSyncRegistry,
+} from "./sync-registry.ts";
+
+const here = dirname(fileURLToPath(import.meta.url));
+
+const mark = {
+  learnerId: "lrn_example",
+  subjectId: "sub_example",
+  examId: "exm_example",
+  score: 74,
+  yearId: "yr_example",
+  termId: "trm_example",
+  gradeId: "grd_example",
+  streamId: "str_example",
+  status: "recorded",
+};
+
+test("registry covers the Phase 1/2 entities with complete definitions", () => {
+  assert.deepEqual([...SYNC_ENTITY_NAMES].sort(), [
+    "academic_years",
+    "admission_number_settings",
+    "assignments",
+    "daily_attendance",
+    "exams",
+    "grades",
+    "grading_bands",
+    "learners",
+    "mark_controls",
+    "marks",
+    "role_access_policy",
+    "school_profile",
+    "staff_directory",
+    "streams",
+    "subject_remarks",
+    "subjects",
+    "term_dates",
+    "term_notes",
+    "terms",
+  ]);
+  assert.deepEqual(validateSyncRegistry(), []);
+  for (const def of Object.values(SYNC_REGISTRY)) {
+    assert.ok(def.table.length > 0, def.entity);
+    assert.ok(def.keyFields.length > 0, def.entity);
+    assert.ok(def.fields.length >= def.keyFields.length, def.entity);
+    assert.ok(def.conflictPolicy.length > 0, def.entity);
+    assert.ok(def.dependencyRank > 0, def.entity);
+  }
+  // Every legacy snapshot entity maps into the registry.
+  assert.equal(Object.keys(LEGACY_SYNC_ENTITY_MAP).length, 12);
+  for (const native of Object.values(LEGACY_SYNC_ENTITY_MAP)) {
+    assert.ok(SYNC_REGISTRY[native], native);
+  }
+  assert.equal(getSyncEntity("marks").offlineWritePhase, 2);
+  assert.equal(getSyncEntity("daily_attendance").offlineWritePhase, 2);
+  assert.equal(getSyncEntity("staff_directory").offlineWritePhase, "never");
+  assert.equal(getSyncEntity("assignments").offlineWritePhase, "never");
+});
+
+test("never-sync entities, tables, and credential fields are absent", () => {
+  for (const name of NEVER_SYNC_ENTITIES) {
+    assert.equal(SYNC_REGISTRY[name], undefined, `${name} must never sync`);
+    assert.throws(() => getSyncEntity(name), /never sync|Unknown/);
+  }
+  for (const def of Object.values(SYNC_REGISTRY)) {
+    assert.ok(!NEVER_SYNC_TABLES.includes(def.table), `${def.entity} table ${def.table}`);
+    for (const f of def.fields) {
+      assert.ok(!NEVER_SYNC_FIELD_NAMES.includes(f.name), `${def.entity}.${f.name}`);
+      assert.ok(!NEVER_SYNC_FIELD_NAMES.includes(f.column), `${def.entity}.${f.column}`);
+    }
+  }
+  // Staff directory is a minimised users projection: no email, no credentials.
+  assert.deepEqual(
+    getSyncEntity("staff_directory").fields.map((f) => f.name),
+    ["id", "fullName", "role", "initials", "active", "isDeputy"],
+  );
+  // The learner report-access code is not allow-listed.
+  assert.ok(!getSyncEntity("learners").fields.some((f) => f.name === "publicCode"));
+});
+
+test("canonical JSON sorts keys, normalises numbers, and keeps explicit nulls", () => {
+  assert.equal(canonicalJson({ b: 1, a: [74.0, null, -0] }), '{"a":[74,null,0],"b":1}');
+  assert.equal(canonicalJson({ x: { d: 1, c: 2 } }), '{"x":{"c":2,"d":1}}');
+  assert.equal(
+    canonicalRowJson("marks", mark),
+    '{"examId":"exm_example","gradeId":"grd_example","learnerId":"lrn_example","score":74,"status":"recorded","streamId":"str_example","subjectId":"sub_example","termId":"trm_example","yearId":"yr_example"}',
+  );
+  // Hash is SHA-256 of exactly that canonical string.
+  const expected = createHash("sha256").update(canonicalRowJson("marks", mark)).digest("hex");
+  assert.equal(nativeSyncRowHash("marks", mark), expected);
+  // 74 and 74.0, and key order, hash identically.
+  assert.equal(
+    nativeSyncRowHash("marks", { ...mark, score: 74.0 }),
+    nativeSyncRowHash("marks", Object.fromEntries(Object.entries(mark).reverse())),
+  );
+  // Missing and explicit null are the same explicit null.
+  const learner = {
+    id: "lrn_example",
+    roll: 1,
+    fullName: "Example Learner",
+    gender: "FEMALE",
+    gradeId: "grd_example",
+    streamId: "str_example",
+    status: "active",
+    cohortYear: "yr_example",
+  };
+  assert.equal(
+    nativeSyncRowHash("learners", learner),
+    nativeSyncRowHash("learners", { ...learner, admissionNumber: null }),
+  );
+  assert.equal(canonicalRowData("learners", learner).admissionNumber, null);
+  // Unknown / credential-shaped fields are dropped from the projection.
+  const projected = canonicalRowData("learners", {
+    ...learner,
+    publicCode: "secret-code",
+    passwordHash: "secret",
+  });
+  assert.equal("publicCode" in projected, false);
+  assert.equal("passwordHash" in projected, false);
+  // Timestamps normalise to ISO-8601 UTC milliseconds.
+  const controls = {
+    yearId: "yr_example",
+    termId: "trm_example",
+    examId: "exm_example",
+    deadlineAt: "2026-12-18T03:00:00+03:00",
+  };
+  assert.equal(canonicalRowData("mark_controls", controls).deadlineAt, "2026-12-18T00:00:00.000Z");
+});
+
+test("entity keys escape % and | and round-trip", () => {
+  assert.equal(
+    entityKeyFor("marks", mark),
+    "lrn_example|sub_example|exm_example|yr_example|trm_example",
+  );
+  assert.equal(entityKeyFromParts(["a|b", "c%d", "e%7Cf", 74.0]), "a%7Cb|c%25d|e%257Cf|74");
+  assert.deepEqual(parseEntityKey("a%7Cb|c%25d|e%257Cf|74"), ["a|b", "c%d", "e%7Cf", "74"]);
+  assert.deepEqual(parseEntityKey(entityKeyFromParts(["x|y%z", "plain"])), ["x|y%z", "plain"]);
+  assert.throws(() => entityKeyFromParts([null]), /must not be null/);
+});
+
+test("scope extraction maps learner/grade/stream/subject/owner and audience", () => {
+  assert.deepEqual(extractScope("marks", mark), {
+    learnerId: "lrn_example",
+    gradeId: "grd_example",
+    streamId: "str_example",
+    subjectId: "sub_example",
+    ownerUserId: null,
+    audience: "school",
+  });
+  assert.equal(extractScope("staff_directory", { id: "usr_example" }).audience, "staff");
+  assert.equal(extractScope("assignments", { userId: "usr_example" }).ownerUserId, "usr_example");
+});
+
+test("contract fixture matches the frozen protocol/registry shape", () => {
+  const fixture = JSON.parse(
+    readFileSync(join(here, "__fixtures__", "native-sync-contract.json"), "utf8"),
+  );
+  assert.deepEqual(fixture, {
+    protocolVersion: 1,
+    registryVersion: 1,
+    entities: ["learners", "marks", "daily_attendance"],
+    operationExample: {
+      operationId: "00000000-0000-4000-8000-000000000001",
+      entity: "marks",
+      kind: "upsert",
+      key: "lrn_example|sub_example|exm_example|yr_example|trm_example",
+      baseVersion: 1,
+      baseHash: null,
+      data: {
+        learnerId: "lrn_example",
+        subjectId: "sub_example",
+        examId: "exm_example",
+        yearId: "yr_example",
+        termId: "trm_example",
+        score: 74,
+        status: "recorded",
+      },
+      dependsOn: [],
+      clientCreatedAt: "2026-12-18T00:00:00.000Z",
+    },
+    statuses: ["applied", "duplicate", "conflict", "rejected", "deferred"],
+  });
+  assert.equal(fixture.protocolVersion, NATIVE_SYNC_PROTOCOL_VERSION);
+  assert.equal(fixture.registryVersion, NATIVE_SYNC_REGISTRY_VERSION);
+  for (const name of fixture.entities) assert.ok(SYNC_REGISTRY[name], name);
+  assert.equal(
+    entityKeyFor(fixture.operationExample.entity, fixture.operationExample.data),
+    fixture.operationExample.key,
+  );
+});
+
+// Direct writes to registered tables must go through domain/registry capture
+// so the change log cannot silently miss a mutation. Baseline exceptions on
+// current main, each with its follow-up; a new unlisted write path fails CI.
+// When an exception is cleaned up, remove it here in the same PR.
+const WRITE_GUARD_BASELINE: Record<string, string> = {
+  "src/lib/school/api.ts":
+    "web mutations; capture arrives with S6 domain extraction (do not add new direct writes)",
+  "src/lib/school/offline-sync.ts":
+    "legacy sync write path; capture wired in S4 behind the native-sync flag",
+};
+const WRITE_GUARD_ALLOWED_PREFIXES = ["src/lib/school/domain/"];
+
+test("grep guard: no unlisted direct writes to registered tables", () => {
+  const srcRoot = join(here, "..", "..");
+  const tables = [...new Set(Object.values(SYNC_REGISTRY).map((def) => def.table))];
+  const pattern = new RegExp(
+    `\\b(?:insert\\s+into|update|delete\\s+from)\\s+(?:${tables.join("|")})\\b`,
+    "i",
+  );
+  const offenders: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir)) {
+      const path = join(dir, entry);
+      if (statSync(path).isDirectory()) {
+        walk(path);
+      } else if (/\.(ts|tsx)$/.test(entry) && !entry.includes(".test.")) {
+        if (pattern.test(readFileSync(path, "utf8"))) {
+          offenders.push(relative(join(srcRoot, ".."), path));
+        }
+      }
+    }
+  };
+  walk(srcRoot);
+  const unlisted = offenders.filter(
+    (path) =>
+      !(path in WRITE_GUARD_BASELINE) &&
+      !WRITE_GUARD_ALLOWED_PREFIXES.some((prefix) => path.startsWith(prefix)),
+  );
+  assert.deepEqual(
+    unlisted,
+    [],
+    `direct writes to registered tables outside domain/registry capture: ${unlisted.join(", ")}`,
+  );
+  // Baseline must stay honest: listed exceptions still contain writes.
+  for (const path of Object.keys(WRITE_GUARD_BASELINE)) {
+    assert.ok(
+      offenders.includes(path),
+      `${path} no longer writes registered tables; remove its baseline exception`,
+    );
+  }
+});
+
+function pgliteSql(pg: PGlite): Sql {
+  const sql = ((strings: TemplateStringsArray, ...values: unknown[]) => {
+    let statement = strings[0];
+    for (let index = 0; index < values.length; index += 1) {
+      statement += `$${index + 1}${strings[index + 1]}`;
+    }
+    return pg.query(statement, values).then((result) => result.rows);
+  }) as unknown as Sql;
+  sql.query = async <T = Record<string, unknown>>(statement: string, params: unknown[] = []) =>
+    (await pg.query(statement, params)).rows as T[];
+  sql.transaction = (work) =>
+    pg.transaction(async (tx) => {
+      const txSql = ((strings: TemplateStringsArray, ...values: unknown[]) => {
+        let statement = strings[0];
+        for (let index = 0; index < values.length; index += 1) {
+          statement += `$${index + 1}${strings[index + 1]}`;
+        }
+        return tx.query(statement, values).then((result) => result.rows);
+      }) as unknown as Sql;
+      txSql.query = async <T = Record<string, unknown>>(
+        statement: string,
+        params: unknown[] = [],
+      ) => (await tx.query(statement, params)).rows as T[];
+      txSql.transaction = sql.transaction;
+      return work(txSql);
+    });
+  return sql;
+}
+
+test("appendChange with the flag off is a no-op and never queries", async () => {
+  const explodingTx = {
+    query: async () => {
+      throw new Error("flag-off appendChange must not query");
+    },
+  } as unknown as Sql;
+  const result = await appendChange(
+    explodingTx,
+    { entity: "marks", operation: "upsert", data: mark, origin: "legacy_sync" },
+    { env: {} },
+  );
+  assert.deepEqual(result, {
+    applied: false,
+    reason: "disabled",
+    entity: "marks",
+    entityKey: "lrn_example|sub_example|exm_example|yr_example|trm_example",
+  });
+  assert.equal(await isNativeSyncCaptureEnabled(explodingTx, {}), false);
+  assert.equal(
+    await isNativeSyncCaptureEnabled(explodingTx, { NATIVE_SYNC_ENABLED: "false" }),
+    false,
+  );
+  // Never-sync entities are rejected even while capture is off.
+  await assert.rejects(
+    appendChange(
+      explodingTx,
+      { entity: "users", operation: "upsert", data: { id: "usr_example" }, origin: "web" },
+      { env: {} },
+    ),
+    /never sync/,
+  );
+});
+
+test("capture fails closed without the S1 settings table or with settings off", async () => {
+  const pg = new PGlite();
+  try {
+    const sql = pgliteSql(pg);
+    const env = { NATIVE_SYNC_ENABLED: "true" };
+    assert.equal(await isNativeSyncCaptureEnabled(sql, env), false);
+    await pg.exec(
+      "create table native_sync_settings (id smallint primary key, sync_enabled boolean not null default false)",
+    );
+    await pg.exec("insert into native_sync_settings (id, sync_enabled) values (1, false)");
+    assert.equal(await isNativeSyncCaptureEnabled(sql, env), false);
+    await pg.exec("update native_sync_settings set sync_enabled = true where id = 1");
+    assert.equal(await isNativeSyncCaptureEnabled(sql, env), true);
+    // The env kill switch overrides the settings table.
+    assert.equal(await isNativeSyncCaptureEnabled(sql, { NATIVE_SYNC_ENABLED: "false" }), false);
+  } finally {
+    await pg.close();
+  }
+});
+
+test("appendChange writes row state + change log in the caller transaction", async () => {
+  const pg = new PGlite();
+  try {
+    // Minimal S1-shaped tables (foreign keys omitted; see migration 0063).
+    await pg.exec(`
+      create table native_sync_settings (id smallint primary key, sync_enabled boolean not null default false);
+      insert into native_sync_settings (id, sync_enabled) values (1, true);
+      create table native_sync_state (id smallint primary key, epoch bigint not null default 1);
+      insert into native_sync_state (id, epoch) values (1, 1);
+      create table native_sync_row_state (
+        entity_type text not null, entity_key text not null, school_id int not null default 1,
+        version bigint not null, row_hash char(64), last_seq bigint, deleted_at timestamptz,
+        learner_id text, grade_id text, stream_id text, subject_id text,
+        owner_user_id text, audience text, updated_at timestamptz not null default now(),
+        primary key (entity_type, entity_key));
+      create table native_sync_change_log (
+        seq bigserial primary key, school_id int not null default 1, epoch bigint not null default 1,
+        entity_type text not null, entity_key text not null, operation text not null,
+        row_version bigint, row_hash char(64), payload jsonb,
+        learner_id text, grade_id text, stream_id text, subject_id text,
+        owner_user_id text, audience text, actor_id text, device_id text,
+        operation_id text, origin text not null, created_at timestamptz not null default now());
+    `);
+    const sql = pgliteSql(pg);
+    const env = { NATIVE_SYNC_ENABLED: "true" };
+
+    const first = await sql.transaction((tx) =>
+      appendChange(
+        tx,
+        {
+          entity: "marks",
+          operation: "upsert",
+          data: { ...mark, passwordHash: "must-be-dropped" },
+          actorId: "usr_example",
+          deviceId: "dev_example",
+          origin: "legacy_sync",
+        },
+        { env },
+      ),
+    );
+    assert.equal(first.applied, true);
+    assert.equal(first.version, 1);
+    assert.equal(first.hash, nativeSyncRowHash("marks", mark));
+
+    // Same content again: unchanged, no version bump, no new log row.
+    const repeat = await appendChange(
+      sql,
+      { entity: "marks", operation: "upsert", data: mark, origin: "legacy_sync" },
+      { env },
+    );
+    assert.equal(repeat.applied, false);
+    assert.equal(repeat.reason, "unchanged");
+    assert.equal(repeat.version, 1);
+
+    const changed = await appendChange(
+      sql,
+      {
+        entity: "marks",
+        operation: "upsert",
+        data: { ...mark, score: 75 },
+        origin: "legacy_sync",
+      },
+      { env },
+    );
+    assert.equal(changed.applied, true);
+    assert.equal(changed.version, 2);
+
+    const deleted = await appendChange(
+      sql,
+      { entity: "marks", operation: "delete", data: mark, origin: "legacy_sync" },
+      { env },
+    );
+    assert.equal(deleted.applied, true);
+    assert.equal(deleted.version, 3);
+    assert.equal(deleted.hash, null);
+
+    const deletedAgain = await appendChange(
+      sql,
+      { entity: "marks", operation: "delete", data: mark, origin: "legacy_sync" },
+      { env },
+    );
+    assert.equal(deletedAgain.applied, false);
+    assert.equal(deletedAgain.reason, "unchanged");
+
+    const log = await sql.query<{
+      operation: string;
+      row_version: number | string;
+      payload: Record<string, unknown> | null;
+      learner_id: string;
+      origin: string;
+    }>(
+      "select operation, row_version, payload, learner_id, origin from native_sync_change_log order by seq",
+    );
+    assert.deepEqual(
+      log.map((row) => row.operation),
+      ["upsert", "upsert", "delete"],
+    );
+    assert.deepEqual(
+      log.map((row) => Number(row.row_version)),
+      [1, 2, 3],
+    );
+    assert.equal(log[0].payload?.score, 74);
+    assert.equal("passwordHash" in (log[0].payload ?? {}), false);
+    assert.equal(log[2].payload, null);
+    assert.ok(log.every((row) => row.learner_id === "lrn_example"));
+    assert.ok(log.every((row) => row.origin === "legacy_sync"));
+
+    const state = await sql.query<{ version: number | string; deleted_at: unknown }>(
+      "select version, deleted_at from native_sync_row_state where entity_type = 'marks'",
+    );
+    assert.equal(Number(state[0].version), 3);
+    assert.ok(state[0].deleted_at !== null, "delete leaves a tombstone");
+  } finally {
+    await pg.close();
+  }
+});

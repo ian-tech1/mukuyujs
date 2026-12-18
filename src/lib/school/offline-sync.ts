@@ -1,5 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Sql } from "@/lib/db";
+import {
+  appendChange,
+  isNativeSyncCaptureEnabled,
+  LEGACY_SYNC_ENTITY_MAP,
+} from "./sync-registry.ts";
 
 export const DESKTOP_SYNC_ENTITIES = [
   "grades",
@@ -438,6 +443,42 @@ function insertBaselineRows(sql: Sql, deviceId: string, rows: Array<{ entity: De
   })();
 }
 
+/**
+ * Native sync v2 capture for legacy writes (package S4). Called only after
+ * `isNativeSyncCaptureEnabled` verified both flags inside this transaction;
+ * with capture off (the default) the legacy path is byte-for-byte unchanged.
+ * Web-mutation capture in `api.ts` is the S6 follow-up, not wired here.
+ */
+async function captureLegacySyncChange(
+  tx: Sql,
+  device: { id: string; ownerId: string },
+  entity: DesktopSyncEntity,
+  operation: "upsert" | "delete",
+  row: SyncRecord,
+) {
+  const data: Record<string, unknown> = { ...row };
+  if (entity === "dailyAttendance" && operation === "upsert") {
+    // The legacy row shape has no attendance note; capture the stored note
+    // so the change-log payload is the true row, not a note-less projection.
+    const notes = await tx<{ note: string }>`
+      select note from daily_attendance
+      where learner_id = ${String(row.learnerId)} and attendance_date = ${String(row.attendanceDate)}`;
+    data.note = notes[0]?.note ?? "";
+  }
+  await appendChange(
+    tx,
+    {
+      entity: LEGACY_SYNC_ENTITY_MAP[entity],
+      operation,
+      data,
+      actorId: device.ownerId,
+      deviceId: device.id,
+      origin: "legacy_sync",
+    },
+    { captureEnabled: true },
+  );
+}
+
 export async function syncDesktopDevice(sql: Sql, device: { id: string; ownerId: string; ownerName: string; ownerRole: string }, rawChanges: unknown) {
   if (!Array.isArray(rawChanges) || rawChanges.length > 2_000) throw new Error("A sync batch may contain no more than 2,000 changes.");
   const changes = rawChanges.map(normalizeChange);
@@ -462,6 +503,9 @@ export async function syncDesktopDevice(sql: Sql, device: { id: string; ownerId:
     const baselineMap = new Map(baselines.map((row) => [`${row.entity}\u0000${row.key}`, row.hash.trim()]));
     const conflicts: DesktopSyncConflict[] = [];
     const applied: Array<{ entity: DesktopSyncEntity; key: string; hash: string | null }> = [];
+    // Checked once per batch inside the transaction. When the env switch is
+    // unset (default) this performs no query and capture stays off.
+    const captureEnabled = await isNativeSyncCaptureEnabled(tx);
 
     for (const change of changes) {
       const combined = `${change.entity}\u0000${change.key}`;
@@ -505,6 +549,14 @@ export async function syncDesktopDevice(sql: Sql, device: { id: string; ownerId:
 
       if (change.deleted) {
         await deleteSyncRow(tx, change.entity, change.key);
+        if (captureEnabled) {
+          const parts = parseRecordKey(change.entity, change.key);
+          const keyRow: SyncRecord = {};
+          KEY_FIELDS[change.entity].forEach((fieldName, index) => {
+            keyRow[fieldName] = parts[index];
+          });
+          await captureLegacySyncChange(tx, device, change.entity, "delete", keyRow);
+        }
         currentRows.delete(combined);
         baselineMap.delete(combined);
         await tx`delete from desktop_sync_baselines where device_id=${device.id} and entity_type=${change.entity} and record_key=${change.key}`;
@@ -521,6 +573,9 @@ export async function syncDesktopDevice(sql: Sql, device: { id: string; ownerId:
           const subject = await tx<{ name: string }>`select name from subjects where id=${String(row.subjectId)}`;
           await tx`insert into mark_audit_log (id, actor_id, actor_name, actor_role, action, source, learner_id, learner_name, subject_id, subject_name, exam_id, year_id, term_id, old_score, new_score, reason)
             values (${makeId("mka")}, ${device.ownerId}, ${device.ownerName}, ${device.ownerRole}, ${old ? "edited" : "entered"}, 'offline-sync', ${String(row.learnerId)}, ${learner[0]?.full_name ?? ""}, ${String(row.subjectId)}, ${subject[0]?.name ?? ""}, ${String(row.examId)}, ${String(row.yearId)}, ${String(row.termId)}, ${old ? Number(old.score) : null}, ${Number(row.score)}, 'Synchronized from an authorized enrolled Android device')`;
+        }
+        if (captureEnabled) {
+          await captureLegacySyncChange(tx, device, change.entity, "upsert", row);
         }
       }
       applied.push({ entity: change.entity, key: change.key, hash: incomingHash });
