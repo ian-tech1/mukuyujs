@@ -9,3 +9,12 @@ desktop-migrations/
 .env
 .env.*
 !.env.example
+
+# Archives must never be committed (may contain credentials/backups).
+# No tracked archive is required by build/scripts/workflows.
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.7z
+*.rar
