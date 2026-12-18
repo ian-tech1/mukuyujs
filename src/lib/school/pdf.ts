@@ -1398,7 +1398,7 @@ export async function downloadMeritListPdf(options: {
         portraitSideAnalyticsRendered = true;
       }
     }
-    let subjectTableBottom: number | null = analyticsSideTableBottom;
+    let subjectTableBottom: number | null = portraitSideAnalyticsRendered ? pageH : analyticsSideTableBottom;
     doc.setFontSize(7.5);
     const insightLineHeight = 3.5;
     const mainInsights = sideInsights.length ? a.insights.slice(0, -sideInsights.length) : a.insights;
