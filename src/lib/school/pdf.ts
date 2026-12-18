@@ -1457,31 +1457,34 @@ export async function downloadMeritListPdf(options: {
         offset += lineCount;
       }
     }
-    if (portraitSideAnalyticsRendered && portraitLeaderInsights.length) {
+    const portraitSubjectLeaderInsights = portraitLeaderInsights.filter((item) => /^Best /.test(item.label) && !/^(Best boy|Best girl|Best student|Best assessment)/i.test(item.label));
+    if (portraitSideAnalyticsRendered && portraitSubjectLeaderInsights.length) {
       let leaderY = portraitSideAnalyticsBottom + 7;
       const leaderWidth = sideColumnWidth;
-      const leaderLines = (text: string) => doc.splitTextToSize(text, leaderWidth) as string[];
       if (leaderY + 6 < pageH - 8) {
         doc.setFont("helvetica", "bold");
-        doc.setFontSize(6.6);
+        doc.setFontSize(6.2);
         doc.setTextColor(14, 42, 74);
         doc.text("SUBJECT LEADERS", subjectColumnX, leaderY);
         leaderY += 4;
-        for (const item of portraitLeaderInsights) {
-          const labelLines = leaderLines(item.label.toUpperCase());
-          const valueLines = leaderLines(item.value);
-          const detailLines = leaderLines(item.detail);
-          const lineCount = Math.max(labelLines.length, valueLines.length, detailLines.length, 1);
-          if (leaderY + lineCount * 2.6 + 2 > pageH - 8) break;
+        const columnGap = 2;
+        const columnWidth = (leaderWidth - columnGap) / 2;
+        const rowHeight = 5.6;
+        portraitSubjectLeaderInsights.forEach((item, index) => {
+          const column = index % 2;
+          if (column === 0 && leaderY + rowHeight > pageH - 8) return;
+          const cellX = subjectColumnX + column * (columnWidth + columnGap);
+          const label = item.label.replace(/^Best\s+/i, "").toUpperCase();
           doc.setFont("helvetica", "bold");
-          doc.setFontSize(5.4);
           doc.setTextColor(25, 35, 48);
-          doc.text(labelLines, subjectColumnX, leaderY);
-          doc.text(valueLines, subjectColumnX + 30, leaderY);
+          drawFittedPdfText(doc, label, cellX, leaderY, columnWidth, 4.1, 3.1);
           doc.setFont("helvetica", "normal");
           doc.setTextColor(40, 40, 40);
-          doc.text(detailLines, subjectColumnX, leaderY + lineCount * 2.6);
-          leaderY += lineCount * 2.6 + 2.2;
+          drawFittedPdfText(doc, item.value, cellX, leaderY + 2.5, columnWidth, 4.1, 3.1);
+          if (column === 1 || index === portraitSubjectLeaderInsights.length - 1) leaderY += rowHeight;
+        });
+        if (leaderY > pageH - 8) {
+          doc.setTextColor(20, 20, 20);
         }
       }
     }
