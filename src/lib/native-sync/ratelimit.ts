@@ -28,7 +28,10 @@ export const NATIVE_RATE_LIMITS = {
   refresh: { limit: 10, windowMs: 60 * 60 * 1000 },
   me: { limit: 60, windowMs: 60 * 1000 },
   devices: { limit: 30, windowMs: 60 * 1000 },
-  bootstrap: { limit: 10, windowMs: 60 * 60 * 1000 },
+  // Bootstrap starts only (resumed pages are free). 30/hr: a run that hits
+  // a count mismatch / rescope must be able to restart promptly instead of
+  // being trapped by the limiter for the rest of the hour.
+  bootstrap: { limit: 30, windowMs: 60 * 60 * 1000 },
   pull: { limit: 60, windowMs: 60 * 1000 },
   checkpoint: { limit: 60, windowMs: 60 * 1000 },
   push: { limit: 30, windowMs: 60 * 1000 },
