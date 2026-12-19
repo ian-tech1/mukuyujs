@@ -36,8 +36,9 @@ import {
  *   regression. Audit tables are never pruned here.
  *
  * Seeding and repair write sync state, so both fail closed unless capture
- * is enabled (env switch AND `native_sync_settings.sync_enabled`), exactly
- * like capture itself. Pruning and report-only reconciliation are explicit
+ * is enabled (`native_sync_settings.sync_enabled` on and the
+ * `NATIVE_SYNC_ENABLED=false` kill switch not set), exactly like capture
+ * itself. Pruning and report-only reconciliation are explicit
  * admin/cron actions and do not require the flags, so retention can still
  * run after sync is switched off.
  */
@@ -66,7 +67,7 @@ function entityNames(options: MaintenanceOptions): string[] {
 async function requireCaptureEnabled(sql: Sql, env: MaintenanceEnv | undefined): Promise<void> {
   if (!(await isNativeSyncCaptureEnabled(sql, env))) {
     throw new Error(
-      "Native sync capture is not enabled (NATIVE_SYNC_ENABLED and native_sync_settings.sync_enabled must both be on); seeding/repair refused.",
+      "Native sync capture is not enabled (turn on offline sync in Settings, and make sure NATIVE_SYNC_ENABLED is not set to false); seeding/repair refused.",
     );
   }
 }
@@ -97,24 +98,22 @@ export async function seedNativeSyncRowState(
       entity === "guardian_contacts"
         ? await learnerScopeMap(sql, rows.map((row) => String(row.learnerId ?? "")))
         : null;
+    // Batched multi-row inserts: seeding runs inside the super admin's
+    // one "Enable offline sync" tap, so it must finish well within a
+    // server-function timeout even for a whole school of rows.
     let count = 0;
-    for (const row of rows) {
-      const key = entityKeyFor(entity, row);
-      const scope = {
-        ...extractScope(entity, row),
-        ...(guardianScopes?.get(String(row.learnerId ?? "")) ?? {}),
-      };
-      const inserted = await sql.query<{ entity_key: string }>(
-        `insert into native_sync_row_state
-           (entity_type, entity_key, school_id, version, row_hash, last_seq,
-            deleted_at, learner_id, grade_id, stream_id, subject_id,
-            owner_user_id, audience, updated_at)
-         values ($1, $2, 1, 1, $3, null, null, $4, $5, $6, $7, $8, $9, now())
-         on conflict (entity_type, entity_key) do nothing
-         returning entity_key`,
-        [
+    const SEED_BATCH = 500;
+    for (let start = 0; start < rows.length; start += SEED_BATCH) {
+      const batch = rows.slice(start, start + SEED_BATCH);
+      const params: unknown[] = [];
+      const tuples = batch.map((row) => {
+        const scope = {
+          ...extractScope(entity, row),
+          ...(guardianScopes?.get(String(row.learnerId ?? "")) ?? {}),
+        };
+        params.push(
           entity,
-          key,
+          entityKeyFor(entity, row),
           nativeSyncRowHash(entity, row),
           scope.learnerId,
           scope.gradeId,
@@ -122,10 +121,22 @@ export async function seedNativeSyncRowState(
           scope.subjectId,
           scope.ownerUserId,
           scope.audience,
-        ],
+        );
+        const base = params.length - 9;
+        return `($${base + 1}, $${base + 2}, 1, 1, $${base + 3}, null, null, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8}, $${base + 9}, now())`;
+      });
+      const inserted = await sql.query<{ entity_key: string }>(
+        `insert into native_sync_row_state
+           (entity_type, entity_key, school_id, version, row_hash, last_seq,
+            deleted_at, learner_id, grade_id, stream_id, subject_id,
+            owner_user_id, audience, updated_at)
+         values ${tuples.join(", ")}
+         on conflict (entity_type, entity_key) do nothing
+         returning entity_key`,
+        params,
       );
-      if (inserted[0]) count += 1;
-      else alreadyPresent += 1;
+      count += inserted.length;
+      alreadyPresent += batch.length - inserted.length;
     }
     seeded[entity] = count;
     totalSeeded += count;

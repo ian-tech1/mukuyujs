@@ -26,6 +26,7 @@ import {
   NATIVE_SYNC_PROTOCOL_VERSION,
   NATIVE_SYNC_REGISTRY_VERSION,
   canonicalJson,
+  nativeSyncEnvKillSwitch,
 } from "../school/sync-registry.ts";
 import { NativeSyncError, deviceTokenInvalid, syncDisabled, validationError } from "./errors.ts";
 import { checkNativeRateLimit } from "./ratelimit.ts";
@@ -43,10 +44,13 @@ import { checkNativeRateLimit } from "./ratelimit.ts";
  * the shared S2 `actor.ts` on every request, never from token-embedded
  * claims, so role/privilege/deputy changes bite on the next sync.
  *
- * Everything is flag-gated OFF by default: enrolment requires BOTH
- * `NATIVE_SYNC_ENABLED=true` in the environment AND
+ * Everything is OFF by default: enrolment requires
  * `native_sync_settings.sync_enabled`, plus the per-role enrolment flag
- * (seeded off for teacher/parent/student in migration 0063). On top of
+ * (seeded off for teacher/parent/student in migration 0063), both switched
+ * on by the super admin in the portal (Settings → Offline sync).
+ * `NATIVE_SYNC_ENABLED` is only an incident kill switch: `=false` disables
+ * everything regardless of the database settings, while unset/`true` lets
+ * the database settings govern. On top of
  * that, `enrolment_test_accounts_only` (migration 0064, default TRUE)
  * restricts enrolment and device sync to explicitly designated test
  * accounts, so acceptance testing can run while real teacher/parent/
@@ -108,8 +112,12 @@ export function nativeSyncSecret(env: NativeSyncEnv = process.env): string {
 }
 
 export interface NativeSyncSettings {
-  /** Effective switch: environment AND database settings both on. */
+  /** Effective switch: database on and env kill switch not set. */
   syncEnabled: boolean;
+  /** Raw `native_sync_settings.sync_enabled` value (false if row absent). */
+  dbSyncEnabled: boolean;
+  /** True only when `NATIVE_SYNC_ENABLED=false` forces sync off. */
+  envKillSwitch: boolean;
   /** Raw per-role flags from `native_sync_settings`. */
   enrolmentFlags: Record<Role, boolean>;
   /** Effective enrolment per role (sync switch AND role flag). */
@@ -126,7 +134,10 @@ export interface NativeSyncSettings {
   changeLogRetentionDays: number;
 }
 
-const CLOSED_SETTINGS: Omit<NativeSyncSettings, "syncEnabled" | "enrolment"> = {
+const CLOSED_SETTINGS: Omit<
+  NativeSyncSettings,
+  "syncEnabled" | "dbSyncEnabled" | "envKillSwitch" | "enrolment"
+> = {
   // Fail closed: a missing settings table/row/column (pre-0064 database)
   // means test-accounts-only, never open enrolment.
   enrolmentTestAccountsOnly: true,
@@ -154,7 +165,7 @@ export async function loadNativeSyncSettings(
   sql: Sql,
   env: NativeSyncEnv = process.env,
 ): Promise<NativeSyncSettings> {
-  const envEnabled = env.NATIVE_SYNC_ENABLED === "true";
+  const envKillSwitch = nativeSyncEnvKillSwitch(env);
   let base = CLOSED_SETTINGS;
   let dbEnabled = false;
   try {
@@ -205,14 +216,14 @@ export async function loadNativeSyncSettings(
     dbEnabled = false;
     base = CLOSED_SETTINGS;
   }
-  const syncEnabled = envEnabled && dbEnabled;
+  const syncEnabled = !envKillSwitch && dbEnabled;
   const enrolment = Object.fromEntries(
     (Object.keys(base.enrolmentFlags) as Role[]).map((role) => [
       role,
       syncEnabled && base.enrolmentFlags[role],
     ]),
   ) as Record<Role, boolean>;
-  return { ...base, syncEnabled, enrolment };
+  return { ...base, syncEnabled, dbSyncEnabled: dbEnabled, envKillSwitch, enrolment };
 }
 
 export function requireSyncEnabled(settings: NativeSyncSettings): void {

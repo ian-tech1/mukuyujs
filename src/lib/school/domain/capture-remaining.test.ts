@@ -42,6 +42,7 @@ function pgliteSql(pg: PGlite): Sql {
 }
 
 const ENV_ON = { NATIVE_SYNC_ENABLED: "true" };
+const ENV_KILL = { NATIVE_SYNC_ENABLED: "false" };
 const CTX = { actorId: "usr_admin_test", origin: "web" as const };
 
 async function setup(syncEnabled = true) {
@@ -270,7 +271,7 @@ test("credential-only user writes are hash-unchanged no-ops once seeded", async 
   }
 });
 
-test("flag off: remaining-entity writes run unwrapped and capture nothing", async () => {
+test("kill switch on: remaining-entity writes run unwrapped and capture nothing", async () => {
   const { pg, sql } = await setup(true);
   try {
     let sawTransaction = false;
@@ -279,17 +280,17 @@ test("flag off: remaining-entity writes run unwrapped and capture nothing", asyn
       assert.equal(capture, false);
       await tx`insert into subjects (id, name, short_name, sort) values ('sub_1', 'MATHEMATICS', 'MATH', 1)`;
       await captureRowAfterWrite(tx, capture, "subjects", ["sub_1"], CTX);
-    }, {});
+    }, ENV_KILL);
     assert.equal(sawTransaction, false);
     assert.deepEqual(await log(sql), []);
     assert.equal((await sql.query("select id from subjects")).length, 1);
     // Existing-transaction variant still transacts (atomicity preserved)
-    // but captures nothing while the env switch is off.
+    // but captures nothing while the kill switch is on.
     await withExistingTransactionCapture(sql, async (tx, capture) => {
       assert.equal(capture, false);
       await tx`insert into exams (id, name, code, sort) values ('exm_1', 'CAT 1', 'cat1', 1)`;
       await captureRowAfterWrite(tx, capture, "exams", ["exm_1"], CTX);
-    }, {});
+    }, ENV_KILL);
     assert.deepEqual(await log(sql), []);
     assert.equal((await sql.query("select id from exams")).length, 1);
   } finally {

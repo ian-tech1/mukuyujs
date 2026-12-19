@@ -129,8 +129,12 @@ test("seeding creates version-1 row state with no change-log rows and is idempot
         status: "recorded",
       }),
     );
-    const second = await seedNativeSyncRowState(sql, { env: ENV_ON });
+    const second = await seedNativeSyncRowState(sql, { env: {} });
     assert.equal(second.totalSeeded, 0);
+    await assert.rejects(
+      seedNativeSyncRowState(sql, { env: { NATIVE_SYNC_ENABLED: "false" } }),
+      /not enabled/,
+    );
     assert.equal(second.alreadyPresent, 3);
     // Clean state reconciles with zero drift.
     const report = await reconcileNativeSyncRowState(sql, { env: ENV_ON });

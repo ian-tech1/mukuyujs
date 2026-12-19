@@ -42,7 +42,8 @@ function pgliteSql(pg: PGlite): Sql {
   return make(pg as never);
 }
 
-const ENV_ON = { NATIVE_SYNC_ENABLED: "true" };
+const ENV_UNSET = {};
+const ENV_KILL = { NATIVE_SYNC_ENABLED: "false" };
 
 async function setup(syncEnabled: boolean): Promise<{ pg: PGlite; sql: Sql }> {
   const pg = new PGlite();
@@ -115,7 +116,7 @@ async function changeLog(sql: Sql) {
   );
 }
 
-test("flag off: withSyncCapture runs unwrapped, helpers query nothing, no log rows", async () => {
+test("kill switch on: withSyncCapture runs unwrapped, helpers query nothing, no log rows", async () => {
   const { pg, sql } = await setup(true);
   try {
     let sawTransaction = false;
@@ -133,10 +134,10 @@ test("flag off: withSyncCapture runs unwrapped, helpers query nothing, no log ro
         assert.deepEqual(await snapshotSyncRows(tx, capture, "marks", "learner_id = $1", ["lrn_test1"]), []);
         return "done";
       },
-      {},
+      ENV_KILL,
     );
     assert.equal(result, "done");
-    assert.equal(sawTransaction, false, "flag-off path must not open a transaction");
+    assert.equal(sawTransaction, false, "kill-switch path must not open a transaction");
     assert.deepEqual(await changeLog(sql), []);
     const marks = await sql.query("select score from marks");
     assert.equal(marks.length, 1, "domain write still happened exactly as before");
@@ -145,7 +146,7 @@ test("flag off: withSyncCapture runs unwrapped, helpers query nothing, no log ro
   }
 });
 
-test("env on but settings off: write commits, capture stays silent", async () => {
+test("env unset but database settings off: write commits, capture stays silent", async () => {
   const { pg, sql } = await setup(false);
   try {
     await withSyncCapture(
@@ -158,7 +159,7 @@ test("env on but settings off: write commits, capture stays silent", async () =>
           origin: "web",
         });
       },
-      ENV_ON,
+      ENV_UNSET,
     );
     assert.deepEqual(await changeLog(sql), []);
     const rows = await sql.query<{ roll: number }>("select roll from learners where id = 'lrn_test1'");
@@ -168,7 +169,7 @@ test("env on but settings off: write commits, capture stays silent", async () =>
   }
 });
 
-test("capture on: mark/learner/attendance writes log allow-listed payloads in the same transaction", async () => {
+test("database on, env unset: mark/learner/attendance writes log allow-listed payloads in the same transaction", async () => {
   const { pg, sql } = await setup(true);
   try {
     await withSyncCapture(
@@ -193,7 +194,7 @@ test("capture on: mark/learner/attendance writes log allow-listed payloads in th
           origin: "web",
         });
       },
-      ENV_ON,
+      ENV_UNSET,
     );
     const log = await changeLog(sql);
     assert.deepEqual(
@@ -222,7 +223,7 @@ test("capture on: mark/learner/attendance writes log allow-listed payloads in th
           origin: "web",
         });
       },
-      ENV_ON,
+      ENV_UNSET,
     );
     assert.equal((await changeLog(sql)).length, 3);
   } finally {
@@ -245,7 +246,7 @@ test("capture failure rolls back the domain write (same transaction)", async () 
           });
           throw new Error("simulated failure after capture");
         },
-        ENV_ON,
+        ENV_UNSET,
       ),
       /simulated failure/,
     );
@@ -286,7 +287,7 @@ test("bulk delete snapshots keep tombstone scope; deleteIfMissing false never to
         );
         assert.equal(missing, null);
       },
-      ENV_ON,
+      ENV_UNSET,
     );
     const log = await changeLog(sql);
     assert.equal(log.length, 2);
@@ -303,7 +304,7 @@ test("bulk delete snapshots keep tombstone scope; deleteIfMissing false never to
   }
 });
 
-test("restore epoch bump: marker, retention floor, device reset, audit; flag-off no-op", async () => {
+test("restore epoch bump: marker, retention floor, device reset, audit; kill-switch no-op", async () => {
   const { pg, sql } = await setup(true);
   try {
     await sql.query(
@@ -312,13 +313,13 @@ test("restore epoch bump: marker, retention floor, device reset, audit; flag-off
     const off = await withSyncCapture(
       sql,
       (tx, capture) => bumpSyncEpochAfterRestore(tx, capture, { id: "usr_test", fullName: "Test Admin", role: "super_admin" }),
-      {},
+      ENV_KILL,
     );
     assert.equal(off, null);
     const epoch = await withSyncCapture(
       sql,
       (tx, capture) => bumpSyncEpochAfterRestore(tx, capture, { id: "usr_test", fullName: "Test Admin", role: "super_admin" }),
-      ENV_ON,
+      ENV_UNSET,
     );
     assert.equal(epoch, 2);
     const state = await sql.query<{ epoch: number | string; min_available_seq: number | string }>(

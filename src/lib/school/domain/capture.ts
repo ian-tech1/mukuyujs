@@ -5,6 +5,7 @@ import {
   entityKeyFor,
   getSyncEntity,
   isNativeSyncCaptureEnabled,
+  nativeSyncEnvKillSwitch,
   type AppendChangeResult,
   type SyncOrigin,
 } from "../sync-registry.ts";
@@ -29,16 +30,19 @@ import {
  * `sync-registry.test.ts` keeps the direct-write baseline at zero, with
  * only the documented restore-epoch and legacy-helper exceptions.
  *
- * Flag behaviour (enrolment/sync flags stay OFF in production):
- * - `NATIVE_SYNC_ENABLED` unset/not "true" (the default): `withSyncCapture`
- *   runs the work directly on the caller's `sql` with no transaction and no
- *   extra queries, and every capture helper is a no-op. Web behaviour is
- *   byte-for-byte the pre-S6 statements.
- * - Env switch on: the write section runs in one transaction and capture is
- *   enabled only if `native_sync_settings.sync_enabled` is also true,
- *   checked inside that transaction so a flag flip cannot split a domain
- *   write from its capture. Atomicity of the wrapped section is the only
- *   behaviour change in this state, and it is deliberate.
+ * Flag behaviour (sync stays OFF until the super admin enables it in the
+ * portal; `NATIVE_SYNC_ENABLED` is only an incident kill switch):
+ * - Kill switch on (`NATIVE_SYNC_ENABLED=false`): `withSyncCapture` runs
+ *   the work directly on the caller's `sql` with no transaction and no
+ *   extra queries, and every capture helper is a no-op.
+ * - Otherwise (env unset/`true`): the write section runs in one
+ *   transaction and capture is enabled only if
+ *   `native_sync_settings.sync_enabled` is true, checked inside that
+ *   transaction so the super admin flipping the portal switch cannot
+ *   split a domain write from its capture. While the database switch is
+ *   off the only change is that atomicity (plus one settings read), which
+ *   is deliberate: it is what lets one portal tap turn capture on with no
+ *   environment change or redeploy.
  *
  * Table/column identifiers interpolated into SQL below come only from the
  * static sync registry, never from request input; values are parameterised.
@@ -54,29 +58,29 @@ export interface CaptureContext {
 export type CaptureEnv = Record<string, string | undefined>;
 
 /**
- * Run a web write section with same-transaction capture when the env switch
- * is on; otherwise run it exactly as before (no transaction, no queries).
- * `work` receives the SQL handle to write through and whether capture is
- * enabled, and must pass both to the capture helpers. Call this on the root
- * `sql` handle only — transaction handles have no nested `transaction`.
+ * Run a web write section with same-transaction capture governed by the
+ * database settings; with the env kill switch on, run it exactly as
+ * before (no transaction, no queries). `work` receives the SQL handle to
+ * write through and whether capture is enabled, and must pass both to the
+ * capture helpers. Call this on the root `sql` handle only — transaction
+ * handles have no nested `transaction`.
  */
 export async function withSyncCapture<T>(
   sql: Sql,
   work: (tx: Sql, captureEnabled: boolean) => Promise<T>,
   env: CaptureEnv = process.env,
 ): Promise<T> {
-  if (env.NATIVE_SYNC_ENABLED !== "true") return work(sql, false);
+  if (nativeSyncEnvKillSwitch(env)) return work(sql, false);
   return sql.transaction(async (tx) =>
     work(tx, await isNativeSyncCaptureEnabled(tx, env)),
   );
 }
 
 /**
- * Run a write section that must stay in one transaction even while the
- * env switch is off (handlers that already transacted before capture
- * existed, e.g. parent-code verification, user deletion, attendance).
- * Flag-off behaviour is exactly the pre-capture transaction; flag-on adds
- * the capture-enabled check inside that same transaction.
+ * Run a write section that must stay in one transaction regardless
+ * (handlers that already transacted before capture existed, e.g.
+ * parent-code verification, user deletion, attendance). The
+ * capture-enabled check runs inside that same transaction.
  */
 export async function withExistingTransactionCapture<T>(
   sql: Sql,
@@ -91,7 +95,7 @@ export async function withExistingTransactionCapture<T>(
 /**
  * Capture-enabled check for handlers that already run inside a transaction
  * (for example the legacy offline-sync batch). No query is made while the
- * env switch is off.
+ * env kill switch is on.
  */
 export async function syncCaptureEnabled(
   tx: Sql,

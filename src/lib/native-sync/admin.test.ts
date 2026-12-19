@@ -147,8 +147,10 @@ test("overview is super-admin only and leaks no token/installation hashes or pay
         role,
       );
     }
-    const overview = await getNativeSyncAdminOverview(sql, actor("super_admin"), ENV_ON);
+    const overview = await getNativeSyncAdminOverview(sql, actor("super_admin"), {});
     assert.equal(overview.settings.syncEnabled, false, "production default stays off");
+    assert.equal(overview.settings.dbSyncEnabled, false);
+    assert.equal(overview.settings.envKillSwitch, false);
     assert.equal(overview.settings.enrolmentTestAccountsOnly, true);
     assert.equal(overview.state.epoch, 2);
     assert.equal(overview.state.minAvailableSeq, 5);
@@ -230,13 +232,25 @@ test("settings patch changes only named fields, validates, and audits", async ()
       updateNativeSyncSettings(sql, sa, { changeLogRetentionDays: 0 }, ENV_ON),
       /between 1 and 3650/,
     );
+    // The one portal tap: env unset, database settings govern.
     const overview = await updateNativeSyncSettings(
       sql,
       sa,
       { syncEnabled: true, enrolment: { teacher: true } },
-      ENV_ON,
+      {},
     );
     assert.equal(overview.settings.syncEnabled, true);
+    assert.equal(overview.settings.dbSyncEnabled, true);
+    assert.equal(overview.settings.envKillSwitch, false);
+    // The kill switch still overrides the database switch in the overview
+    // the portal renders, so the card can warn instead of claiming "on".
+    const killed = await getNativeSyncAdminOverview(sql, sa, {
+      NATIVE_SYNC_ENABLED: "false",
+    });
+    assert.equal(killed.settings.dbSyncEnabled, true);
+    assert.equal(killed.settings.envKillSwitch, true);
+    assert.equal(killed.settings.syncEnabled, false);
+    assert.equal(killed.settings.enrolment.teacher, false);
     assert.equal(overview.settings.enrolment.teacher, true);
     assert.equal(
       overview.settings.enrolmentTestAccountsOnly,

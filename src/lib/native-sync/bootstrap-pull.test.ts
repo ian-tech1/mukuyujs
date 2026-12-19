@@ -48,7 +48,7 @@ const ENV_ON = {
   SESSION_SECRET: "test-only-session-secret",
   NODE_ENV: "test",
 };
-const ENV_OFF = { SESSION_SECRET: "test-only-session-secret", NODE_ENV: "test" };
+const ENV_KILL = { SESSION_SECRET: "test-only-session-secret", NODE_ENV: "test" , NATIVE_SYNC_ENABLED: "false" };
 
 const TYPE_SQL: Record<string, string> = {
   string: "text",
@@ -535,19 +535,19 @@ test("checkpoint acks monotonically and rejects regression", async () => {
   }
 });
 
-test("bootstrap/pull/checkpoint are flag-gated off by default", async () => {
+test("bootstrap/pull/checkpoint close under the env kill switch", async () => {
   const { pg, sql, tokens } = await setup();
   try {
     await assert.rejects(
-      nativeBootstrap(sql, tokens.parent, {}, { env: ENV_OFF }),
+      nativeBootstrap(sql, tokens.parent, {}, { env: ENV_KILL }),
       (error: unknown) => codeOf(error) === "SYNC_DISABLED",
     );
     await assert.rejects(
-      nativePull(sql, tokens.parent, { sinceSeq: 0 }, { env: ENV_OFF }),
+      nativePull(sql, tokens.parent, { sinceSeq: 0 }, { env: ENV_KILL }),
       (error: unknown) => codeOf(error) === "SYNC_DISABLED",
     );
     await assert.rejects(
-      nativeCheckpoint(sql, tokens.parent, { epoch: 1, appliedSeq: 0 }, { env: ENV_OFF }),
+      nativeCheckpoint(sql, tokens.parent, { epoch: 1, appliedSeq: 0 }, { env: ENV_KILL }),
       (error: unknown) => codeOf(error) === "SYNC_DISABLED",
     );
   } finally {
