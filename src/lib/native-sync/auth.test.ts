@@ -247,7 +247,9 @@ test("teacher/parent/student enrolment stays closed until their flag opens", asy
     for (const email of ["teacher@example.test", "parent@example.test", "student@example.test"]) {
       await assert.rejects(
         nativeLogin(sql, loginInput(email), { env: ENV_ON }),
-        (error: unknown) => codeOf(error) === "ENROLMENT_CLOSED_FOR_ROLE",
+        (error: unknown) =>
+          codeOf(error) === "ENROLMENT_CLOSED_FOR_ROLE" &&
+          (error as NativeSyncError).status === 403,
         email,
       );
     }
@@ -300,14 +302,15 @@ test("super admin enrols; token resolves a fresh actor; grant is signed", async 
   }
 });
 
-test("wrong password, unknown email and disabled account are indistinguishable", async () => {
+test("wrong password and unknown email are generic; disabled is distinct only after a correct password", async () => {
   const { pg, sql } = await setup();
   try {
     await enableSync(sql, ["teacher"]);
     for (const input of [
       loginInput("sa@example.test", { password: "wrong-test-password" }),
       loginInput("nobody@example.test"),
-      loginInput("disabled@example.test"),
+      // Disabled account + wrong password: still generic, nothing leaks.
+      loginInput("disabled@example.test", { password: "wrong-test-password" }),
     ]) {
       await assert.rejects(
         nativeLogin(sql, input, { env: ENV_ON, ip: "203.0.113.9" }),
@@ -316,16 +319,67 @@ test("wrong password, unknown email and disabled account are indistinguishable",
           (error as NativeSyncError).status === 401,
       );
     }
+    // Disabled account + correct password: distinct code, as in the portal.
+    await assert.rejects(
+      nativeLogin(sql, loginInput("disabled@example.test"), {
+        env: ENV_ON,
+        ip: "203.0.113.9",
+      }),
+      (error: unknown) =>
+        codeOf(error) === "ACCOUNT_DISABLED" &&
+        (error as NativeSyncError).status === 403,
+    );
+    assert.equal((await sql.query("select id from native_devices")).length, 0);
     const events = await sql.query<{ event_type: string; detail: { reason: string } }>(
       "select event_type, detail from native_device_events order by id",
     );
-    assert.equal(events.length, 3);
+    assert.equal(events.length, 4);
     assert.ok(events.every((e) => e.event_type === "login_failed"));
-    assert.ok(events.every((e) => e.detail.reason === "invalid_credentials"));
+    assert.deepEqual(
+      events.map((e) => e.detail.reason),
+      [
+        "invalid_credentials",
+        "invalid_credentials",
+        "invalid_credentials",
+        "account_disabled",
+      ],
+    );
     // Shared login limiter counted the failures (hashed keys only).
     const limits = await sql.query<{ key: string }>("select key from login_attempt_limits");
     assert.ok(limits.length >= 2);
     assert.ok(limits.every((row) => !row.key.includes("@")));
+  } finally {
+    await pg.close();
+  }
+});
+
+test("repeated wrong passwords lock native login with RATE_LIMITED", async () => {
+  const { pg, sql } = await setup();
+  try {
+    await enableSync(sql, ["teacher"]);
+    // Account limit is 5 failures / 15 minutes (shared with the portal).
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await assert.rejects(
+        nativeLogin(
+          sql,
+          loginInput("teacher@example.test", { password: "wrong-test-password" }),
+          { env: ENV_ON, ip: "203.0.113.10" },
+        ),
+        (error: unknown) => codeOf(error) === "INVALID_CREDENTIALS",
+      );
+    }
+    // Even the correct password is refused while locked, with retry-after.
+    await assert.rejects(
+      nativeLogin(sql, loginInput("teacher@example.test"), {
+        env: ENV_ON,
+        ip: "203.0.113.10",
+      }),
+      (error: unknown) =>
+        codeOf(error) === "RATE_LIMITED" &&
+        (error as NativeSyncError).status === 429 &&
+        ((error as NativeSyncError).retryAfterSeconds ?? 0) > 0,
+    );
+    assert.equal((await sql.query("select id from native_devices")).length, 0);
   } finally {
     await pg.close();
   }

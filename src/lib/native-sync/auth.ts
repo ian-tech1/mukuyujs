@@ -896,7 +896,7 @@ async function requireTestAccountIfGated(
     role: actor.role,
   });
   throw new NativeSyncError(
-    "ENROLMENT_CLOSED_FOR_ROLE",
+    "ENROLMENT_TEST_ACCOUNTS_ONLY",
     "Offline access is currently open only to designated test accounts. Please contact the school office.",
   );
 }
@@ -960,9 +960,10 @@ export async function nativeLogin(
     parsed.password,
     userRow?.password_hash ?? DUMMY_PASSWORD_HASH,
   );
-  const actor = userRow ? actorFromUserRow(userRow) : null;
-  if (!userRow || !passwordOk || !actor) {
-    // Unknown email, wrong password and disabled account are identical.
+  if (!userRow || !passwordOk) {
+    // Unknown email and wrong password are identical, including for a
+    // disabled account: nothing about the account leaks before the
+    // password verifies.
     await recordSharedLoginFailure(sql, guard);
     await auditDeviceEvent(sql, null, userRow?.id ?? null, "login_failed", {
       reason: "invalid_credentials",
@@ -971,6 +972,21 @@ export async function nativeLogin(
     throw new NativeSyncError(
       "INVALID_CREDENTIALS",
       "Email or password is not correct.",
+    );
+  }
+  const actor = actorFromUserRow(userRow);
+  if (!actor) {
+    // Password verified but the account is inactive. The portal login
+    // distinguishes this case, so native enrolment does too (and counts
+    // it against the shared login limiter, as the portal does).
+    await recordSharedLoginFailure(sql, guard);
+    await auditDeviceEvent(sql, null, userRow.id, "login_failed", {
+      reason: "account_disabled",
+      platform: parsed.platform,
+    });
+    throw new NativeSyncError(
+      "ACCOUNT_DISABLED",
+      "This account is disabled. Please contact the school office.",
     );
   }
   if (actor.mustChangePassword) {
