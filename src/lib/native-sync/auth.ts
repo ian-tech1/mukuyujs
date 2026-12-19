@@ -278,7 +278,8 @@ function versionHash(value: unknown): string {
  * Compute the actor's data scope and capability versions from fresh database
  * state (design §2.4). `dataScopeVersion` changes when anything that decides
  * which records may reach the device changes (role, linked/self learner,
- * assignments, deputy flag, family-results visibility); a mismatch on a
+ * assignments, deputy flag, family-results visibility, restrictive
+ * mark-control view flags); a mismatch on a
  * later sync forces purge-and-rebootstrap rather than incremental scope
  * diffing, which is provably leak-free at school data volumes.
  */
@@ -330,6 +331,29 @@ export async function loadActorScope(sql: Sql, actor: Me): Promise<ActorScope> {
     import: can(actor, "import"),
     calendar: can(actor, "calendar"),
   };
+  // Mark-control view flags decide which marks may reach admin/teacher
+  // devices (scope.ts), so restrictive flags are part of the data scope:
+  // toggling one changes the version and forces purge-and-rebootstrap
+  // instead of leaving now-hidden marks on the device. Only restrictions
+  // are hashed — a control row with every view flag on does not change
+  // anyone's scope, and devices enrolled before this was included keep
+  // their scope version (and any in-flight bootstrap) when nothing is
+  // restricted.
+  const markControlViewRestrictions = controlRows
+    .filter(
+      (row) =>
+        row.admins_can_view_marks === false ||
+        row.subject_teachers_can_view_marks === false ||
+        row.class_teachers_can_view_marks === false,
+    )
+    .map((row) => [
+      row.year_id,
+      row.term_id,
+      row.exam_id,
+      row.admins_can_view_marks ?? null,
+      row.subject_teachers_can_view_marks ?? null,
+      row.class_teachers_can_view_marks ?? null,
+    ]);
   const dataScopeVersion = versionHash({
     role: actor.role,
     learnerId: actor.learnerId,
@@ -337,6 +361,9 @@ export async function loadActorScope(sql: Sql, actor: Me): Promise<ActorScope> {
     assignments: assignments.map((a) => [a.kind, a.gradeId, a.streamId, a.subjectId]),
     isDeputy: actor.isDeputy,
     familyResultsView,
+    ...(markControlViewRestrictions.length > 0
+      ? { markControlViewRestrictions }
+      : {}),
   });
   const capabilityVersion = versionHash({
     role: actor.role,

@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { randomBytes, scryptSync } from "node:crypto";
+import { createHmac, randomBytes, scryptSync } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import type { Sql } from "../db.ts";
 import { SYNC_REGISTRY } from "../school/sync-registry.ts";
-import { nativeLogin } from "./auth.ts";
-import { nativeBootstrap, type BootstrapRow } from "./bootstrap.ts";
+import { nativeLogin, nativeSyncSecret } from "./auth.ts";
+import { bootstrapEntityOrder, nativeBootstrap, type BootstrapRow } from "./bootstrap.ts";
+import { NATIVE_RATE_LIMITS } from "./ratelimit.ts";
 import { NativeSyncError } from "./errors.ts";
 import { nativeCheckpoint, nativePull } from "./pull.ts";
 
@@ -354,6 +355,11 @@ test("bootstrap scope: admin whole school, marks gated by view flag; SA ungated"
       classTeachersCanEditLocked: false,
     });
     const adminAfter = await bootstrapAll(sql, tokens.admin);
+    // Restrictive mark-control view flags are part of the data scope.
+    const versionBefore = (await nativeBootstrap(sql, tokens.sa, { pageSize: 1 }, { env: ENV_ON })).dataScopeVersion;
+    await sql.query("update mark_controls set admins_can_view_marks = true");
+    const versionAfter = (await nativeBootstrap(sql, tokens.sa, { pageSize: 1 }, { env: ENV_ON })).dataScopeVersion;
+    assert.notEqual(versionBefore, versionAfter);
     assert.deepEqual(keysOf(adminAfter.rows, "marks"), []);
     const sa = await bootstrapAll(sql, tokens.sa);
     assert.equal(keysOf(sa.rows, "marks").length, 3);
@@ -553,4 +559,284 @@ test("bootstrap/pull/checkpoint close under the env kill switch", async () => {
   } finally {
     await pg.close();
   }
+});
+
+// ---------------------------------------------------------------------------
+// Bootstrap completeness hardening: never short-complete.
+// ---------------------------------------------------------------------------
+
+function detailsOf(error: unknown): Record<string, unknown> {
+  assert.ok(error instanceof NativeSyncError, String(error));
+  return error.details ?? {};
+}
+
+async function expectBootstrapError(
+  promise: Promise<unknown>,
+  code: string,
+): Promise<Record<string, unknown>> {
+  try {
+    await promise;
+  } catch (error) {
+    assert.equal(codeOf(error), code);
+    return detailsOf(error);
+  }
+  assert.fail(`expected ${code}`);
+}
+
+test("bootstrap start rejects duplicate and null entity keys", async () => {
+  const dup = await setup();
+  try {
+    await dup.insert("learners", {
+      id: "lrn_a", roll: 99, fullName: "Duplicate", gender: "F",
+      gradeId: "grd_1", streamId: "str_1", status: "active",
+      admissionNumber: "ADM-dup", cohortYear: "yr_1",
+    });
+    const details = await expectBootstrapError(
+      nativeBootstrap(dup.sql, dup.tokens.sa, {}, { env: ENV_ON }),
+      "INTERNAL",
+    );
+    assert.equal(details.entity, "learners");
+    assert.equal(details.reason, "duplicate_key");
+  } finally {
+    await dup.pg.close();
+  }
+
+  const nul = await setup();
+  try {
+    await nul.insert("learners", {
+      id: null, roll: 98, fullName: "No key", gender: "F",
+      gradeId: "grd_1", streamId: "str_1", status: "active",
+      admissionNumber: "ADM-null", cohortYear: "yr_1",
+    });
+    const details = await expectBootstrapError(
+      nativeBootstrap(nul.sql, nul.tokens.sa, {}, { env: ENV_ON }),
+      "INTERNAL",
+    );
+    assert.equal(details.entity, "learners");
+    assert.equal(details.reason, "null_key");
+  } finally {
+    await nul.pg.close();
+  }
+});
+
+test("bootstrap count mismatch on delete/insert between pages", async () => {
+  for (const mutate of ["delete", "insert"] as const) {
+    const { pg, sql, insert, tokens } = await setup();
+    try {
+      const first = await nativeBootstrap(sql, tokens.sa, { pageSize: 2 }, { env: ENV_ON });
+      assert.ok(first.nextCursor);
+      if (mutate === "delete") {
+        await sql.query("delete from learners where id = 'lrn_b'");
+      } else {
+        await insert("learners", {
+          id: "lrn_z", roll: 26, fullName: "Late", gender: "F",
+          gradeId: "grd_1", streamId: "str_1", status: "active",
+          admissionNumber: "ADM-z", cohortYear: "yr_1",
+        });
+      }
+      const details = await expectBootstrapError(
+        nativeBootstrap(sql, tokens.sa, { cursor: first.nextCursor, pageSize: 500 }, { env: ENV_ON }),
+        "REBOOTSTRAP_REQUIRED",
+      );
+      assert.equal(details.reason, "bootstrap_count_mismatch");
+      assert.equal(details.entity, "learners");
+      assert.equal(details.expected, 3);
+      assert.equal(details.received, mutate === "delete" ? 2 : 4);
+      const events = await sql.query<{ detail: { reason?: string } }>(
+        "select detail from native_device_events where event_type = 'rebootstrap_forced'",
+      );
+      assert.ok(events.some((e) => e.detail.reason === "bootstrap_count_mismatch"));
+    } finally {
+      await pg.close();
+    }
+  }
+});
+
+test("bootstrap poison row mid-run is a structured error naming the entity", async () => {
+  const { pg, sql, insert, tokens } = await setup();
+  try {
+    const first = await nativeBootstrap(sql, tokens.sa, { pageSize: 2 }, { env: ENV_ON });
+    await insert("learners", {
+      id: null, roll: 97, fullName: "Poison", gender: "F",
+      gradeId: "grd_1", streamId: "str_1", status: "active",
+      admissionNumber: "ADM-poison", cohortYear: "yr_1",
+    });
+    const details = await expectBootstrapError(
+      nativeBootstrap(sql, tokens.sa, { cursor: first.nextCursor, pageSize: 500 }, { env: ENV_ON }),
+      "INTERNAL",
+    );
+    assert.equal(details.entity, "learners");
+    assert.equal(details.reason, "row_serialisation_failed");
+  } finally {
+    await pg.close();
+  }
+});
+
+test("bootstrap byte cap counts UTF-8 bytes across entity boundaries", async () => {
+  const { pg, sql, tokens } = await setup();
+  try {
+    // ~48KB (UTF-8) grade names fill a page; ~60KB learner names then hit
+    // the cap on the first row of the learners entity, and mid-entity.
+    await sql.query(
+      `insert into grades (id, name, level, report_title)
+       select 'grd_big_' || g, repeat('😀', 12000), g, 'Big'
+         from generate_series(1, 20) as g`,
+    );
+    await sql.query(
+      `insert into learners (id, roll, full_name, gender, grade_id, stream_id, status, admission_number, cohort_year)
+       select 'lrn_big_' || lpad(g::text, 3, '0'), 100 + g, repeat('😀', 15000), 'F',
+              'grd_1', 'str_1', 'active', 'ADM-big-' || g, 'yr_1'
+         from generate_series(1, 40) as g`,
+    );
+    const rows: BootstrapRow[] = [];
+    let cursor: string | undefined;
+    let pages = 0;
+    for (;;) {
+      const result = await nativeBootstrap(sql, tokens.sa, { cursor, pageSize: 500 }, { env: ENV_ON });
+      pages += 1;
+      const pageBytes = result.rows.reduce(
+        (sum, row) => sum + Buffer.byteLength(JSON.stringify(row), "utf8"),
+        0,
+      );
+      assert.ok(pageBytes <= 1024 * 1024, `page ${pages} is ${pageBytes} bytes`);
+      rows.push(...result.rows);
+      if (result.complete) {
+        assert.equal(rows.length, Object.values(result.counts).reduce((a, b) => a + b, 0));
+        assert.equal(new Set(rows.map((r) => `${r.entity}|${r.key}`)).size, rows.length);
+        break;
+      }
+      cursor = result.nextCursor ?? undefined;
+      assert.ok(pages < 50);
+    }
+    assert.ok(pages >= 3, `expected byte-cap paging, got ${pages} pages`);
+  } finally {
+    await pg.close();
+  }
+});
+
+test("bootstrap cursor is device-bound and expires after 24h", async () => {
+  const { pg, sql, tokens } = await setup();
+  try {
+    const first = await nativeBootstrap(sql, tokens.sa, { pageSize: 2 }, { env: ENV_ON });
+    assert.ok(first.nextCursor);
+    const otherDevice = await nativeLogin(
+      sql,
+      {
+        protocolVersion: 1, email: "sa@example.test", password: "correct-test-password",
+        installationId: "install-sa02", deviceName: "Other phone",
+        appVersionCode: 100, platform: "android",
+      },
+      { env: ENV_ON },
+    );
+    await expectBootstrapError(
+      nativeBootstrap(sql, otherDevice.deviceToken, { cursor: first.nextCursor }, { env: ENV_ON }),
+      "VALIDATION_FAILED",
+    );
+    const details = await expectBootstrapError(
+      nativeBootstrap(
+        sql, tokens.sa, { cursor: first.nextCursor },
+        { env: ENV_ON, nowMs: Date.now() + 25 * 60 * 60 * 1000 },
+      ),
+      "REBOOTSTRAP_REQUIRED",
+    );
+    assert.equal(details.reason, "bootstrap_cursor_expired");
+    // The same cursor still resumes on its own device inside the window.
+    const resumed = await nativeBootstrap(
+      sql, tokens.sa, { cursor: first.nextCursor, pageSize: 500 }, { env: ENV_ON },
+    );
+    assert.equal(resumed.complete, true);
+  } finally {
+    await pg.close();
+  }
+});
+
+test("in-flight v1 bootstrap cursor resumes and completes exactly", async () => {
+  const { pg, sql, tokens } = await setup();
+  try {
+    const manifest = await nativeBootstrap(sql, tokens.sa, { pageSize: 500 }, { env: ENV_ON });
+    assert.equal(manifest.complete, true);
+    const signV1 = (entityIndex: number, lastKey: string | null) => {
+      const payload = Buffer.from(JSON.stringify({
+        v: 1,
+        epoch: manifest.epoch,
+        snapshotSeq: manifest.snapshotSeq,
+        dataScopeVersion: manifest.dataScopeVersion,
+        registryVersion: manifest.registryVersion,
+        entityIndex,
+        lastKey,
+        counts: manifest.counts,
+        manifestHash: manifest.manifestHash,
+      }), "utf8").toString("base64url");
+      const signature = createHmac("sha256", nativeSyncSecret(ENV_ON))
+        .update(`native-bootstrap-cursor:${payload}`)
+        .digest("base64url");
+      return `${payload}.${signature}`;
+    };
+    // Mid-entity v1 cursor: lrn_a already delivered, rest must follow and
+    // the reconstructed received counts must still prove completeness.
+    const learnersIndex = bootstrapEntityOrder().indexOf("learners");
+    const rows: BootstrapRow[] = [];
+    let cursor: string | undefined = signV1(learnersIndex, "lrn_a");
+    for (let page = 0; page < 20; page += 1) {
+      const result = await nativeBootstrap(sql, tokens.sa, { cursor, pageSize: 2 }, { env: ENV_ON });
+      rows.push(...result.rows);
+      if (result.complete) break;
+      cursor = result.nextCursor ?? undefined;
+      assert.ok(cursor);
+    }
+    assert.deepEqual(keysOf(rows, "learners"), ["lrn_b", "lrn_c"]);
+  } finally {
+    await pg.close();
+  }
+});
+
+test("bootstrap exact multiples of page size complete without loss", async () => {
+  const { pg, sql, tokens } = await setup();
+  try {
+    await sql.query(
+      `insert into learners (id, roll, full_name, gender, grade_id, stream_id, status, admission_number, cohort_year)
+       select 'lrn_x' || g, 50 + g, 'Extra ' || g, 'F', 'grd_1', 'str_1', 'active',
+              'ADM-x' || g, 'yr_1'
+         from generate_series(1, 7) as g`,
+    );
+    // 10 learners, page size 5: entity ends exactly on a page boundary.
+    const byFive = await bootstrapAll(sql, tokens.sa, 5);
+    assert.equal(byFive.counts.learners, 10);
+    assert.equal(new Set(keysOf(byFive.rows, "learners")).size, 10);
+    assert.equal(byFive.rows.length, Object.values(byFive.counts).reduce((a, b) => a + b, 0));
+    // Whole snapshot exactly one page.
+    const total = byFive.rows.length;
+    const onePage = await nativeBootstrap(sql, tokens.sa, { pageSize: total }, { env: ENV_ON });
+    assert.equal(onePage.complete, true);
+    assert.equal(onePage.rows.length, total);
+    assert.equal(onePage.nextCursor, null);
+  } finally {
+    await pg.close();
+  }
+});
+
+test("bootstrap over 7618 rows: SA counts exact, nothing skipped or repeated", async () => {
+  const { pg, sql, tokens } = await setup();
+  try {
+    await sql.query(
+      `insert into learners (id, roll, full_name, gender, grade_id, stream_id, status, admission_number, cohort_year)
+       select 'lrn_bulk_' || lpad(g::text, 5, '0'), 1000 + g, 'Bulk ' || g, 'F',
+              'grd_1', 'str_1', 'active', 'ADM-bulk-' || g, 'yr_1'
+         from generate_series(1, 7700) as g`,
+    );
+    const { rows, counts } = await bootstrapAll(sql, tokens.sa, 500);
+    assert.equal(counts.learners, 7703);
+    assert.ok(rows.length > 7618);
+    assert.equal(rows.length, Object.values(counts).reduce((a, b) => a + b, 0));
+    for (const [entity, expected] of Object.entries(counts)) {
+      assert.equal(new Set(keysOf(rows, entity)).size, expected, entity);
+    }
+  } finally {
+    await pg.close();
+  }
+});
+
+test("bootstrap-start rate limit leaves room for restart retries", () => {
+  assert.equal(NATIVE_RATE_LIMITS.bootstrap.limit, 30);
+  assert.equal(NATIVE_RATE_LIMITS.bootstrap.windowMs, 60 * 60 * 1000);
 });
