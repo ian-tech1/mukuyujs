@@ -204,7 +204,9 @@ test("sync on + every role flag on: real accounts still cannot enrol, designated
     ]) {
       await assert.rejects(
         nativeLogin(sql, loginInput(email), { env: ENV_ON }),
-        (error: unknown) => codeOf(error) === "ENROLMENT_CLOSED_FOR_ROLE",
+        (error: unknown) =>
+          codeOf(error) === "ENROLMENT_TEST_ACCOUNTS_ONLY" &&
+          (error as NativeSyncError).status === 403,
         email,
       );
     }
@@ -241,8 +243,23 @@ test("sync on + every role flag on: real accounts still cannot enrol, designated
         loginInput("real-teacher@example.test", { installationId: "install-test-0003" }),
         { env: ENV_ON },
       ),
-      (error: unknown) => codeOf(error) === "ENROLMENT_CLOSED_FOR_ROLE",
+      (error: unknown) => codeOf(error) === "ENROLMENT_TEST_ACCOUNTS_ONLY",
     );
+    // A wrong password never reaches the gate: it stays the generic
+    // credential failure, for real and designated accounts alike.
+    for (const email of ["real-teacher@example.test", "test-teacher@example.test"]) {
+      await assert.rejects(
+        nativeLogin(
+          sql,
+          loginInput(email, { password: "wrong-test-password" }),
+          { env: ENV_ON },
+        ),
+        (error: unknown) =>
+          codeOf(error) === "INVALID_CREDENTIALS" &&
+          (error as NativeSyncError).status === 401,
+        email,
+      );
+    }
   } finally {
     await pg.close();
   }
@@ -268,11 +285,11 @@ test("expired or removed designation closes enrolment and existing-device sync",
     assert.equal(await isDesignatedNativeSyncTestAccount(sql, "usr_test_teacher"), false);
     await assert.rejects(
       nativeMe(sql, login.deviceToken, { env: ENV_ON }),
-      (error: unknown) => codeOf(error) === "ENROLMENT_CLOSED_FOR_ROLE",
+      (error: unknown) => codeOf(error) === "ENROLMENT_TEST_ACCOUNTS_ONLY",
     );
     await assert.rejects(
       nativeLogin(sql, loginInput("test-teacher@example.test"), { env: ENV_ON }),
-      (error: unknown) => codeOf(error) === "ENROLMENT_CLOSED_FOR_ROLE",
+      (error: unknown) => codeOf(error) === "ENROLMENT_TEST_ACCOUNTS_ONLY",
     );
 
     // Removal has the same effect even without an expiry.
@@ -283,7 +300,7 @@ test("expired or removed designation closes enrolment and existing-device sync",
     await sql.query("delete from native_sync_test_accounts where user_id = 'usr_test_teacher'");
     await assert.rejects(
       nativeMe(sql, login.deviceToken, { env: ENV_ON }),
-      (error: unknown) => codeOf(error) === "ENROLMENT_CLOSED_FOR_ROLE",
+      (error: unknown) => codeOf(error) === "ENROLMENT_TEST_ACCOUNTS_ONLY",
     );
   } finally {
     await pg.close();
@@ -296,7 +313,7 @@ test("turning the gate off is the explicit real-rollout step", async () => {
     await openSyncForAllRoles(sql);
     await assert.rejects(
       nativeLogin(sql, loginInput("real-sa@example.test"), { env: ENV_ON }),
-      (error: unknown) => codeOf(error) === "ENROLMENT_CLOSED_FOR_ROLE",
+      (error: unknown) => codeOf(error) === "ENROLMENT_TEST_ACCOUNTS_ONLY",
     );
     await sql.query(
       "update native_sync_settings set enrolment_test_accounts_only = false where id = 1",
