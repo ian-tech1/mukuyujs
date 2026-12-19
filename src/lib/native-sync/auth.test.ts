@@ -57,7 +57,8 @@ const ENV_ON = {
   SESSION_SECRET: "test-only-session-secret",
   NODE_ENV: "test",
 };
-const ENV_OFF = { SESSION_SECRET: "test-only-session-secret", NODE_ENV: "test" };
+const ENV_UNSET = { SESSION_SECRET: "test-only-session-secret", NODE_ENV: "test" };
+const ENV_KILL = { ...ENV_UNSET, NATIVE_SYNC_ENABLED: "false" };
 
 async function setup() {
   const pg = new PGlite();
@@ -197,7 +198,7 @@ function codeOf(error: unknown): string {
 test("capabilities and login are closed by default (flags off)", async () => {
   const { pg, sql } = await setup();
   try {
-    const caps = await nativeCapabilities(sql, { env: ENV_OFF });
+    const caps = await nativeCapabilities(sql, { env: ENV_UNSET });
     assert.deepEqual(caps.enrolment, {
       super_admin: false,
       admin: false,
@@ -207,12 +208,20 @@ test("capabilities and login are closed by default (flags off)", async () => {
     });
     assert.equal(caps.features.nativeAuth, false);
     assert.equal(caps.features.bootstrap, false);
-    // Even with the database switch on, the env kill switch keeps it closed.
+    // Database settings govern: with the env var unset, the super admin
+    // switching sync on in the portal is enough -- no env change needed.
     await enableSync(sql, ["teacher", "parent", "student"]);
-    const caps2 = await nativeCapabilities(sql, { env: ENV_OFF });
-    assert.equal(caps2.enrolment.super_admin, false);
+    const caps2 = await nativeCapabilities(sql, { env: ENV_UNSET });
+    assert.equal(caps2.enrolment.teacher, true);
+    assert.equal(caps2.features.nativeAuth, true);
+    assert.equal(caps2.enrolmentTestAccountsOnly, false, "fixture default; production default is true (0064)");
+    // Only an explicit NATIVE_SYNC_ENABLED=false (kill switch) overrides
+    // the database settings and closes everything again.
+    const caps3 = await nativeCapabilities(sql, { env: ENV_KILL });
+    assert.equal(caps3.enrolment.teacher, false);
+    assert.equal(caps3.features.nativeAuth, false);
     await assert.rejects(
-      nativeLogin(sql, loginInput("sa@example.test"), { env: ENV_OFF }),
+      nativeLogin(sql, loginInput("sa@example.test"), { env: ENV_KILL }),
       (error: unknown) => codeOf(error) === "SYNC_DISABLED",
     );
     // No device was created and no password was verified into a session.
@@ -417,7 +426,7 @@ test("logout, device list, revoke and revoke-all enforce ownership", async () =>
       (error: unknown) => codeOf(error) === "DEVICE_TOKEN_INVALID",
     );
     // Logout revokes the current device even with the kill switch off.
-    await nativeLogout(sql, admin.deviceToken, { env: ENV_OFF });
+    await nativeLogout(sql, admin.deviceToken, { env: ENV_UNSET });
     await assert.rejects(
       authenticateNativeDevice(sql, admin.deviceToken, { env: ENV_ON }),
       (error: unknown) => codeOf(error) === "DEVICE_TOKEN_INVALID",

@@ -10,9 +10,9 @@ import { NativeSyncError } from "./errors.ts";
 
 /**
  * Native sync v2 admin visibility (Phase 1, package S9; design §2.8):
- * server-side functions only -- no website redesign. A future Settings
- * view renders these; until then they are reachable through the
- * super-admin server functions in `api.ts` and exercised by tests.
+ * rendered by the super-admin Offline sync card in portal Settings
+ * (`native-sync-admin-card.tsx`) through the server functions in
+ * `api.ts`, and exercised by tests.
  *
  * Super-admin only (design S9 SA-only guards). Responses never contain
  * token hashes, installation hashes, passwords, or change-log payloads;
@@ -77,6 +77,8 @@ export type NativeSyncJsonValue =
 export type NativeSyncAdminOverview = {
   settings: {
     syncEnabled: boolean;
+    dbSyncEnabled: boolean;
+    envKillSwitch: boolean;
     enrolment: Record<Role, boolean>;
     enrolmentFlags: Record<Role, boolean>;
     enrolmentTestAccountsOnly: boolean;
@@ -257,6 +259,8 @@ export async function getNativeSyncAdminOverview(
   return {
     settings: {
       syncEnabled: settings.syncEnabled,
+      dbSyncEnabled: settings.dbSyncEnabled,
+      envKillSwitch: settings.envKillSwitch,
       enrolment: settings.enrolment,
       enrolmentFlags: settings.enrolmentFlags,
       enrolmentTestAccountsOnly: settings.enrolmentTestAccountsOnly,
@@ -481,9 +485,10 @@ function checkedInt(value: unknown, label: string, min: number, max: number): nu
 
 /**
  * Super-admin settings editor (S9). Only the fields present in the patch
- * change; nothing here flips a production default by itself -- a caller
- * must explicitly pass each value, and the environment kill switch still
- * overrides `syncEnabled`. Audited with the changed field names.
+ * change; nothing here flips a production default by itself -- the super
+ * admin must explicitly pass each value from the portal, and the
+ * `NATIVE_SYNC_ENABLED=false` kill switch still overrides `syncEnabled`.
+ * Audited with the changed field names.
  */
 export async function updateNativeSyncSettings(
   sql: Sql,

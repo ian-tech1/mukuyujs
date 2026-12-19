@@ -4526,10 +4526,11 @@ export const deleteExam = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-// Native sync administration (S9): super-admin server functions only.
-// No website redesign; a future Settings view renders these. Settings
-// changes never flip a production default by themselves -- every value
-// must be passed explicitly, and the env kill switch still overrides.
+// Native sync administration (S9): super-admin server functions only,
+// rendered by the Offline sync card in portal Settings. Settings changes
+// never flip a production default by themselves -- the super admin passes
+// every value explicitly, and the NATIVE_SYNC_ENABLED=false kill switch
+// still overrides.
 export const getNativeSyncAdminOverview = createServerFn({ method: "GET" }).handler(async () => {
   const me = await requireActor();
   if (!isTrueSuper(me)) throw new Error("Only the super admin can view native sync administration.");

@@ -48,7 +48,7 @@ const ENV_ON = {
   SESSION_SECRET: "push-test-fixture-secret",
   NODE_ENV: "test",
 };
-const ENV_OFF = { SESSION_SECRET: "push-test-fixture-secret", NODE_ENV: "test" };
+const ENV_KILL = { SESSION_SECRET: "push-test-fixture-secret", NODE_ENV: "test" , NATIVE_SYNC_ENABLED: "false" };
 
 async function setup() {
   const pg = new PGlite();
@@ -319,14 +319,14 @@ async function webMarkChange(sql: Sql, score: number, status = "recorded") {
   );
 }
 
-test("flags off: push is closed and capabilities do not advertise it", async () => {
+test("kill switch on: push is closed and capabilities do not advertise it", async () => {
   const { pg, sql, tokens } = await setup();
   try {
     await assert.rejects(
-      push(sql, tokens.teacher, [markOp()], ENV_OFF),
+      push(sql, tokens.teacher, [markOp()], ENV_KILL),
       (error: unknown) => error instanceof NativeSyncError && error.code === "SYNC_DISABLED",
     );
-    const off = await nativeCapabilities(sql, { env: ENV_OFF });
+    const off = await nativeCapabilities(sql, { env: ENV_KILL });
     assert.equal(off.features.push, false);
     const on = await nativeCapabilities(sql, { env: ENV_ON });
     assert.equal(on.features.push, true);

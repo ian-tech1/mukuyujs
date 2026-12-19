@@ -12,6 +12,7 @@ import { addExam, addSubject, deleteSubject, addYear, changePassword, deleteStre
 import { DEFAULT_MUSIC_OPTIONS, formatPlaylistText, normalizeMusicOptions, parseMusicSetting, parsePlaylistText, type MusicOptions } from "@/lib/school/music";
 import { MusicStudioCard } from "@/components/school/music-studio";
 import { AdminAutomationCards } from "@/components/school/admin-automation-cards";
+import { NativeSyncAdminCard } from "@/components/school/native-sync-admin-card";
 import { DEFAULT_ADMISSION_NUMBER_SETTINGS, formatAdmissionNumberExample, type AdmissionNumberSettings } from "@/lib/school/admission-number";
 import { getAdmissionNumberSettings, saveAdmissionNumberSettings } from "@/lib/school/api";
 import { MAX_GZIPPED_BACKUP_BYTES, MAX_WEB_BACKUP_JSON_BYTES } from "@/lib/school/backup-format";
@@ -53,6 +54,7 @@ export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChang
       {ws.me.role === "super_admin" ? <RoleAccessCard policy={ws.roleAccess} refresh={refresh} flash={flash} /> : null}
       {ws.me.role === "super_admin" ? <ParentLoginAuditCard flash={flash} /> : null}
       {ws.me.role === "super_admin" ? <DesktopSyncAdminCard flash={flash} /> : null}
+      {ws.me.role === "super_admin" ? <NativeSyncAdminCard flash={flash} staff={ws.staff} /> : null}
       {ws.me.role === "super_admin" ? <AdmissionNumberFormatCard flash={flash} /> : null}
       {ws.me.role === "super_admin" ? <SchoolNameCard name={ws.profile.name} flash={flash} refresh={refresh} /> : null}
       {ws.me.role === "super_admin" ? <WelcomePageCard flash={flash} refresh={refresh} beginActivity={beginActivity} onWelcomeChange={onWelcomeChange} /> : null}

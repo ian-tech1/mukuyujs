@@ -9,12 +9,14 @@ import type { Sql } from "@/lib/db";
  * fields, how scope columns are extracted, and what conflict policy applies
  * (design: Phase 1 offline foundation §§2.5, 2.6, 3.1, 3.2).
  *
- * Capture is flag-gated OFF by default and fails closed: `appendChange`
- * writes only when `NATIVE_SYNC_ENABLED=true` in the environment AND
- * `native_sync_settings.sync_enabled` is true (schema package S1). With the
- * flag off it performs no database writes and — when the env var is unset —
- * no database queries at all, so wiring it into a write path changes no
- * behaviour until both switches are deliberately turned on.
+ * Capture is OFF by default and fails closed: `appendChange` writes only
+ * when `native_sync_settings.sync_enabled` is true (schema package S1),
+ * which the super admin switches on in the portal (Settings → Offline
+ * sync). `NATIVE_SYNC_ENABLED` is only an incident kill switch:
+ * `=false` disables capture regardless of the database settings, while
+ * unset/`true` lets the database settings govern, so enablement needs no
+ * environment change or redeploy. With the kill switch on it performs no
+ * database queries at all.
  *
  * Web-mutation capture for every registry entity is wired in
  * `domain/capture.ts` + `api.ts` (marks/learners/daily_attendance in S6;
@@ -814,18 +816,30 @@ const SYNC_ORIGINS: readonly string[] = [
 ];
 
 /**
- * Capture is enabled only when BOTH switches are on: the
- * `NATIVE_SYNC_ENABLED=true` environment switch and
- * `native_sync_settings.sync_enabled`. Either one off (the default) means no
- * capture; `NATIVE_SYNC_ENABLED=false` is therefore also the incident kill
- * switch. Fails closed when the S1 settings table does not exist yet, so
- * this package is safe to merge before or after the schema package.
+ * Incident kill switch: only an explicit `NATIVE_SYNC_ENABLED=false`
+ * disables native sync. Unset or `true` lets the database settings
+ * (`native_sync_settings`, edited by the super admin in the portal)
+ * govern, so turning sync on is one portal action with no environment
+ * change or redeploy.
+ */
+export function nativeSyncEnvKillSwitch(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return env.NATIVE_SYNC_ENABLED?.trim().toLowerCase() === "false";
+}
+
+/**
+ * Capture is enabled when the database switch
+ * `native_sync_settings.sync_enabled` is on and the environment kill
+ * switch is not. Fails closed when the S1 settings table/row does not
+ * exist yet, so this package is safe to merge before or after the schema
+ * package and never opens capture by accident.
  */
 export async function isNativeSyncCaptureEnabled(
   tx: Sql,
   env: Record<string, string | undefined> = process.env,
 ): Promise<boolean> {
-  if (env.NATIVE_SYNC_ENABLED !== "true") return false;
+  if (nativeSyncEnvKillSwitch(env)) return false;
   const present = await tx.query<{ reg: string | null }>(
     "select to_regclass('public.native_sync_settings') as reg",
   );

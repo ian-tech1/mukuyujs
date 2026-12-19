@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { getSql } from "@/lib/db";
+import { loadNativeSyncSettings } from "@/lib/native-sync/auth";
 import {
   pruneNativeSyncRetention,
   reconcileNativeSyncRowState,
@@ -17,9 +18,10 @@ import {
  *   ?action=reconcile-repair repair drift through the change log
  *   ?action=prune            retention pruning (cron default, with report)
  *
- * Flag-off behaviour: with NATIVE_SYNC_ENABLED not "true" this returns
- * `skipped` and touches nothing, so scheduling it changes no behaviour
- * until native sync is deliberately switched on.
+ * Off behaviour: while offline sync is off in the portal settings (or the
+ * NATIVE_SYNC_ENABLED=false kill switch is set) this returns `skipped`
+ * and touches nothing, so scheduling it changes no behaviour until the
+ * super admin deliberately switches sync on in Settings.
  */
 export const Route = createFileRoute("/api/cron-native-sync-maintenance")({
   server: {
@@ -31,11 +33,12 @@ export const Route = createFileRoute("/api/cron-native-sync-maintenance")({
         if (request.headers.get("authorization") !== `Bearer ${secret}`) {
           return Response.json({ error: "Unauthorized" }, { status: 401 });
         }
-        if (process.env.NATIVE_SYNC_ENABLED !== "true") {
-          return Response.json({ ok: true, skipped: "native_sync_disabled" });
-        }
         const action = new URL(request.url).searchParams.get("action") ?? "cron";
         const sql = await getSql();
+        const settings = await loadNativeSyncSettings(sql);
+        if (!settings.syncEnabled) {
+          return Response.json({ ok: true, skipped: "native_sync_disabled" });
+        }
         try {
           if (action === "seed") {
             return Response.json({ ok: true, action, result: await seedNativeSyncRowState(sql) });

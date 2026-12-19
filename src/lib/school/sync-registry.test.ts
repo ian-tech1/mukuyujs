@@ -467,16 +467,16 @@ function pgliteSql(pg: PGlite): Sql {
   return sql;
 }
 
-test("appendChange with the flag off is a no-op and never queries", async () => {
+test("appendChange with the kill switch on is a no-op and never queries", async () => {
   const explodingTx = {
     query: async () => {
-      throw new Error("flag-off appendChange must not query");
+      throw new Error("kill-switch appendChange must not query");
     },
   } as unknown as Sql;
   const result = await appendChange(
     explodingTx,
     { entity: "marks", operation: "upsert", data: mark, origin: "legacy_sync" },
-    { env: {} },
+    { env: { NATIVE_SYNC_ENABLED: "false" } },
   );
   assert.deepEqual(result, {
     applied: false,
@@ -484,7 +484,6 @@ test("appendChange with the flag off is a no-op and never queries", async () => 
     entity: "marks",
     entityKey: "lrn_example|sub_example|exm_example|yr_example|trm_example",
   });
-  assert.equal(await isNativeSyncCaptureEnabled(explodingTx, {}), false);
   assert.equal(
     await isNativeSyncCaptureEnabled(explodingTx, { NATIVE_SYNC_ENABLED: "false" }),
     false,
@@ -494,7 +493,7 @@ test("appendChange with the flag off is a no-op and never queries", async () => 
     appendChange(
       explodingTx,
       { entity: "users", operation: "upsert", data: { id: "usr_example" }, origin: "web" },
-      { env: {} },
+      { env: { NATIVE_SYNC_ENABLED: "false" } },
     ),
     /never sync/,
   );
@@ -513,8 +512,11 @@ test("capture fails closed without the S1 settings table or with settings off", 
     assert.equal(await isNativeSyncCaptureEnabled(sql, env), false);
     await pg.exec("update native_sync_settings set sync_enabled = true where id = 1");
     assert.equal(await isNativeSyncCaptureEnabled(sql, env), true);
-    // The env kill switch overrides the settings table.
+    // Env unset: the database switch alone governs (portal enablement).
+    assert.equal(await isNativeSyncCaptureEnabled(sql, {}), true);
+    // Only the explicit env kill switch overrides the settings table.
     assert.equal(await isNativeSyncCaptureEnabled(sql, { NATIVE_SYNC_ENABLED: "false" }), false);
+    assert.equal(await isNativeSyncCaptureEnabled(sql, { NATIVE_SYNC_ENABLED: " FALSE " }), false);
   } finally {
     await pg.close();
   }

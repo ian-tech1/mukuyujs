@@ -1,7 +1,8 @@
 # Native sync — Android integration contract (archive, guardian contacts, duplicates)
 
 Server-side semantics for the Android offline client. Everything remains
-flag-gated OFF by default (`NATIVE_SYNC_ENABLED` + `native_sync_settings`);
+OFF by default (`native_sync_settings`, switched on by the super admin in
+portal Settings → Offline sync; `NATIVE_SYNC_ENABLED=false` is only a kill switch);
 test-account-only enrolment still applies (see
 `docs/test-enrolment-enablement.md`). Registry version stays 1: the
 guardian-contacts entity is additive and lands before first real enrolment,
