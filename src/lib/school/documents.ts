@@ -138,6 +138,7 @@ export function sanitizeDocumentFilename(rawName: string): string {
   const base = String(rawName ?? "")
     .split(/[\\/]/)
     .pop()!
+    // eslint-disable-next-line no-control-regex -- stripping control chars is the point
     .replace(/[\u0000-\u001f\u007f"]/g, "")
     .trim()
     .replace(/^\.+/, "");
