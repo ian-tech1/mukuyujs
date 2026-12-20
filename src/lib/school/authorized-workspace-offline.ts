@@ -22,18 +22,42 @@ export function createAuthorizedWorkspaceHandoff(workspace: Workspace): Authoriz
   );
   const learnerById = new Map(workspace.learners.map((learner) => [learner.id, learner]));
 
+  // Pick the approved sync fields explicitly for every entity: Workspace
+  // rows may carry extra portal-only fields (e.g. TermDate catNote/greeting,
+  // Stream classTeacherInitials) that normalizeSyncRow rightly rejects, and
+  // passing a row through raw would break the whole offline snapshot.
   const snapshot = {
-    grades: workspace.grades.map((row) => normalizeSyncRow("grades", row)),
+    grades: workspace.grades.map((row) => normalizeSyncRow("grades", {
+      id: row.id, name: row.name, level: row.level, reportTitle: row.reportTitle,
+    })),
     streams: workspace.streams.map((row) => normalizeSyncRow("streams", {
       id: row.id, gradeId: row.gradeId, name: row.name, classTeacherLabel: row.classTeacherLabel, sort: row.sort,
     })),
-    subjects: workspace.subjects.map((row) => normalizeSyncRow("subjects", row)),
-    exams: workspace.exams.map((row) => normalizeSyncRow("exams", row)),
-    academicYears: workspace.years.map((row) => normalizeSyncRow("academicYears", row)),
-    terms: workspace.terms.map((row) => normalizeSyncRow("terms", row)),
-    termDates: workspace.calendars.map((row) => normalizeSyncRow("termDates", row)),
-    gradingBands: workspace.bands.map((row) => normalizeSyncRow("gradingBands", row)),
-    learners: workspace.learners.map((row) => normalizeSyncRow("learners", row)),
+    subjects: workspace.subjects.map((row) => normalizeSyncRow("subjects", {
+      id: row.id, name: row.name, shortName: row.shortName, sort: row.sort,
+    })),
+    exams: workspace.exams.map((row) => normalizeSyncRow("exams", {
+      id: row.id, name: row.name, code: row.code, sort: row.sort,
+    })),
+    academicYears: workspace.years.map((row) => normalizeSyncRow("academicYears", {
+      id: row.id, name: row.name, sort: row.sort,
+    })),
+    terms: workspace.terms.map((row) => normalizeSyncRow("terms", {
+      id: row.id, name: row.name, sort: row.sort,
+    })),
+    termDates: workspace.calendars.map((row) => normalizeSyncRow("termDates", {
+      yearId: row.yearId, termId: row.termId, closingDate: row.closingDate,
+      openingDate: row.openingDate, reportTitle: row.reportTitle, requirements: row.requirements,
+    })),
+    gradingBands: workspace.bands.map((row) => normalizeSyncRow("gradingBands", {
+      minScore: row.minScore, code: row.code, points: row.points,
+      subjectRemark: row.subjectRemark, headRemark: row.headRemark, classRemark: row.classRemark,
+    })),
+    learners: workspace.learners.map((row) => normalizeSyncRow("learners", {
+      id: row.id, roll: row.roll, fullName: row.fullName, gender: row.gender,
+      gradeId: row.gradeId, streamId: row.streamId, status: row.status,
+      publicCode: row.publicCode, admissionNumber: row.admissionNumber, cohortYear: row.cohortYear,
+    })),
     marks: workspace.marks.map((mark) => {
       const placement = placementByLearnerYear.get(`${mark.learnerId}|${mark.yearId}`);
       const learner = learnerById.get(mark.learnerId);
@@ -52,7 +76,11 @@ export function createAuthorizedWorkspaceHandoff(workspace: Workspace): Authoriz
     // getWorkspace currently does not return dailyAttendance. Do not fabricate
     // daily rows from report-card totals; the readiness UI reports this gap.
     dailyAttendance: [],
-    learnerTermNotes: workspace.termNotes.map((row) => normalizeSyncRow("learnerTermNotes", row)),
+    learnerTermNotes: workspace.termNotes.map((row) => normalizeSyncRow("learnerTermNotes", {
+      learnerId: row.learnerId, yearId: row.yearId, termId: row.termId,
+      daysPresent: row.daysPresent, daysExpected: row.daysExpected,
+      conduct: row.conduct, comment: row.comment,
+    })),
   } satisfies SyncSnapshot;
 
   // Keep a stable explicit order for deterministic payloads and easy review.
