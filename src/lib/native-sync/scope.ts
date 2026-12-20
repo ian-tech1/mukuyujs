@@ -85,6 +85,9 @@ const LEARNER_RECORD_ENTITIES = new Set([
   "daily_attendance",
   "term_notes",
   "subject_remarks",
+  // KJSEA pathway outputs: admin all; teacher class-teacher/DOS streams
+  // (the term_notes clause); family own/linked when family results show.
+  "pathway_scores",
 ]);
 
 export function isStaffRole(actor: Me): boolean {
@@ -501,6 +504,7 @@ export function bootstrapScopeClause(
     "parent_meeting_requests",
     "qr_parent_feedback",
     "documents",
+    "pathway_scores",
   ].includes(entityName);
   const ownerColumn: Record<string, string> = {
     assignments: "t.user_id",

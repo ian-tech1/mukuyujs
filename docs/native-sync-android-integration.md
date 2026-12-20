@@ -156,3 +156,103 @@ Mapping notes:
   online-only.
 - **Fees** does not exist in the online portal yet; there is no fees
   entity to map. It needs a product decision/build first.
+
+## 5. Portal-session enrolment, registry v3 report data, cohort flag
+
+### `POST /api/native/v1/auth/enroll-session` (auto-init, no password)
+
+After portal login in the app WebView, call this once with the portal
+session cookie (same-origin; the cookie is HttpOnly + SameSite=Lax, and a
+present `Origin` must match `Host`). Body is device fields only —
+`{protocolVersion, installationId, deviceName, appVersionCode, platform,
+osApiLevel}`; email/password in the body are rejected. The response is
+the **identical LoginResult** as `POST /auth/login` (device token shown
+once, offline grant, actor, capabilities, scope versions): password and
+session enrolment share one server enrolment path and one audit trail
+(`via: "password" | "portal_session"`). Capabilities advertises
+`features.enrollSession`.
+
+Distinct errors: `SESSION_INVALID` (401 — missing/forged/stale cookie;
+fall back to password login), `ACCOUNT_DISABLED`,
+`PASSWORD_CHANGE_REQUIRED`, `ENROLMENT_CLOSED_FOR_ROLE`,
+`ENROLMENT_TEST_ACCOUNTS_ONLY`, `SYNC_DISABLED`, `UPGRADE_REQUIRED`,
+`RATE_LIMITED` (10/hour per account and per IP), `PERMISSION_DENIED`
+(cross-origin). Every refusal is audited. This endpoint is the only
+native route that accepts the cookie; all data routes still require the
+device bearer token, and device tokens are never accepted by web
+functions.
+
+### Registry v3: KJSEA pathway + report-card profile fields
+
+Server registry version is now **3** (32 entities). Declare
+`registryVersion: 3` only when the local table/mapping for the one new
+entity exists; v1/v2 clients keep their exact 20/31 entity sets, and
+upgrading needs the usual one re-bootstrap to baseline it.
+
+- `pathway_scores` `[learnerId, yearId, termId]`: official KJSEA pathway
+  outputs (`artsSports`, `socialSciences`, `stem`, each nullable) for
+  report-card parity. Scope: admins all; teachers class-teacher/DOS
+  streams; parents linked children / student self (family-results policy
+  applies). **Read-only on devices** this tranche — official outputs are
+  entered by authorised admins on the web; push rejects the entity.
+- Additive fields on existing entities (all registry versions; older
+  clients ignore unknown fields, changed row hashes re-emit the row):
+  `school_profile` now carries `logoData` (data URL), `vision`,
+  `mission`, `requirements`, `greeting`, `homeNote`, `publicBaseUrl`,
+  every report display flag (`showQr`, `showChart`, `reportExamCount`,
+  `showTeacherInitials`, `showSubjectTeacherInitials`, `showSubjectRank`,
+  `showMarkLevels`, `showMarkPoints`, `showSubjectSpotlight`,
+  `showPreviousTerm`, `showAttendance`, `showCustomRemarks`, link flags)
+  and every report colour (`term1/2/3Color`, `report*Color`,
+  `reportLevelColors`, CAT-position underline/style, report domains).
+  `term_dates` now carries term-scoped `catNote` and `greeting`.
+  Already present before: band `points`/`headRemark`/`classRemark`/
+  `subjectRemark` (`grading_bands`), `classTeacherLabel` (`streams`),
+  subject/term-note remarks. Not synced: WhatsApp invite and welcome-page
+  presentation columns (not report data), and derived
+  `classTeacherInitials` (derive from `assignments` + `staff_directory`
+  initials where your scope includes them; a teacher replica holds only
+  their own assignments, so other classes' initials may be unavailable
+  offline — fall back to `classTeacherLabel`).
+
+### `reportCohortComplete` (positions)
+
+Login/enroll-session `capabilities`, bootstrap pages and pull responses
+carry `reportCohortComplete: boolean`. It is true only when the device
+scope contains the whole cohort (super admin/deputy, or admin while no
+mark control hides marks from admins). Teacher and family replicas are
+partial by design: **do not compute or print class/grade positions from
+a partial cohort** — hide or annotate them when the flag is false, even
+if `school_profile.showPositions` is on.
+
+### QR `publicCode`: deliberately not synced
+
+`learners.public_code` is a bearer credential: whoever holds it can open
+the public report link and submit QR parent feedback for that learner.
+Sync scope cannot redact per-field, so syncing it would copy every
+in-scope learner's report credential onto every staff/family device and
+into every offline backup, long after enrolment ends. It therefore
+stays in `NEVER_SYNC_FIELD_NAMES`. Consequence: an offline-printed
+report card cannot carry a working public-report QR/link. Print the QR
+only from the online portal, or omit it offline and rely on
+`showReportLinksOnCard` domains without the code; revisit only with a
+scoped, revocable per-device report-link token design.
+
+### Mark-entry settings (`mark_controls`): missing row = open, never "not synced"
+
+Online semantics: a missing `mark_controls` row for a
+(year, term, exam) means **everything is open** (entry/edit allowed,
+every role may enter/view, no deadline) — rows only exist where a
+super admin/deputy saved a control. The server now makes this explicit
+so Enter marks is never blocked by an absent row:
+
+- Login/enroll-session `capabilities`, bootstrap pages and pull
+  responses carry `markControlDefault` with the exact default settings;
+  apply it to any (year, term, exam) without a synced row.
+- Default rows are materialised for every year × term × exam
+  combination (migration 0066, plus a self-heal on bootstrap start and
+  every pull that captures missing/uncaptured rows into the change
+  log). An already-READY device therefore receives the rows through
+  ordinary delta pull on its next sync — no rebootstrap. The entity is
+  structure-scoped, so all roles receive them. A saved (locked) control
+  is never overwritten by the default materialisation.

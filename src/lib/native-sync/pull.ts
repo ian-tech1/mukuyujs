@@ -12,6 +12,7 @@ import {
 } from "./auth.ts";
 import { effectiveRegistryVersion, loadSyncState } from "./bootstrap.ts";
 import { NativeSyncError, validationError } from "./errors.ts";
+import { MARK_CONTROL_DEFAULT, ensureDefaultMarkControls } from "./mark-controls.ts";
 import { checkNativeRateLimit } from "./ratelimit.ts";
 import { entityVisibleToActor, pullScopeClause } from "./scope.ts";
 
@@ -126,6 +127,10 @@ export async function nativePull(
       { details: { dataScopeVersion: scope.dataScopeVersion } },
     );
   }
+  // Self-heal mark-entry settings before reading the high-water mark:
+  // default rows materialised/captured here ride this same pull, so an
+  // already-READY device receives them without a rebootstrap.
+  await ensureDefaultMarkControls(sql, options.env ?? process.env);
   const state = await loadSyncState(sql);
   if (clientEpoch !== undefined && clientEpoch !== state.epoch) {
     throw await rebootstrapRequired(
@@ -253,6 +258,8 @@ export async function nativePull(
     directives,
     dataScopeVersion: scope.dataScopeVersion,
     capabilityVersion: scope.capabilityVersion,
+    reportCohortComplete: scope.reportCohortComplete,
+    markControlDefault: MARK_CONTROL_DEFAULT,
     pageHash,
   };
 }

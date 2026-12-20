@@ -5,7 +5,7 @@ export function shouldNavigateFromPortalNavEvent(eventType: string): boolean {
 export const PORTAL_MAIN_TAB_VIEWS = new Set([
   "home", "learners", "marks", "timetable", "services", "parent-feedback",
   "analysis", "reports", "marklists", "students-progress", "staff", "mail",
-  "notifications", "newsletters", "settings", "results", "textbooks",
+  "notifications", "newsletters", "settings", "results", "textbooks", "documents",
 ]);
 
 export function shouldShowPortalTabOpeningBackground(options: {

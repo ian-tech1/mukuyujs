@@ -18,6 +18,7 @@ import {
   type NativeSyncOptions,
 } from "./auth.ts";
 import { NativeSyncError, validationError } from "./errors.ts";
+import { MARK_CONTROL_DEFAULT, ensureDefaultMarkControls } from "./mark-controls.ts";
 import { checkNativeRateLimit } from "./ratelimit.ts";
 import { bootstrapScopeClause, entityVisibleToActor } from "./scope.ts";
 
@@ -317,6 +318,10 @@ export async function nativeBootstrap(
   // Rate-limit bootstrap starts; resumed pages are part of the same run.
   if (!parsed.cursor) {
     await checkNativeRateLimit(sql, "bootstrap", auth.device.id, secret, nowMs);
+    // Materialise default mark-entry settings rows before counts are
+    // taken, so every (year, term, exam) has an explicit settings row
+    // in the snapshot (missing row = open online; see mark-controls.ts).
+    await ensureDefaultMarkControls(sql, options.env ?? process.env);
   }
   const scope = await loadActorScope(sql, auth.actor);
   if (parsed.dataScopeVersion && parsed.dataScopeVersion !== scope.dataScopeVersion) {
@@ -689,6 +694,9 @@ export async function nativeBootstrap(
         ? null
         : encodeCursor(secret, { ...cursor, entityIndex, lastKey, receivedCounts }),
       complete,
+      // Positions may only be computed offline from a complete cohort.
+      reportCohortComplete: scope.reportCohortComplete,
+      markControlDefault: MARK_CONTROL_DEFAULT,
       counts: cursor.counts,
       manifestHash: cursor.manifestHash,
       pageHash,

@@ -30,6 +30,7 @@ import {
   nativeSyncEnvKillSwitch,
 } from "../school/sync-registry.ts";
 import { NativeSyncError, deviceTokenInvalid, syncDisabled, validationError } from "./errors.ts";
+import { MARK_CONTROL_DEFAULT } from "./mark-controls.ts";
 import { checkNativeRateLimit } from "./ratelimit.ts";
 
 /**
@@ -61,8 +62,13 @@ import { checkNativeRateLimit } from "./ratelimit.ts";
  * `SYNC_DISABLED` without verifying a password. This package is the
  * profile/scope handshake only: no school data endpoints exist here.
  *
- * Cookie sessions are not accepted on native routes and device tokens are
- * not accepted by web functions; the two session systems stay independent.
+ * Cookie sessions are not accepted on native data routes and device tokens
+ * are not accepted by web functions; the two session systems stay
+ * independent. The single exception is `POST /auth/enroll-session`: a valid
+ * portal cookie session may enrol this installation (no password re-entry,
+ * e.g. auto-init right after portal login in the app WebView) and receives
+ * exactly the same device token/grant as password enrolment. Every other
+ * native route still requires the device bearer token.
  */
 
 export const NATIVE_TOKEN_ROTATION_GRACE_MS = 10 * 60 * 1000;
@@ -251,6 +257,7 @@ export async function nativeCapabilities(sql: Sql, options: NativeSyncOptions = 
     enrolmentTestAccountsOnly: settings.enrolmentTestAccountsOnly,
     features: {
       nativeAuth: settings.syncEnabled,
+      enrollSession: settings.syncEnabled,
       // Bootstrap/pull (S5) and push (S7) advertise only when sync is on;
       // per-role enrolment flags still gate who may enrol a device.
       bootstrap: settings.syncEnabled,
@@ -269,6 +276,15 @@ export interface ActorScope {
   linkedLearnerIds: string[];
   roleAccess: RoleAccessPolicy;
   familyResultsView: boolean;
+  /**
+   * True only when this actor's sync scope contains the whole school
+   * cohort (all learners + all marks), so offline report-card positions
+   * computed from the replica match the portal. Teacher/family scopes are
+   * partial by design, and a non-deputy admin is partial while any mark
+   * control hides marks from admins; clients must hide/annotate positions
+   * when this is false instead of ranking a partial cohort.
+   */
+  reportCohortComplete: boolean;
   privileges: { settings: boolean; staff: boolean; import: boolean; calendar: boolean };
   dataScopeVersion: string;
   capabilityVersion: string;
@@ -397,11 +413,17 @@ export async function loadActorScope(sql: Sql, actor: Me): Promise<ActorScope> {
       row.class_teachers_can_view_marks ?? null,
     ]),
   });
+  const reportCohortComplete =
+    actor.role === "super_admin" ||
+    (actor.role === "admin" &&
+      (actor.isDeputy ||
+        !controlRows.some((row) => row.admins_can_view_marks === false)));
   return {
     assignments,
     linkedLearnerIds,
     roleAccess,
     familyResultsView,
+    reportCohortComplete,
     privileges,
     dataScopeVersion,
     capabilityVersion,
@@ -432,6 +454,11 @@ function capabilitiesProfile(actor: Me, scope: ActorScope) {
     assignments: scope.assignments,
     linkedLearnerIds: scope.linkedLearnerIds,
     familyResultsView: scope.familyResultsView,
+    reportCohortComplete: scope.reportCohortComplete,
+    // Explicit mark-entry settings default: a (year, term, exam) with
+    // no synced mark_controls row is OPEN with exactly these settings
+    // (online markControlFor semantics) -- never "settings not synced".
+    markControlDefault: MARK_CONTROL_DEFAULT,
   };
 }
 
@@ -823,15 +850,39 @@ function optionalInt(
   return requiredInt(record, key, label);
 }
 
-export interface NativeLoginInput {
+/** Device fields shared by password enrolment and portal-session enrolment. */
+export interface NativeDeviceEnrolmentInput {
   protocolVersion: number;
-  email: string;
-  password: string;
   installationId: string;
   deviceName: string;
   appVersionCode: number;
   platform: string;
   osApiLevel?: number;
+}
+
+export interface NativeLoginInput extends NativeDeviceEnrolmentInput {
+  email: string;
+  password: string;
+}
+
+function parseDeviceEnrolmentFields(
+  record: Record<string, unknown>,
+  label: string,
+): NativeDeviceEnrolmentInput {
+  const installationId = requiredString(record, "installationId", 128, label);
+  if (installationId.length < 8) throw validationError(`Invalid ${label} request.`);
+  const platform = optionalString(record, "platform", 32, label) ?? "android";
+  if (!["android", "ios", "web", "desktop"].includes(platform)) {
+    throw validationError(`Invalid ${label} request.`);
+  }
+  return {
+    protocolVersion: requiredInt(record, "protocolVersion", label),
+    installationId,
+    deviceName: optionalString(record, "deviceName", 120, label) ?? "",
+    appVersionCode: requiredInt(record, "appVersionCode", label),
+    platform,
+    osApiLevel: optionalInt(record, "osApiLevel", label),
+  };
 }
 
 export function parseNativeLoginInput(input: unknown): NativeLoginInput {
@@ -849,22 +900,35 @@ export function parseNativeLoginInput(input: unknown): NativeLoginInput {
     ],
     "sign-in",
   );
-  const installationId = requiredString(record, "installationId", 128, "sign-in");
-  if (installationId.length < 8) throw validationError("Invalid sign-in request.");
-  const platform = optionalString(record, "platform", 32, "sign-in") ?? "android";
-  if (!["android", "ios", "web", "desktop"].includes(platform)) {
-    throw validationError("Invalid sign-in request.");
-  }
   return {
-    protocolVersion: requiredInt(record, "protocolVersion", "sign-in"),
+    ...parseDeviceEnrolmentFields(record, "sign-in"),
     email: requiredString(record, "email", 254, "sign-in").trim().toLowerCase(),
     password: requiredString(record, "password", 512, "sign-in"),
-    installationId,
-    deviceName: optionalString(record, "deviceName", 120, "sign-in") ?? "",
-    appVersionCode: requiredInt(record, "appVersionCode", "sign-in"),
-    platform,
-    osApiLevel: optionalInt(record, "osApiLevel", "sign-in"),
   };
+}
+
+/**
+ * Portal-session enrolment input: device fields only. Email/password are
+ * deliberately not accepted (strict object), so a client cannot smuggle
+ * credentials into this endpoint or enrol a different account than the
+ * cookie session's.
+ */
+export function parseNativeEnrollSessionInput(
+  input: unknown,
+): NativeDeviceEnrolmentInput {
+  const record = strictObject(
+    input,
+    [
+      "protocolVersion",
+      "installationId",
+      "deviceName",
+      "appVersionCode",
+      "platform",
+      "osApiLevel",
+    ],
+    "enrol-session",
+  );
+  return parseDeviceEnrolmentFields(record, "enrol-session");
 }
 
 function checkProtocolAndApp(
@@ -924,12 +988,14 @@ async function requireTestAccountIfGated(
   actor: Me,
   nowMs: number,
   deviceId: string | null,
+  via?: "password" | "portal_session",
 ): Promise<void> {
   if (!settings.enrolmentTestAccountsOnly) return;
   if (await isDesignatedNativeSyncTestAccount(sql, actor.id, nowMs)) return;
   await auditDeviceEvent(sql, deviceId, actor.id, "login_failed", {
     reason: "enrolment_test_accounts_only",
     role: actor.role,
+    ...(via ? { via } : {}),
   });
   throw new NativeSyncError(
     "ENROLMENT_TEST_ACCOUNTS_ONLY",
@@ -972,7 +1038,6 @@ export async function nativeLogin(
   const settings = await loadNativeSyncSettings(sql, env);
   requireSyncEnabled(settings);
   checkProtocolAndApp(settings, parsed.protocolVersion, parsed.appVersionCode);
-  const secret = nativeSyncSecret(env);
 
   const guard = await checkSharedLoginLimit(
     sql,
@@ -1025,7 +1090,25 @@ export async function nativeLogin(
       "This account is disabled. Please contact the school office.",
     );
   }
+  await requireEnrolmentGates(sql, settings, actor, nowMs, "password");
+  await clearSharedLoginLimit(sql, guard);
+  return enrolDeviceForActor(sql, actor, parsed, settings, env, nowMs, "password");
+}
+
+/** Enrolment gates shared by password and portal-session enrolment. */
+async function requireEnrolmentGates(
+  sql: Sql,
+  settings: NativeSyncSettings,
+  actor: Me,
+  nowMs: number,
+  via: "password" | "portal_session",
+): Promise<void> {
   if (actor.mustChangePassword) {
+    await auditDeviceEvent(sql, null, actor.id, "login_failed", {
+      reason: "password_change_required",
+      role: actor.role,
+      via,
+    });
     throw new NativeSyncError(
       "PASSWORD_CHANGE_REQUIRED",
       "Please choose a new password in the school portal before setting up offline access.",
@@ -1035,6 +1118,7 @@ export async function nativeLogin(
     await auditDeviceEvent(sql, null, actor.id, "login_failed", {
       reason: "enrolment_closed_for_role",
       role: actor.role,
+      via,
     });
     throw new NativeSyncError(
       "ENROLMENT_CLOSED_FOR_ROLE",
@@ -1043,8 +1127,26 @@ export async function nativeLogin(
   }
   // Test-account-only gate: even with sync and the role flag on, a
   // non-designated (real) account cannot enrol during acceptance testing.
-  await requireTestAccountIfGated(sql, settings, actor, nowMs, null);
-  await clearSharedLoginLimit(sql, guard);
+  await requireTestAccountIfGated(sql, settings, actor, nowMs, null, via);
+}
+
+/**
+ * Create/rotate the device row for an already-authenticated, gate-checked
+ * actor and build the LoginResult. This is the one enrolment path: password
+ * login and portal-session enrolment differ only in how the actor was
+ * authenticated, never in the device, grant, scope or audit they receive
+ * (audit detail records `via`).
+ */
+async function enrolDeviceForActor(
+  sql: Sql,
+  actor: Me,
+  parsed: NativeDeviceEnrolmentInput,
+  settings: NativeSyncSettings,
+  env: NativeSyncEnv,
+  nowMs: number,
+  via: "password" | "portal_session",
+): Promise<NativeLoginResult> {
+  const secret = nativeSyncSecret(env);
 
   const scope = await loadActorScope(sql, actor);
   const installationHash = sha256Hex(parsed.installationId);
@@ -1144,6 +1246,7 @@ export async function nativeLogin(
       );
     }
     await auditDeviceEvent(tx, deviceId, actor.id, existing ? "refreshed" : "enrolled", {
+      via,
       role: actor.role,
       platform: parsed.platform,
       appVersionCode: parsed.appVersionCode,
@@ -1169,6 +1272,189 @@ export async function nativeLogin(
       registryVersion: NATIVE_SYNC_REGISTRY_VERSION,
     },
   };
+}
+
+/** Portal session cookie name (`sessionApi` in school/api.ts). */
+export const PORTAL_SESSION_COOKIE = "mukuyu";
+
+/**
+ * Decode and verify the portal session cookie from a raw `Cookie` header.
+ * Mirrors `sessionApi` in school/api.ts exactly: base64url JSON
+ * `{userId, v}` plus an HMAC-SHA256 signature over the payload, keyed by
+ * the raw SESSION_SECRET. Returns null for a missing, malformed or
+ * forged cookie; the caller still re-checks the fresh users row
+ * (active + session_version), so a signed cookie alone never enrols.
+ */
+export function decodePortalSessionCookie(
+  cookieHeader: string | null | undefined,
+  env: NativeSyncEnv = process.env,
+): { userId: string; v: number } | null {
+  if (!cookieHeader) return null;
+  let raw: string | undefined;
+  for (const part of cookieHeader.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq <= 0) continue;
+    if (part.slice(0, eq).trim() === PORTAL_SESSION_COOKIE) {
+      raw = part.slice(eq + 1).trim();
+      break;
+    }
+  }
+  if (!raw) return null;
+  try {
+    raw = decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+  const separator = raw.lastIndexOf(".");
+  if (separator <= 0) return null;
+  const value = raw.slice(0, separator);
+  const signature = raw.slice(separator + 1);
+  const expected = Buffer.from(
+    createHmac("sha256", sessionSecret(env)).update(value).digest("base64url"),
+  );
+  const actual = Buffer.from(signature);
+  if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(value, "base64url").toString("utf8"),
+    ) as Partial<{ userId: unknown; v: unknown }>;
+    if (typeof parsed.userId !== "string" || !parsed.userId) return null;
+    if (!Number.isFinite(Number(parsed.v))) return null;
+    return { userId: parsed.userId, v: Number(parsed.v) };
+  } catch {
+    return null;
+  }
+}
+
+export interface NativeEnrollSessionOptions extends NativeSyncOptions {
+  /** Request Origin header, when present (CSRF defence in depth). */
+  origin?: string | null;
+  /** Request Host header, when present. */
+  host?: string | null;
+}
+
+function sessionInvalid(): NativeSyncError {
+  return new NativeSyncError(
+    "SESSION_INVALID",
+    "Your portal session has expired. Sign in to the portal again, then set up offline access.",
+  );
+}
+
+/**
+ * Enrol (or re-enrol) this installation from an already-authenticated
+ * portal cookie session — no password. This is the auto-init path: the
+ * app signs the user into the portal, then calls this once with the
+ * session cookie so offline setup needs no second credential prompt.
+ *
+ * Security shape:
+ * - The cookie is HMAC-verified and the actor is rebuilt from a fresh
+ *   users row; session_version must still match (password change /
+ *   disable / role change revokes), exactly like web `readActor`.
+ * - Distinct errors, mirroring password enrolment where the holder of a
+ *   once-valid session may know them: SESSION_INVALID (missing/forged/
+ *   stale session), ACCOUNT_DISABLED, PASSWORD_CHANGE_REQUIRED,
+ *   ENROLMENT_CLOSED_FOR_ROLE, ENROLMENT_TEST_ACCOUNTS_ONLY, plus
+ *   SYNC_DISABLED / UPGRADE_REQUIRED / RATE_LIMITED.
+ * - CSRF: the cookie is SameSite=Lax (not sent on cross-site POSTs);
+ *   additionally a present Origin must match Host. The response carries a
+ *   device token, so it is no-store like every native response and must
+ *   only ever be called same-origin from the app/portal.
+ * - Rate-limited per account and per IP (native bucket, 10/hour each);
+ *   every refusal and success is audited with `via: "portal_session"`.
+ * - Returns the identical NativeLoginResult as password enrolment.
+ */
+export async function nativeEnrollSession(
+  sql: Sql,
+  cookieHeader: string | null | undefined,
+  input: unknown,
+  options: NativeEnrollSessionOptions = {},
+): Promise<NativeLoginResult> {
+  const env = envOf(options);
+  const nowMs = nowOf(options);
+  const parsed = parseNativeEnrollSessionInput(input);
+  const settings = await loadNativeSyncSettings(sql, env);
+  requireSyncEnabled(settings);
+  checkProtocolAndApp(settings, parsed.protocolVersion, parsed.appVersionCode);
+  const secret = nativeSyncSecret(env);
+  const ip = options.ip ?? "unknown";
+
+  if (options.origin) {
+    let originHost: string | null = null;
+    try {
+      originHost = new URL(options.origin).host;
+    } catch {
+      originHost = null;
+    }
+    if (!originHost || !options.host || originHost !== options.host) {
+      await auditDeviceEvent(sql, null, null, "login_failed", {
+        reason: "enroll_session_origin_mismatch",
+        via: "portal_session",
+        platform: parsed.platform,
+      });
+      throw new NativeSyncError(
+        "PERMISSION_DENIED",
+        "Offline setup must be started from the school portal or app.",
+      );
+    }
+  }
+
+  const session = decodePortalSessionCookie(cookieHeader, env);
+  if (!session) {
+    // Bound forged/missing-cookie probing per IP before any DB lookup.
+    await checkNativeRateLimit(sql, "enrollSession", `ip:${ip}`, secret, nowMs);
+    await auditDeviceEvent(sql, null, null, "login_failed", {
+      reason: "session_invalid",
+      via: "portal_session",
+      platform: parsed.platform,
+    });
+    throw sessionInvalid();
+  }
+  await checkNativeRateLimit(sql, "enrollSession", `user:${session.userId}`, secret, nowMs);
+  await checkNativeRateLimit(sql, "enrollSession", `ip:${ip}`, secret, nowMs);
+
+  const userRows = await sql.query<ActorUserRow>(
+    `select id, email, full_name, role, learner_id, active, session_version,
+            priv_settings, priv_staff, priv_import, priv_calendar, is_deputy,
+            delegated_responsibilities, must_change_password
+       from users where id = $1`,
+    [session.userId],
+  );
+  const userRow = userRows[0];
+  if (!userRow) {
+    await auditDeviceEvent(sql, null, session.userId, "login_failed", {
+      reason: "session_invalid",
+      via: "portal_session",
+      platform: parsed.platform,
+    });
+    throw sessionInvalid();
+  }
+  if (!userRow.active) {
+    // The holder of a once-valid signed session may be told the account
+    // is disabled (portal login distinguishes this too), even though
+    // disabling also bumps session_version.
+    await auditDeviceEvent(sql, null, userRow.id, "login_failed", {
+      reason: "account_disabled",
+      via: "portal_session",
+      platform: parsed.platform,
+    });
+    throw new NativeSyncError(
+      "ACCOUNT_DISABLED",
+      "This account is disabled. Please contact the school office.",
+    );
+  }
+  const actor = actorFromUserRow(userRow, session.v);
+  if (!actor) {
+    await auditDeviceEvent(sql, null, userRow.id, "login_failed", {
+      reason: "session_stale",
+      via: "portal_session",
+      platform: parsed.platform,
+    });
+    throw sessionInvalid();
+  }
+  await requireEnrolmentGates(sql, settings, actor, nowMs, "portal_session");
+  return enrolDeviceForActor(sql, actor, parsed, settings, env, nowMs, "portal_session");
 }
 
 export interface AuthenticatedNativeDevice {

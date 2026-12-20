@@ -26,6 +26,8 @@ export interface RateLimitRule {
 /** Design §2.8 buckets: generous versus WorkManager, bounding abuse/bugs. */
 export const NATIVE_RATE_LIMITS = {
   refresh: { limit: 10, windowMs: 60 * 60 * 1000 },
+  // Portal-session device enrolment (no password): per account and per IP.
+  enrollSession: { limit: 10, windowMs: 60 * 60 * 1000 },
   me: { limit: 60, windowMs: 60 * 1000 },
   devices: { limit: 30, windowMs: 60 * 1000 },
   // Bootstrap starts only (resumed pages are free). 30/hr: a run that hits

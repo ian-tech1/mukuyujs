@@ -21,6 +21,7 @@ import { Route as ApiOfflineSyncEnrollRouteImport } from './routes/api/offline-s
 import { Route as ApiOfflineSyncPairRouteImport } from './routes/api/offline-sync/pair'
 import { Route as ApiNativeV1CapabilitiesRouteImport } from './routes/api/native/v1/capabilities'
 import { Route as ApiNativeV1MeRouteImport } from './routes/api/native/v1/me'
+import { Route as ApiNativeV1AuthEnrollSessionRouteImport } from './routes/api/native/v1/auth/enroll-session'
 import { Route as ApiNativeV1AuthLoginRouteImport } from './routes/api/native/v1/auth/login'
 import { Route as ApiNativeV1AuthLogoutRouteImport } from './routes/api/native/v1/auth/logout'
 import { Route as ApiNativeV1AuthRefreshRouteImport } from './routes/api/native/v1/auth/refresh'
@@ -96,6 +97,12 @@ const ApiNativeV1MeRoute = ApiNativeV1MeRouteImport.update({
   path: '/api/native/v1/me',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiNativeV1AuthEnrollSessionRoute =
+  ApiNativeV1AuthEnrollSessionRouteImport.update({
+    id: '/api/native/v1/auth/enroll-session',
+    path: '/api/native/v1/auth/enroll-session',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiNativeV1AuthLoginRoute = ApiNativeV1AuthLoginRouteImport.update({
   id: '/api/native/v1/auth/login',
   path: '/api/native/v1/auth/login',
@@ -182,6 +189,7 @@ export interface FileRoutesByFullPath {
   '/api/offline-sync/': typeof ApiOfflineSyncIndexRoute
   '/api/native/v1/capabilities': typeof ApiNativeV1CapabilitiesRoute
   '/api/native/v1/me': typeof ApiNativeV1MeRoute
+  '/api/native/v1/auth/enroll-session': typeof ApiNativeV1AuthEnrollSessionRoute
   '/api/native/v1/auth/login': typeof ApiNativeV1AuthLoginRoute
   '/api/native/v1/auth/logout': typeof ApiNativeV1AuthLogoutRoute
   '/api/native/v1/auth/refresh': typeof ApiNativeV1AuthRefreshRoute
@@ -209,6 +217,7 @@ export interface FileRoutesByTo {
   '/api/offline-sync': typeof ApiOfflineSyncIndexRoute
   '/api/native/v1/capabilities': typeof ApiNativeV1CapabilitiesRoute
   '/api/native/v1/me': typeof ApiNativeV1MeRoute
+  '/api/native/v1/auth/enroll-session': typeof ApiNativeV1AuthEnrollSessionRoute
   '/api/native/v1/auth/login': typeof ApiNativeV1AuthLoginRoute
   '/api/native/v1/auth/logout': typeof ApiNativeV1AuthLogoutRoute
   '/api/native/v1/auth/refresh': typeof ApiNativeV1AuthRefreshRoute
@@ -237,6 +246,7 @@ export interface FileRoutesById {
   '/api/offline-sync/': typeof ApiOfflineSyncIndexRoute
   '/api/native/v1/capabilities': typeof ApiNativeV1CapabilitiesRoute
   '/api/native/v1/me': typeof ApiNativeV1MeRoute
+  '/api/native/v1/auth/enroll-session': typeof ApiNativeV1AuthEnrollSessionRoute
   '/api/native/v1/auth/login': typeof ApiNativeV1AuthLoginRoute
   '/api/native/v1/auth/logout': typeof ApiNativeV1AuthLogoutRoute
   '/api/native/v1/auth/refresh': typeof ApiNativeV1AuthRefreshRoute
@@ -266,6 +276,7 @@ export interface FileRouteTypes {
     | '/api/offline-sync/'
     | '/api/native/v1/capabilities'
     | '/api/native/v1/me'
+    | '/api/native/v1/auth/enroll-session'
     | '/api/native/v1/auth/login'
     | '/api/native/v1/auth/logout'
     | '/api/native/v1/auth/refresh'
@@ -293,6 +304,7 @@ export interface FileRouteTypes {
     | '/api/offline-sync'
     | '/api/native/v1/capabilities'
     | '/api/native/v1/me'
+    | '/api/native/v1/auth/enroll-session'
     | '/api/native/v1/auth/login'
     | '/api/native/v1/auth/logout'
     | '/api/native/v1/auth/refresh'
@@ -320,6 +332,7 @@ export interface FileRouteTypes {
     | '/api/offline-sync/'
     | '/api/native/v1/capabilities'
     | '/api/native/v1/me'
+    | '/api/native/v1/auth/enroll-session'
     | '/api/native/v1/auth/login'
     | '/api/native/v1/auth/logout'
     | '/api/native/v1/auth/refresh'
@@ -348,6 +361,7 @@ export interface RootRouteChildren {
   ApiOfflineSyncIndexRoute: typeof ApiOfflineSyncIndexRoute
   ApiNativeV1CapabilitiesRoute: typeof ApiNativeV1CapabilitiesRoute
   ApiNativeV1MeRoute: typeof ApiNativeV1MeRoute
+  ApiNativeV1AuthEnrollSessionRoute: typeof ApiNativeV1AuthEnrollSessionRoute
   ApiNativeV1AuthLoginRoute: typeof ApiNativeV1AuthLoginRoute
   ApiNativeV1AuthLogoutRoute: typeof ApiNativeV1AuthLogoutRoute
   ApiNativeV1AuthRefreshRoute: typeof ApiNativeV1AuthRefreshRoute
@@ -447,6 +461,13 @@ declare module '@tanstack/react-router' {
       path: '/api/native/v1/me'
       fullPath: '/api/native/v1/me'
       preLoaderRoute: typeof ApiNativeV1MeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/native/v1/auth/enroll-session': {
+      id: '/api/native/v1/auth/enroll-session'
+      path: '/api/native/v1/auth/enroll-session'
+      fullPath: '/api/native/v1/auth/enroll-session'
+      preLoaderRoute: typeof ApiNativeV1AuthEnrollSessionRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/native/v1/auth/login': {
@@ -556,6 +577,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiOfflineSyncIndexRoute: ApiOfflineSyncIndexRoute,
   ApiNativeV1CapabilitiesRoute: ApiNativeV1CapabilitiesRoute,
   ApiNativeV1MeRoute: ApiNativeV1MeRoute,
+  ApiNativeV1AuthEnrollSessionRoute: ApiNativeV1AuthEnrollSessionRoute,
   ApiNativeV1AuthLoginRoute: ApiNativeV1AuthLoginRoute,
   ApiNativeV1AuthLogoutRoute: ApiNativeV1AuthLogoutRoute,
   ApiNativeV1AuthRefreshRoute: ApiNativeV1AuthRefreshRoute,

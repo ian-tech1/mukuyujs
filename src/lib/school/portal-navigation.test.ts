@@ -9,7 +9,7 @@ test("portal navigation waits for the completed click event", () => {
 });
 
 test("all current main tabs are eligible for opening backgrounds when enabled", () => {
-  const views = ["home", "learners", "marks", "timetable", "services", "parent-feedback", "analysis", "reports", "marklists", "students-progress", "staff", "mail", "notifications", "newsletters", "settings", "results", "textbooks"];
+  const views = ["home", "learners", "marks", "timetable", "services", "parent-feedback", "analysis", "reports", "marklists", "students-progress", "staff", "mail", "notifications", "newsletters", "settings", "results", "textbooks", "documents"];
   for (const view of views) {
     assert.equal(PORTAL_MAIN_TAB_VIEWS.has(view), true, `${view} should be covered`);
     const currentView = view === "home" ? "learners" : "home";
