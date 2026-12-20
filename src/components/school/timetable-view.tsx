@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { spreadsheetCsvCell } from "@/lib/school/csv";
 import type { Gate } from "@/components/school/gate";
 import { btnClass, btnGhost, inputClass } from "@/components/school/gate";
 import { errText } from "@/components/school/error-text";
@@ -136,7 +137,7 @@ export function TimetableView({ ws, refresh, flash }: Gate) {
   }
 
   function downloadCsv() {
-    const quote = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+    const quote = spreadsheetCsvCell;
     const rows = visibleEntries.map((entry) => {
       const period = periods.find((item) => item.id === entry.periodId);
       const grade = ws.grades.find((item) => item.id === entry.gradeId)?.name ?? "";

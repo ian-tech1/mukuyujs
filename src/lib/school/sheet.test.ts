@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { strFromU8, unzipSync } from "fflate";
-import { marksFromMatrix, parseEnteredScore, readXlsxMatrix, writeXlsxFromMatrix } from "./sheet.ts";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { marksFromDelimited, marksFromMatrix, parseDelimited, parseEnteredScore, readXlsxMatrix, writeXlsxFromMatrix } from "./sheet.ts";
 
 test("mark import accepts learner name without admission number", () => {
   const rows = marksFromMatrix([["Learner Name", "Mathematics", "English"], ["Amina Yusuf", "78", "81"]]);
@@ -113,4 +113,38 @@ test("XLSX logo packaging detects JPEG bytes, enlarges the logo and title slight
   assert.equal(matrix[4][0], "School & Trust");
   assert.equal(matrix[5][0], "Roll");
   assert.equal(matrix[6][1], "Amina Yusuf");
+});
+
+test("delimited import keeps quoted fields with embedded newlines in one row", () => {
+  const rows = marksFromDelimited(
+    'Learner Name,Mathematics,English\r\n"Amina\nYusuf",78,81\r\n"Baraka, Otieno",66,70\r\n',
+  );
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].scores.Mathematics, 78);
+  assert.equal(rows[1].fullName, "Baraka, Otieno");
+  const learners = parseDelimited('Roll,Learner Name,Gender,Stream\n1,"Amina\nYusuf",F,North\n');
+  assert.equal(learners.length, 1);
+  assert.equal(learners[0].roll, 1);
+});
+
+test("xlsx reader resolves the first sheet through workbook relationships", async () => {
+  // Excel after a sheet deletion/reorder: first displayed sheet is
+  // worksheets/sheet2.xml; sheet1.xml holds a different (second) sheet.
+  const bytes = zipSync({
+    "xl/workbook.xml": strToU8(
+      '<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Marks" sheetId="2" r:id="rId2"/><sheet name="Old" sheetId="1" r:id="rId1"/></sheets></workbook>',
+    ),
+    "xl/_rels/workbook.xml.rels": strToU8(
+      '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="worksheets/sheet2.xml"/></Relationships>',
+    ),
+    "xl/worksheets/sheet1.xml": strToU8(
+      '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>OLD SHEET</t></is></c></row></sheetData></worksheet>',
+    ),
+    "xl/worksheets/sheet2.xml": strToU8(
+      '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><r><t>Learner </t></r><r><t>Name</t></r></is></c><c r="B1" t="inlineStr"><is><t>Mathematics</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>Amina Yusuf</t></is></c><c r="B2"><v>78</v></c></row></sheetData></worksheet>',
+    ),
+  });
+  const matrix = await readXlsxMatrix(bytes);
+  assert.deepEqual(matrix[0], ["Learner Name", "Mathematics"]);
+  assert.deepEqual(matrix[1], ["Amina Yusuf", "78"]);
 });

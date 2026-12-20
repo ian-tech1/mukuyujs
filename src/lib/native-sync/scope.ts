@@ -22,6 +22,17 @@ import type { ActorScope } from "./auth.ts";
  *   directory, assignments, guardian contacts) never reach parent/student
  *   devices; a teacher receives only their own assignments and guardian
  *   contacts for class-teacher/DOS streams (web contact policy).
+ * - Registry v2 (tranche C) mirrors each module's web rule: timetable
+ *   periods/entries only for published year/term scopes (managers see
+ *   drafts; teachers only own/assigned-class lessons), homework by
+ *   class/subject assignment or family class, events by audience,
+ *   textbook assignments per `canAssignTextbook` (students: own only;
+ *   parents: none, as on the web), notifications only to recipients and
+ *   the sender, meeting requests to the requesting parent / admins /
+ *   class teacher, QR feedback per its recipient routing (staff only),
+ *   documents by visibility. Tombstones for timetable/events/documents/
+ *   feedback are key-only and pass the payload-based clause so devices
+ *   converge on deletes; no row content rides a tombstone.
  *
  * Out-of-scope records are absent from the response, not merely hidden.
  * Clauses are parameterised SQL fragments; callers pass the next parameter
@@ -52,6 +63,20 @@ const STAFF_ENTITIES = new Set([
   "staff_directory",
   "assignments",
   "guardian_contacts",
+]);
+
+const REGISTRY_V2_ENTITIES = new Set([
+  "timetable_periods",
+  "timetable_entries",
+  "homework_tasks",
+  "homework_progress",
+  "school_events",
+  "textbook_assignments",
+  "notifications",
+  "notification_recipients",
+  "parent_meeting_requests",
+  "qr_parent_feedback",
+  "documents",
 ]);
 
 const LEARNER_RECORD_ENTITIES = new Set([
@@ -155,6 +180,205 @@ interface RowExprs {
   subject: string;
   owner: string;
   control: { year: string; term: string; exam: string };
+  /** Registry-v2 expressions (bootstrap: `t.` columns; pull: payload/scope). */
+  year: string;
+  term: string;
+  audience: string;
+  visibility: string;
+  recipientScope: string;
+  /** Boolean SQL: actor is a named feedback teacher. */
+  feedbackTeacherMatch: (actorPlaceholder: string) => string;
+  /** Boolean SQL: actor received this notification. */
+  notificationRecipientMatch: (actorPlaceholder: string) => string;
+  /** Homework task id expression (progress rows / pull key). */
+  taskId: string;
+  /** True on pull tombstones (payload is null); always false on bootstrap. */
+  isDelete: string;
+}
+
+/** `canAccessStream` (actor.ts) as SQL over grade/stream/subject exprs. */
+function canAccessStreamClause(
+  bag: ParamBag,
+  actor: Me,
+  streamExpr: string,
+  subjectExpr: string | null,
+  classOnly = false,
+): string {
+  const user = bag.add(actor.id);
+  const subjectClause =
+    !classOnly && subjectExpr
+      ? ` or ((a.kind in ('subject_teacher', 'hod')) and a.subject_id = ${subjectExpr}
+              and (a.stream_id is null or a.stream_id = ${streamExpr}))`
+      : "";
+  return `exists (select 1 from assignments a
+                   where a.user_id = ${user}
+                     and ((a.kind = 'class_teacher' and a.stream_id = ${streamExpr})
+                       or (a.kind = 'dos' and (a.stream_id is null or a.stream_id = ${streamExpr}))
+                       ${subjectClause}))`;
+}
+
+/** Family learner ids for this actor (parent links / student self). */
+function familyLearnerIds(actor: Me, scope: ActorScope): string[] {
+  if (actor.role === "parent") return scope.linkedLearnerIds;
+  if (actor.role === "student" && actor.learnerId) return [actor.learnerId];
+  return [];
+}
+
+function registryV2Clause(
+  entity: string,
+  actor: Me,
+  scope: ActorScope,
+  exprs: RowExprs,
+  bag: ParamBag,
+): string {
+  const familyIds = familyLearnerIds(actor, scope);
+  switch (entity) {
+    case "timetable_periods":
+    case "timetable_entries": {
+      // Managers (super/deputy handled earlier as powerful; admin when
+      // timetable_admin_permissions allows) see drafts. Everyone else:
+      // published year/term scopes only. Teachers additionally only
+      // their own lessons and assigned-class lessons (web workspace).
+      const published = `exists (select 1 from timetable_state ts
+                                  where ts.year_id = ${exprs.year}
+                                    and ts.term_id = ${exprs.term}
+                                    and ts.published = true)`;
+      const manager =
+        actor.role === "admin"
+          ? `exists (select 1 from timetable_admin_permissions tap
+                      where tap.id = 1 and tap.admins_can_edit = true)`
+          : "false";
+      let clause = `(${manager} or ${published} or ${exprs.isDelete})`;
+      if (entity === "timetable_entries" && actor.role === "teacher") {
+        const user = bag.add(actor.id);
+        clause = `(${clause} and (${exprs.owner} = ${user}
+          or exists (select 1 from assignments a
+                      where a.user_id = ${user}
+                        and a.kind in ('class_teacher', 'subject_teacher', 'hod', 'dos')
+                        and a.grade_id is not null and a.grade_id = ${exprs.grade}
+                        and (a.stream_id is null or ${exprs.stream} is null
+                             or a.stream_id = ${exprs.stream}))))`;
+      }
+      return clause;
+    }
+    case "homework_tasks": {
+      if (actor.role === "admin") return "true";
+      if (actor.role === "teacher") {
+        const user = bag.add(actor.id);
+        return `((${exprs.stream} is not null and ${canAccessStreamClause(bag, actor, exprs.stream, exprs.subject)})
+          or (${exprs.stream} is null and exists (select 1 from assignments a
+                where a.user_id = ${user} and a.grade_id = ${exprs.grade}
+                  and (a.kind in ('class_teacher', 'dos')
+                       or ((a.kind in ('subject_teacher', 'hod')) and a.subject_id = ${exprs.subject})))))`;
+      }
+      if (familyIds.length === 0) return "false";
+      return `exists (select 1 from learners l
+                       where l.id = any(${bag.add(familyIds)}::text[])
+                         and l.grade_id = ${exprs.grade}
+                         and (${exprs.stream} is null or l.stream_id = ${exprs.stream}))`;
+    }
+    case "homework_progress": {
+      if (actor.role === "admin") return "true";
+      if (actor.role === "teacher") {
+        // Web: a teacher sees progress for homework visible to them.
+        const user = bag.add(actor.id);
+        return `exists (select 1 from homework_tasks ht
+                         where ht.id = ${exprs.taskId}
+                           and ((ht.stream_id is not null and exists (
+                                  select 1 from assignments a where a.user_id = ${user}
+                                    and ((a.kind = 'class_teacher' and a.stream_id = ht.stream_id)
+                                      or (a.kind = 'dos' and (a.stream_id is null or a.stream_id = ht.stream_id))
+                                      or ((a.kind in ('subject_teacher', 'hod')) and a.subject_id = ht.subject_id
+                                          and (a.stream_id is null or a.stream_id = ht.stream_id)))))
+                             or (ht.stream_id is null and exists (
+                                  select 1 from assignments a where a.user_id = ${user}
+                                    and a.grade_id = ht.grade_id
+                                    and (a.kind in ('class_teacher', 'dos')
+                                         or ((a.kind in ('subject_teacher', 'hod')) and a.subject_id = ht.subject_id))))))`;
+      }
+      if (familyIds.length === 0) return "false";
+      return `${exprs.learner} = any(${bag.add(familyIds)}::text[])`;
+    }
+    case "school_events": {
+      const audiences =
+        actor.role === "parent"
+          ? ["all", "parents"]
+          : actor.role === "student"
+            ? ["all", "students"]
+            : actor.role === "teacher"
+              ? ["all", "teachers", "staff"]
+              : ["all", "staff", "teachers", "students", "parents"];
+      return `(${exprs.audience} = any(${bag.add(audiences)}::text[]) or ${exprs.isDelete})`;
+    }
+    case "textbook_assignments": {
+      if (actor.role === "admin") return "true";
+      if (actor.role === "student") {
+        return actor.learnerId
+          ? `${exprs.learner} = ${bag.add(actor.learnerId)}`
+          : "false";
+      }
+      if (actor.role !== "teacher") return "false"; // parents: none, as web
+      const user = bag.add(actor.id);
+      return `exists (select 1 from assignments a
+                       where a.user_id = ${user}
+                         and (a.grade_id is null or a.grade_id = ${exprs.grade})
+                         and (a.stream_id is null or a.stream_id = ${exprs.stream})
+                         and ((a.kind = 'class_teacher' and a.stream_id = ${exprs.stream})
+                           or a.kind = 'dos'
+                           or ((a.kind in ('subject_teacher', 'hod'))
+                               and ${exprs.subject} is not null
+                               and a.subject_id = ${exprs.subject})))`;
+    }
+    case "notifications": {
+      const user = bag.add(actor.id);
+      return `(${exprs.owner} = ${user} or ${exprs.notificationRecipientMatch(user)})`;
+    }
+    case "notification_recipients":
+      return `${exprs.owner} = ${bag.add(actor.id)}`;
+    case "parent_meeting_requests": {
+      if (actor.role === "admin") return "true";
+      if (actor.role === "parent") return `${exprs.owner} = ${bag.add(actor.id)}`;
+      if (actor.role === "teacher") {
+        return canAccessStreamClause(bag, actor, exprs.stream, null, true);
+      }
+      return "false";
+    }
+    case "qr_parent_feedback": {
+      // Staff audience already enforced; mirror listQrParentFeedback.
+      const user = bag.add(actor.id);
+      const named = exprs.feedbackTeacherMatch(user);
+      if (actor.role === "admin") {
+        return `(${named} or ${exprs.recipientScope} in ('admin', 'class_teacher') or ${exprs.isDelete})`;
+      }
+      if (actor.role === "teacher") {
+        const classTeacher = `exists (select 1 from assignments a
+                                        where a.user_id = ${user}
+                                          and a.kind = 'class_teacher'
+                                          and a.stream_id = ${exprs.stream})`;
+        return `(${named} or (${exprs.recipientScope} = 'class_teacher' and ${classTeacher}) or ${exprs.isDelete})`;
+      }
+      return "false";
+    }
+    case "documents": {
+      const user = bag.add(actor.id);
+      const learnerAccess =
+        actor.role === "admin"
+          ? "true"
+          : actor.role === "teacher"
+            ? canAccessStreamClause(bag, actor, exprs.stream, null, true)
+            : familyIds.length > 0
+              ? `${exprs.learner} = any(${bag.add(familyIds)}::text[])`
+              : "false";
+      const staffAccess = isStaffRole(actor) ? "true" : "false";
+      return `(${exprs.owner} = ${user}
+        or ${exprs.visibility} = 'school'
+        or (${exprs.visibility} = 'staff' and ${staffAccess})
+        or (${exprs.visibility} = 'learner' and (${learnerAccess}))
+        or ${exprs.isDelete})`;
+    }
+    default:
+      return "false";
+  }
 }
 
 function scopeClauseFor(
@@ -192,6 +416,10 @@ function scopeClauseFor(
       return done(`${exprs.owner} = ${bag.add(actor.id)}`);
     }
     return done("true");
+  }
+
+  if (REGISTRY_V2_ENTITIES.has(entity)) {
+    return done(registryV2Clause(entity, actor, scope, exprs, bag));
   }
 
   if (!LEARNER_RECORD_ENTITIES.has(entity)) {
@@ -262,23 +490,51 @@ export function bootstrapScopeClause(
   startParam: number,
 ): ScopeClause {
   const def = getSyncEntity(entityName);
+  // Entities whose own table carries no grade/stream: scope comes from
+  // the learner row (guardian contacts pattern, extended in tranche C).
+  const learnerScoped = [
+    "term_notes",
+    "subject_remarks",
+    "guardian_contacts",
+    "homework_progress",
+    "textbook_assignments",
+    "parent_meeting_requests",
+    "qr_parent_feedback",
+    "documents",
+  ].includes(entityName);
+  const ownerColumn: Record<string, string> = {
+    assignments: "t.user_id",
+    homework_tasks: "t.assigned_by",
+    textbook_assignments: "t.assigned_by",
+    notifications: "t.from_user",
+    notification_recipients: "t.user_id",
+    parent_meeting_requests: "t.parent_user_id",
+    timetable_entries: "t.teacher_user_id",
+    documents: "t.uploaded_by",
+  };
   const exprs: RowExprs = {
     learner: entityName === "learners" ? "t.id" : "t.learner_id",
-    grade:
-      entityName === "term_notes" ||
-      entityName === "subject_remarks" ||
-      entityName === "guardian_contacts"
-        ? "(select l.grade_id from learners l where l.id = t.learner_id)"
-        : "t.grade_id",
-    stream:
-      entityName === "term_notes" ||
-      entityName === "subject_remarks" ||
-      entityName === "guardian_contacts"
-        ? "(select l.stream_id from learners l where l.id = t.learner_id)"
-        : "t.stream_id",
+    grade: learnerScoped
+      ? "(select l.grade_id from learners l where l.id = t.learner_id)"
+      : "t.grade_id",
+    stream: learnerScoped
+      ? "(select l.stream_id from learners l where l.id = t.learner_id)"
+      : "t.stream_id",
     subject: "t.subject_id",
-    owner: "t.user_id",
+    owner: ownerColumn[entityName] ?? "t.user_id",
     control: { year: "t.year_id", term: "t.term_id", exam: "t.exam_id" },
+    year: "t.year_id",
+    term: "t.term_id",
+    audience: "t.audience",
+    visibility: "t.visibility",
+    recipientScope: "t.recipient_scope",
+    feedbackTeacherMatch: (user) =>
+      `(${user} = any(t.teacher_user_ids) or t.teacher_user_id = ${user})`,
+    notificationRecipientMatch: (user) =>
+      `exists (select 1 from notification_recipients nr
+                where nr.notification_id = t.id and nr.user_id = ${user})`,
+    taskId: "t.task_id",
+    isDelete: "false",
   };
   return scopeClauseFor(def, actor, scope, exprs, startParam);
 }
@@ -308,6 +564,21 @@ export function pullScopeClause(
       term: "c.payload->>'termId'",
       exam: "c.payload->>'examId'",
     },
+    year: "c.payload->>'yearId'",
+    term: "c.payload->>'termId'",
+    audience: "c.payload->>'audience'",
+    visibility: "c.payload->>'visibility'",
+    recipientScope: "c.payload->>'recipientScope'",
+    feedbackTeacherMatch: (user) =>
+      `(c.payload->'teacherUserIds' @> to_jsonb(${user}::text)
+        or c.payload->>'teacherUserId' = ${user})`,
+    notificationRecipientMatch: (user) =>
+      `exists (select 1 from notification_recipients nr
+                where nr.notification_id = c.entity_key and nr.user_id = ${user})`,
+    // Progress tombstones carry no payload; the key is taskId|learnerId
+    // (ids never contain the separator; see entityKey escaping).
+    taskId: "split_part(c.entity_key, '|', 1)",
+    isDelete: "c.operation = 'delete'",
   };
   return scopeClauseFor(def, actor, scope, exprs, startParam);
 }

@@ -25,6 +25,7 @@ import {
 import {
   NATIVE_SYNC_PROTOCOL_VERSION,
   NATIVE_SYNC_REGISTRY_VERSION,
+  syncEntitiesForRegistryVersion,
   canonicalJson,
   nativeSyncEnvKillSwitch,
 } from "../school/sync-registry.ts";
@@ -239,6 +240,9 @@ export async function nativeCapabilities(sql: Sql, options: NativeSyncOptions = 
       minSupported: settings.minProtocolVersion,
     },
     registryVersion: NATIVE_SYNC_REGISTRY_VERSION,
+    // Entities per registry version: a client declares the version it can
+    // store in bootstrap/pull; absent means v1 (previous app release).
+    registryEntities: syncEntitiesForRegistryVersion(NATIVE_SYNC_REGISTRY_VERSION),
     minAppVersionCode: settings.minAppVersionCode,
     enrolment: settings.enrolment,
     // Unauthenticated callers cannot be told whether THEY are designated;
@@ -298,7 +302,12 @@ export async function loadActorScope(sql: Sql, actor: Me): Promise<ActorScope> {
     ),
     actor.role === "parent"
       ? sql.query<{ learner_id: string }>(
-          "select learner_id from parent_links where parent_user_id = $1 order by learner_id",
+          // Mirror web linkedFamilyLearnerIds: a parent may be linked
+          // through parent_links and/or users.learner_id.
+          `select learner_id from parent_links where parent_user_id = $1
+           union
+           select learner_id from users where id = $1 and learner_id is not null
+           order by learner_id`,
           [actor.id],
         )
       : Promise.resolve([] as { learner_id: string }[]),

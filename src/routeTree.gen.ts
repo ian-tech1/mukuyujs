@@ -26,11 +26,14 @@ import { Route as ApiNativeV1AuthLogoutRouteImport } from './routes/api/native/v
 import { Route as ApiNativeV1AuthRefreshRouteImport } from './routes/api/native/v1/auth/refresh'
 import { Route as ApiNativeV1DevicesIndexRouteImport } from './routes/api/native/v1/devices/index'
 import { Route as ApiNativeV1DevicesRevokeAllRouteImport } from './routes/api/native/v1/devices/revoke-all'
+import { Route as ApiNativeV1DocumentsIndexRouteImport } from './routes/api/native/v1/documents/index'
 import { Route as ApiNativeV1SyncBootstrapRouteImport } from './routes/api/native/v1/sync/bootstrap'
 import { Route as ApiNativeV1SyncCheckpointRouteImport } from './routes/api/native/v1/sync/checkpoint'
 import { Route as ApiNativeV1SyncPullRouteImport } from './routes/api/native/v1/sync/pull'
 import { Route as ApiNativeV1SyncPushRouteImport } from './routes/api/native/v1/sync/push'
 import { Route as ApiNativeV1DevicesDeviceIdRevokeRouteImport } from './routes/api/native/v1/devices/$deviceId/revoke'
+import { Route as ApiNativeV1DocumentsDocumentIdIndexRouteImport } from './routes/api/native/v1/documents/$documentId/index'
+import { Route as ApiNativeV1DocumentsDocumentIdContentRouteImport } from './routes/api/native/v1/documents/$documentId/content'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -119,6 +122,12 @@ const ApiNativeV1DevicesRevokeAllRoute =
     path: '/api/native/v1/devices/revoke-all',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiNativeV1DocumentsIndexRoute =
+  ApiNativeV1DocumentsIndexRouteImport.update({
+    id: '/api/native/v1/documents/',
+    path: '/api/native/v1/documents/',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiNativeV1SyncBootstrapRoute =
   ApiNativeV1SyncBootstrapRouteImport.update({
     id: '/api/native/v1/sync/bootstrap',
@@ -147,6 +156,18 @@ const ApiNativeV1DevicesDeviceIdRevokeRoute =
     path: '/api/native/v1/devices/$deviceId/revoke',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiNativeV1DocumentsDocumentIdIndexRoute =
+  ApiNativeV1DocumentsDocumentIdIndexRouteImport.update({
+    id: '/api/native/v1/documents/$documentId/',
+    path: '/api/native/v1/documents/$documentId/',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiNativeV1DocumentsDocumentIdContentRoute =
+  ApiNativeV1DocumentsDocumentIdContentRouteImport.update({
+    id: '/api/native/v1/documents/$documentId/content',
+    path: '/api/native/v1/documents/$documentId/content',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -170,7 +191,10 @@ export interface FileRoutesByFullPath {
   '/api/native/v1/sync/pull': typeof ApiNativeV1SyncPullRoute
   '/api/native/v1/sync/push': typeof ApiNativeV1SyncPushRoute
   '/api/native/v1/devices/': typeof ApiNativeV1DevicesIndexRoute
+  '/api/native/v1/documents/': typeof ApiNativeV1DocumentsIndexRoute
   '/api/native/v1/devices/$deviceId/revoke': typeof ApiNativeV1DevicesDeviceIdRevokeRoute
+  '/api/native/v1/documents/$documentId/content': typeof ApiNativeV1DocumentsDocumentIdContentRoute
+  '/api/native/v1/documents/$documentId/': typeof ApiNativeV1DocumentsDocumentIdIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -194,7 +218,10 @@ export interface FileRoutesByTo {
   '/api/native/v1/sync/pull': typeof ApiNativeV1SyncPullRoute
   '/api/native/v1/sync/push': typeof ApiNativeV1SyncPushRoute
   '/api/native/v1/devices': typeof ApiNativeV1DevicesIndexRoute
+  '/api/native/v1/documents': typeof ApiNativeV1DocumentsIndexRoute
   '/api/native/v1/devices/$deviceId/revoke': typeof ApiNativeV1DevicesDeviceIdRevokeRoute
+  '/api/native/v1/documents/$documentId/content': typeof ApiNativeV1DocumentsDocumentIdContentRoute
+  '/api/native/v1/documents/$documentId': typeof ApiNativeV1DocumentsDocumentIdIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -219,7 +246,10 @@ export interface FileRoutesById {
   '/api/native/v1/sync/pull': typeof ApiNativeV1SyncPullRoute
   '/api/native/v1/sync/push': typeof ApiNativeV1SyncPushRoute
   '/api/native/v1/devices/': typeof ApiNativeV1DevicesIndexRoute
+  '/api/native/v1/documents/': typeof ApiNativeV1DocumentsIndexRoute
   '/api/native/v1/devices/$deviceId/revoke': typeof ApiNativeV1DevicesDeviceIdRevokeRoute
+  '/api/native/v1/documents/$documentId/content': typeof ApiNativeV1DocumentsDocumentIdContentRoute
+  '/api/native/v1/documents/$documentId/': typeof ApiNativeV1DocumentsDocumentIdIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -245,7 +275,10 @@ export interface FileRouteTypes {
     | '/api/native/v1/sync/pull'
     | '/api/native/v1/sync/push'
     | '/api/native/v1/devices/'
+    | '/api/native/v1/documents/'
     | '/api/native/v1/devices/$deviceId/revoke'
+    | '/api/native/v1/documents/$documentId/content'
+    | '/api/native/v1/documents/$documentId/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -269,7 +302,10 @@ export interface FileRouteTypes {
     | '/api/native/v1/sync/pull'
     | '/api/native/v1/sync/push'
     | '/api/native/v1/devices'
+    | '/api/native/v1/documents'
     | '/api/native/v1/devices/$deviceId/revoke'
+    | '/api/native/v1/documents/$documentId/content'
+    | '/api/native/v1/documents/$documentId'
   id:
     | '__root__'
     | '/'
@@ -293,7 +329,10 @@ export interface FileRouteTypes {
     | '/api/native/v1/sync/pull'
     | '/api/native/v1/sync/push'
     | '/api/native/v1/devices/'
+    | '/api/native/v1/documents/'
     | '/api/native/v1/devices/$deviceId/revoke'
+    | '/api/native/v1/documents/$documentId/content'
+    | '/api/native/v1/documents/$documentId/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -318,7 +357,10 @@ export interface RootRouteChildren {
   ApiNativeV1SyncPullRoute: typeof ApiNativeV1SyncPullRoute
   ApiNativeV1SyncPushRoute: typeof ApiNativeV1SyncPushRoute
   ApiNativeV1DevicesIndexRoute: typeof ApiNativeV1DevicesIndexRoute
+  ApiNativeV1DocumentsIndexRoute: typeof ApiNativeV1DocumentsIndexRoute
   ApiNativeV1DevicesDeviceIdRevokeRoute: typeof ApiNativeV1DevicesDeviceIdRevokeRoute
+  ApiNativeV1DocumentsDocumentIdContentRoute: typeof ApiNativeV1DocumentsDocumentIdContentRoute
+  ApiNativeV1DocumentsDocumentIdIndexRoute: typeof ApiNativeV1DocumentsDocumentIdIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -442,6 +484,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiNativeV1DevicesRevokeAllRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/native/v1/documents/': {
+      id: '/api/native/v1/documents/'
+      path: '/api/native/v1/documents'
+      fullPath: '/api/native/v1/documents/'
+      preLoaderRoute: typeof ApiNativeV1DocumentsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/native/v1/sync/bootstrap': {
       id: '/api/native/v1/sync/bootstrap'
       path: '/api/native/v1/sync/bootstrap'
@@ -477,6 +526,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiNativeV1DevicesDeviceIdRevokeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/native/v1/documents/$documentId/': {
+      id: '/api/native/v1/documents/$documentId/'
+      path: '/api/native/v1/documents/$documentId'
+      fullPath: '/api/native/v1/documents/$documentId/'
+      preLoaderRoute: typeof ApiNativeV1DocumentsDocumentIdIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/native/v1/documents/$documentId/content': {
+      id: '/api/native/v1/documents/$documentId/content'
+      path: '/api/native/v1/documents/$documentId/content'
+      fullPath: '/api/native/v1/documents/$documentId/content'
+      preLoaderRoute: typeof ApiNativeV1DocumentsDocumentIdContentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -502,7 +565,12 @@ const rootRouteChildren: RootRouteChildren = {
   ApiNativeV1SyncPullRoute: ApiNativeV1SyncPullRoute,
   ApiNativeV1SyncPushRoute: ApiNativeV1SyncPushRoute,
   ApiNativeV1DevicesIndexRoute: ApiNativeV1DevicesIndexRoute,
+  ApiNativeV1DocumentsIndexRoute: ApiNativeV1DocumentsIndexRoute,
   ApiNativeV1DevicesDeviceIdRevokeRoute: ApiNativeV1DevicesDeviceIdRevokeRoute,
+  ApiNativeV1DocumentsDocumentIdContentRoute:
+    ApiNativeV1DocumentsDocumentIdContentRoute,
+  ApiNativeV1DocumentsDocumentIdIndexRoute:
+    ApiNativeV1DocumentsDocumentIdIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

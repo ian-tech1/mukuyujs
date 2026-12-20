@@ -35,6 +35,8 @@ export const NATIVE_RATE_LIMITS = {
   pull: { limit: 60, windowMs: 60 * 1000 },
   checkpoint: { limit: 60, windowMs: 60 * 1000 },
   push: { limit: 30, windowMs: 60 * 1000 },
+  // Document content upload/download (metadata syncs via pull/push).
+  documents: { limit: 300, windowMs: 60 * 60 * 1000 },
 } as const satisfies Record<string, RateLimitRule>;
 
 export type NativeRateLimitBucket = keyof typeof NATIVE_RATE_LIMITS;

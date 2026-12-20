@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import type { Sql } from "../db.ts";
 import {
-  SYNC_ENTITY_NAMES,
   canonicalJson,
+  syncEntitiesForRegistryVersion,
 } from "../school/sync-registry.ts";
 import {
   auditDeviceEvent,
@@ -10,7 +10,7 @@ import {
   requireEnabledDevice,
   type NativeSyncOptions,
 } from "./auth.ts";
-import { loadSyncState } from "./bootstrap.ts";
+import { effectiveRegistryVersion, loadSyncState } from "./bootstrap.ts";
 import { NativeSyncError, validationError } from "./errors.ts";
 import { checkNativeRateLimit } from "./ratelimit.ts";
 import { entityVisibleToActor, pullScopeClause } from "./scope.ts";
@@ -95,7 +95,7 @@ export async function nativePull(
   await checkNativeRateLimit(sql, "pull", auth.device.id, secret, nowMs);
   const record = strictRecord(
     input,
-    ["sinceSeq", "epoch", "dataScopeVersion", "limit"],
+    ["sinceSeq", "epoch", "dataScopeVersion", "limit", "registryVersion"],
     "pull",
   );
   const sinceSeq = nonNegativeInt(record.sinceSeq, "pull");
@@ -143,10 +143,12 @@ export async function nativePull(
     );
   }
 
-  // Per-entity scope branches over the change-log scope columns.
-  const entities = SYNC_ENTITY_NAMES.filter((entity) =>
-    entityVisibleToActor(entity, auth.actor),
-  );
+  // Per-entity scope branches over the change-log scope columns, limited
+  // to entities the client's declared registry version can store (v1
+  // when absent: the previous app release never sees v2 entities).
+  const entities = syncEntitiesForRegistryVersion(
+    effectiveRegistryVersion(record.registryVersion),
+  ).filter((entity) => entityVisibleToActor(entity, auth.actor));
   const params: unknown[] = [sinceSeq, state.epoch];
   const branches: string[] = [];
   for (const entity of entities) {

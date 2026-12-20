@@ -4,7 +4,7 @@ import { fmt, formatReportMark } from "@/lib/school/model";
 import { remarkBody, reportFootnote } from "@/lib/school/extras";
 import { chunkMarklistRows } from "@/lib/school/marklist.ts";
 import { meritPdfLetterheadLayout, paginateMeritAnalyticsItems, paginateMeritTextLines, paginateSubjectLevelRows, shouldStartMeritPdfSectionOnNewPage, subjectLevelSubjectColumnWidth, subjectLevelSubjectSections, SUBJECT_LEVEL_ROW_HEIGHT_MM, type MeritPdfLetterheadLineCounts } from "@/lib/school/merit-pdf-layout.ts";
-import { REPORT_CARD_TEACHER_INITIALS_COLUMN_WIDTH_MM } from "@/lib/school/report-card-pdf-layout.ts";
+import { REPORT_CARD_SPEC, reportCardColumns } from "@/lib/school/report-card-pdf-layout.ts";
 import { reportCardColors, reportLevelColor, reportLevelColorMap, reportMarkSegments, type ReportCardColors } from "@/lib/school/report-card-presentation";
 import { reportCardPdfMessages } from "@/lib/school/report-card-pdf-messages";
 import { reportLinks, selectReportCardLinks } from "@/lib/school/report-link";
@@ -147,12 +147,14 @@ function drawReportMarkSegments(doc: import("jspdf").jsPDF, value: string, x: nu
   doc.setTextColor(20, 20, 20);
 }
 
-export async function downloadReportPdf(fileName: string, pages: DrawInput[], orientation: "landscape" | "portrait" = "landscape") {
+/** Render report-card pages to a jsPDF document (no save); the offline
+ * Android renderer mirrors this drawing op-for-op. */
+export async function renderReportPdf(pages: DrawInput[], orientation: "landscape" | "portrait" = "landscape") {
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ orientation, unit: "mm", format: "a4" });
   for (const [index, page] of pages.entries()) {
     // Let the browser paint progress and respond to input during large class exports.
-    if (index > 0 && index % 4 === 0) await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+    if (index > 0 && index % 4 === 0) await new Promise<void>((resolve) => globalThis.setTimeout(resolve, 0));
     if (index) doc.addPage();
     if (orientation === "portrait") {
       const scaleX = doc.internal.pageSize.getWidth() / 297;
@@ -165,6 +167,11 @@ export async function downloadReportPdf(fileName: string, pages: DrawInput[], or
       drawReport(doc, page);
     }
   }
+  return doc;
+}
+
+export async function downloadReportPdf(fileName: string, pages: DrawInput[], orientation: "landscape" | "portrait" = "landscape") {
+  const doc = await renderReportPdf(pages, orientation);
   doc.save(fileName);
 }
 
@@ -253,21 +260,22 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
     catPositions: hexRgb(profile.reportCatPositionColor, hexRgb(reportColors.positions, [14, 42, 74])),
   };
   const exams = input.includeAllExams ? input.exams : input.exams.slice(0, Math.max(1, Math.min(profile.reportExamCount || 2, input.exams.length)));
-  const navy: [number, number, number] = [14, 42, 74];
-  const info: [number, number, number] = [29, 78, 137];
-  const brass: [number, number, number] = [154, 116, 48];
+  const spec = REPORT_CARD_SPEC;
+  const navy: [number, number, number] = [...spec.colors.navy];
+  const info: [number, number, number] = [...spec.colors.info];
+  const brass: [number, number, number] = [...spec.colors.brass];
   const termColor = hexRgb(profile.activeTermId === "t1" ? profile.term1Color : profile.activeTermId === "t2" ? profile.term2Color : profile.term3Color, info);
-  doc.setFillColor(255, 252, 247);
-  doc.rect(0, 0, 297, 210, "F");
-  doc.setDrawColor(20, 20, 20);
-  doc.setLineWidth(0.5);
-  doc.rect(4, 4, 289, 202);
-  doc.setFillColor(255, 252, 247);
-  doc.rect(5, 5, 287, 36, "F");
+  doc.setFillColor(...spec.colors.paper);
+  doc.rect(0, 0, spec.pageWidthMm, spec.pageHeightMm, "F");
+  doc.setDrawColor(...spec.colors.ink);
+  doc.setLineWidth(spec.border.lineWidth);
+  doc.rect(spec.border.x, spec.border.y, spec.border.width, spec.border.height);
+  doc.setFillColor(...spec.colors.paper);
+  doc.rect(spec.header.x, spec.header.y, spec.header.width, spec.header.height, "F");
   doc.setDrawColor(...brass);
-  doc.rect(5, 5, 287, 36);
-  paintPdfLogo(doc, logo, 8, 7.5, 38, 28.5);
-  paintPdfLogo(doc, logo, 251, 7.5, 38, 28.5);
+  doc.rect(spec.header.x, spec.header.y, spec.header.width, spec.header.height);
+  paintPdfLogo(doc, logo, spec.logoLeft.x, spec.logoLeft.y, spec.logoLeft.width, spec.logoLeft.height);
+  paintPdfLogo(doc, logo, spec.logoRight.x, spec.logoRight.y, spec.logoRight.width, spec.logoRight.height);
   doc.setTextColor(...navy);
   doc.setFont("times", "bold");
   doc.setFontSize(16);
@@ -287,7 +295,7 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
 
   doc.setDrawColor(...info);
   doc.setFillColor(255, 252, 247);
-  doc.rect(88, 43, 121, 7);
+  doc.rect(spec.titleBox.x, spec.titleBox.y, spec.titleBox.width, spec.titleBox.height);
   doc.setTextColor(...navy);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8);
@@ -309,7 +317,7 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   doc.text(`GRADE:  ${grade.level}`, 168, 62);
   doc.text(`STREAM:  ${stream?.name ?? ""}`, 210, 62);
 
-  if (profile.showQr && qr) doc.addImage(qr, "PNG", 8, 61, 22, 22);
+  if (profile.showQr && qr) doc.addImage(qr, "PNG", spec.qr.x, spec.qr.y, spec.qr.size, spec.qr.size);
   if (profile.showReportLinksOnCard !== false) {
     const links = selectReportCardLinks(
       reportLinks(profile.reportPrimaryDomain || profile.publicBaseUrl, profile.reportBackupDomain || "", row.learner.publicCode),
@@ -333,21 +341,16 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   doc.setFontSize(7);
   doc.text(profile.catNote, 34, 82);
 
-  if (profile.showChart) drawChart(doc, subjects, exams, row, 188, 63, 96, 23);
+  if (profile.showChart) drawChart(doc, subjects, exams, row, spec.chart.x, spec.chart.y, spec.chart.width, spec.chart.height);
   drawDownloadedPathway(doc, input, navy, brass);
 
-  const tableY = 88;
-  const tableWidth = 281;
+  const tableY = spec.table.y;
+  const tableWidth = spec.table.width;
   const showRank = Boolean(profile.showSubjectRank);
   const showInitials = Boolean(profile.showSubjectTeacherInitials);
-  const fixedWidths = { subject: showRank ? 52 : 58, avg: 14, points: 14, level: 15, remarks: showRank ? 34 : 40, pos: showRank ? 12 : 0, initials: showInitials ? REPORT_CARD_TEACHER_INITIALS_COLUMN_WIDTH_MM : 0 };
-  const fixedColumnWidth = fixedWidths.subject + fixedWidths.avg + fixedWidths.points + fixedWidths.level + fixedWidths.pos + fixedWidths.initials;
-  const catWidth = Math.min(30, Math.max(4, (tableWidth - fixedColumnWidth - 14) / Math.max(1, exams.length)));
-  const remarksWidth = Math.max(14, tableWidth - fixedColumnWidth - catWidth * exams.length);
-  const widths = [fixedWidths.subject, ...exams.map(() => catWidth), fixedWidths.avg, fixedWidths.points, fixedWidths.level, ...(showRank ? [fixedWidths.pos] : []), remarksWidth, ...(showInitials ? [fixedWidths.initials] : [])];
-  const starts: number[] = [8];
+  const { widths, headers } = reportCardColumns(exams.map((exam) => exam.name), showRank, showInitials);
+  const starts: number[] = [spec.table.x];
   widths.forEach((width) => starts.push(starts[starts.length - 1] + width));
-  const headers = ["SUBJECT", ...exams.map((exam) => exam.name), "AVG", "POINTS", "LEVEL", ...(showRank ? ["POS"] : []), "REMARKS", ...(showInitials ? ["TEACHER INITIALS"] : [])];
   type ReportMetric = keyof typeof reportRgb;
   const reportMetricAt = (index: number): ReportMetric | null => {
     if (index >= 1 && index <= exams.length) return "marks";
@@ -530,10 +533,10 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   summary.forEach((pair, index) => {
     const y = foot + 8 + index * 6;
     const metricColor = pair[0] === "POSITION" ? reportRgb.positions
-      : pair[0] === "POINTS" ? reportRgb.points
+      : pair[0] === "TOTAL POINTS" ? reportRgb.points
         : pair[0] === "LEVEL" ? hexRgb(reportLevelColor(pair[1], profile, bands.map((band) => band.code)), reportRgb.levels) : ([20, 20, 20] as [number, number, number]);
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(pair[0] === "POSITION" || pair[0] === "POINTS" ? 7.5 : 7);
+    doc.setFontSize(pair[0] === "POSITION" || pair[0] === "TOTAL POINTS" ? 7.5 : 7);
     doc.setTextColor(20, 20, 20);
     doc.text(pair[0], 229, y);
     if (pair[0] === "REMARKS") {
@@ -546,7 +549,7 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
       doc.setTextColor(...metricColor);
       doc.text(pair[1], 248, y, { maxWidth: 36 });
     } else {
-      drawMetricNumberText(doc, pair[1], 248, y, 36, pair[0] === "POSITION" || pair[0] === "POINTS" ? 7.5 : 7, metricColor);
+      drawMetricNumberText(doc, pair[1], 248, y, 36, pair[0] === "POSITION" || pair[0] === "TOTAL POINTS" ? 7.5 : 7, metricColor);
     }
   });
 }

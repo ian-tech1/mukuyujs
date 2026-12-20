@@ -38,31 +38,45 @@ export function rowsFromMatrix(matrix: string[][]): SheetRow[] {
 }
 
 export function parseDelimited(text: string) {
-  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).filter((line) => line.trim());
-  const sample = lines[0] ?? "";
-  const delimiter = sample.includes("\t") ? "\t" : sample.includes(";") ? ";" : ",";
-  return rowsFromMatrix(lines.map((line) => splitLine(line, delimiter)));
+  return rowsFromMatrix(parseDelimitedMatrix(text));
 }
 
-function splitLine(line: string, delimiter: string) {
-  const cells: string[] = [];
-  let current = "";
+/**
+ * Split delimited text into records, honouring quoted fields that may
+ * contain the delimiter, doubled quotes and embedded newlines (a plain
+ * split on newlines first would shred such rows into bogus learners).
+ */
+export function parseDelimitedMatrix(text: string): string[][] {
+  const body = text.replace(/^\uFEFF/, "");
+  const firstLine = body.split(/\r?\n/, 1)[0] ?? "";
+  const delimiter = firstLine.includes("\t") ? "\t" : firstLine.includes(";") ? ";" : ",";
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
   let quoted = false;
-  for (let i = 0; i < line.length; i += 1) {
-    const char = line[i];
-    if (char === '"') {
-      if (quoted && line[i + 1] === '"') {
-        current += '"';
-        i += 1;
-      } else quoted = !quoted;
-    } else if (char === delimiter && !quoted) {
-      cells.push(current);
-      current = "";
-    } else current += char;
+  for (let i = 0; i < body.length; i += 1) {
+    const char = body[i];
+    if (quoted) {
+      if (char === '"') {
+        if (body[i + 1] === '"') { cell += '"'; i += 1; }
+        else quoted = false;
+      } else cell += char;
+    } else if (char === '"' && cell === "") {
+      quoted = true;
+    } else if (char === delimiter) {
+      row.push(cell); cell = "";
+    } else if (char === "\n" || char === "\r") {
+      if (char === "\r" && body[i + 1] === "\n") i += 1;
+      row.push(cell); cell = "";
+      if (row.some((value) => value.trim())) rows.push(row);
+      row = [];
+    } else cell += char;
   }
-  cells.push(current);
-  return cells;
+  row.push(cell);
+  if (row.some((value) => value.trim())) rows.push(row);
+  return rows;
 }
+
 
 export type MarkSheetRow = { admissionNumber: string; fullName: string; scores: Record<string, number | null | string> };
 
@@ -129,10 +143,7 @@ export function marksFromMatrix(matrix: string[][]): MarkSheetRow[] {
 }
 
 export function marksFromDelimited(text: string) {
-  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).filter((line) => line.trim());
-  const sample = lines[0] ?? "";
-  const delimiter = sample.includes("\t") ? "\t" : sample.includes(";") ? ";" : ",";
-  return marksFromMatrix(lines.map((line) => splitLine(line, delimiter)));
+  return marksFromMatrix(parseDelimitedMatrix(text));
 }
 
 export async function parseMarkSpreadsheet(file: File) {
@@ -151,7 +162,7 @@ export async function parseSpreadsheet(file: File) {
 export async function readXlsxMatrix(bytes: Uint8Array) {
   const files = unzipSync(bytes);
   const shared = files["xl/sharedStrings.xml"] ? decodeStrings(strFromU8(files["xl/sharedStrings.xml"])) : [];
-  const sheetName = Object.keys(files).find((key) => /^xl\/worksheets\/sheet1\.xml$/.test(key));
+  const sheetName = firstWorksheetPath(files);
   if (!sheetName) throw new Error("The spreadsheet has no first sheet.");
   const xml = strFromU8(files[sheetName]);
   const rows: string[][] = [];
@@ -163,14 +174,46 @@ export async function readXlsxMatrix(bytes: Uint8Array) {
       const col = columnIndex(ref);
       while (cells.length < col) cells.push("");
       const type = /t="([^"]+)"/.exec(cell)?.[1] ?? "";
-      const raw = /<v>([\s\S]*?)<\/v>/.exec(cell)?.[1] ?? (/<t[^>]*>([\s\S]*?)<\/t>/.exec(cell)?.[1] ?? "");
-      const value = type === "s" ? shared[Number(raw)] ?? "" : unescapeXml(raw);
+      const raw = /<v>([\s\S]*?)<\/v>/.exec(cell)?.[1] ?? "";
+      // Inline strings may be split into rich-text runs: join every <t>.
+      const inline = [...cell.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)]
+        .map((part) => unescapeXml(part[1] ?? ""))
+        .join("");
+      const value = type === "s" ? shared[Number(raw)] ?? "" : raw ? unescapeXml(raw) : inline;
       cells[col] = value;
       cursor = col;
     }
     if (cells.length || cursor >= 0) rows.push(cells);
   }
   return rows;
+}
+
+/**
+ * Path of the workbook's first worksheet. Excel names worksheet parts
+ * sheet1.xml, sheet2.xml, ... in creation order, not display order, and
+ * deletions leave gaps, so resolve through xl/workbook.xml + its
+ * relationships; fall back to the lowest-numbered worksheet part.
+ */
+function firstWorksheetPath(files: Record<string, Uint8Array>): string | null {
+  const workbook = files["xl/workbook.xml"] ? strFromU8(files["xl/workbook.xml"]) : "";
+  const rels = files["xl/_rels/workbook.xml.rels"]
+    ? strFromU8(files["xl/_rels/workbook.xml.rels"])
+    : "";
+  const firstSheet = /<sheet\b[^>]*r:id="([^"]+)"/.exec(workbook)?.[1];
+  if (firstSheet && rels) {
+    for (const rel of rels.match(/<Relationship\b[^>]*\/>/g) ?? []) {
+      if (!rel.includes(`Id="${firstSheet}"`)) continue;
+      const target = /Target="([^"]+)"/.exec(rel)?.[1] ?? "";
+      const path = target.startsWith("/")
+        ? target.slice(1)
+        : `xl/${target.replace(/^\.\//, "")}`;
+      if (files[path]) return path;
+    }
+  }
+  const parts = Object.keys(files)
+    .filter((key) => /^xl\/worksheets\/sheet\d+\.xml$/.test(key))
+    .sort((a, b) => Number(/sheet(\d+)/.exec(a)![1]) - Number(/sheet(\d+)/.exec(b)![1]));
+  return parts[0] ?? null;
 }
 
 function columnIndex(letters: string) {

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { spreadsheetCsvCell } from "@/lib/school/csv";
 import { type Gate } from "@/components/school/gate";
 import { errText } from "@/components/school/error-text";
 import { inputClass } from "@/components/school/gate";
@@ -71,7 +72,7 @@ export function StudentsProgressView({ ws: sourceWs, flash, beginActivity }: Gat
       return [learner.fullName, learner.admissionNumber || "", sourceWs.grades.find((grade) => grade.id === learner.gradeId)?.name || "", sourceWs.streams.find((stream) => stream.id === learner.streamId)?.name || "", selectedSubject?.name ?? "All subjects (overall)", ...values.map((value) => value == null ? "" : value.toFixed(1)), change];
     });
     const headers = ["Learner", "Admission number", "Grade", "Stream", "Subject", ...columns.map(({ yearId, termId, exam }) => columnLabel(sourceWs, yearId, termId, exam)), "Change"];
-    const csv = [headers, ...rows].map((row) => row.slice(0, headers.length).map((value) => `"${String(value).replaceAll('"', '""')}"`).join(",")).join("\n");
+    const csv = [headers, ...rows].map((row) => row.slice(0, headers.length).map(spreadsheetCsvCell).join(",")).join("\n");
     const link = document.createElement("a");
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     link.href = url;

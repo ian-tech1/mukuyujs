@@ -96,3 +96,20 @@ test("KJSEA pathway heading and category labels fit in the enlarged PDF panel", 
     assert.ok(doc.getTextWidth(label) <= 30, `${label} should fit in its pathway score column`);
   }
 });
+
+test("shared report-card spec pins page geometry and column widths", async () => {
+  const { REPORT_CARD_SPEC, reportCardColumns } = await import("./report-card-pdf-layout.ts");
+  assert.equal(REPORT_CARD_SPEC.pageWidthMm, 297);
+  assert.equal(REPORT_CARD_SPEC.pageHeightMm, 210);
+  assert.equal(REPORT_CARD_SPEC.table.y, 88);
+  assert.equal(REPORT_CARD_SPEC.table.rowHeight, 6.3);
+  // 2 exams, no rank/initials: subject 58, cats capped 30, avg/points 14,
+  // level 15, remarks absorbs the rest of the 281mm table.
+  const cols = reportCardColumns(["CAT 1", "CAT 2"], false, false);
+  assert.deepEqual(cols.headers, ["SUBJECT", "CAT 1", "CAT 2", "AVG", "POINTS", "LEVEL", "REMARKS"]);
+  assert.deepEqual(cols.widths, [58, 30, 30, 14, 14, 15, 120]);
+  assert.equal(cols.widths.reduce((a, b) => a + b, 0), 281);
+  const ranked = reportCardColumns(["CAT 1"], true, true);
+  assert.deepEqual(ranked.headers, ["SUBJECT", "CAT 1", "AVG", "POINTS", "LEVEL", "POS", "REMARKS", "TEACHER INITIALS"]);
+  assert.equal(ranked.widths.reduce((a, b) => a + b, 0), 281);
+});
