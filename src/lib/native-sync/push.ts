@@ -3,15 +3,20 @@ import type { Sql } from "../db.ts";
 import { actorFromUserRow, canAccessStream, isPowerful, isTrueSuper, resolveMarkControl, type ActorUserRow, type MarkControlRow } from "../school/actor.ts";
 import { normalizeAdmissionNumberSettings } from "../school/admission-number.ts";
 import {
+  captureRowsAfterWrite,
   captureSnapshottedRows,
   readSyncRow,
   snapshotSyncRows,
 } from "../school/domain/capture.ts";
+import { nextQrFeedbackStatus } from "../school/qr-feedback-status.ts";
 import {
   can,
+  canAssignTextbook,
+  canDeleteTextbookAssignment,
   canEditMark,
   canEnterMark,
   canViewMark,
+  canViewTextbookAssignment,
   isAdmin,
   type Learner,
   type Me,
@@ -58,13 +63,21 @@ import { checkNativeRateLimit } from "./ratelimit.ts";
  * (`canEditMark`/`canEnterMark`/`canViewMark`, `canAccessStream`,
  * `resolveMarkControl` with server time) — never token claims and never
  * the client's view of a lock, deadline or assignment. Parent/student
- * devices can never write. Conflict policy is explicit, never
+ * devices write only the narrow family exceptions in the registry-v2
+ * prepares (own homework progress, meeting-request create, direct
+ * message to an assigned teacher, own mark-read). Conflict policy is explicit, never
  * last-writer-wins: a stale base version conflicts for marks, attendance
  * status and learner identity; only attendance note-only changes and
  * disjoint learner non-identity changes field-merge, and only when the
  * base snapshot is available in the change log to prove disjointness.
  *
- * Pushable entities: marks, daily_attendance, learners, guardian_contacts.
+ * Pushable entities: marks, daily_attendance, learners, guardian_contacts,
+ * and (registry v2, tranche C) homework_tasks, homework_progress,
+ * school_events, textbook_assignments, notifications,
+ * notification_recipients, parent_meeting_requests, qr_parent_feedback
+ * (reply/status only) and documents (delete only; content uploads go
+ * through the document endpoint). Timetable periods/entries sync
+ * read-only this tranche.
  * A learner `delete` operation is an archive (status='archived' plus
  * linked-login deactivation, mirroring web deleteLearner), never a hard
  * delete: capture is an upsert of the archived row so other devices
@@ -88,6 +101,15 @@ const PUSHABLE_ENTITIES = new Set([
   "daily_attendance",
   "learners",
   "guardian_contacts",
+  "homework_tasks",
+  "homework_progress",
+  "school_events",
+  "textbook_assignments",
+  "notifications",
+  "notification_recipients",
+  "parent_meeting_requests",
+  "qr_parent_feedback",
+  "documents",
 ]);
 // Status is identity-class for merging: an archive/restore that races a
 // server edit is an explicit conflict, never a field merge.
@@ -475,6 +497,17 @@ function validateDataFields(
       }
       if (field.type === "date" && !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
         return `Field "${field.name}" must be a YYYY-MM-DD date.`;
+      }
+      if (field.type === "timestamp" && Number.isNaN(new Date(value).getTime())) {
+        return `Field "${field.name}" must be a valid timestamp.`;
+      }
+    } else if (field.type === "json") {
+      if (
+        !Array.isArray(value) ||
+        value.length > 12 ||
+        value.some((item) => typeof item !== "string" || item.length > 120)
+      ) {
+        return `Field "${field.name}" must be a short list of ids.`;
       }
     } else if (field.type === "number") {
       if (typeof value !== "number" || !Number.isFinite(value)) {
@@ -1276,6 +1309,1048 @@ async function prepareGuardianContact(
 }
 
 /**
+ * Registry-v2 push prepares (tranche C). Every prepare re-makes the web
+ * permission decision from fresh actor/assignment/link state and returns
+ * the exact final row; `applyPrepared` re-reads the stored row before
+ * capture so server timestamps hash as stored. Family writes are narrow
+ * exceptions: homework progress for an own/linked learner, a parent
+ * meeting-request create, a parent direct message to an assigned
+ * teacher, and marking own notifications read. Everything else family
+ * actors attempt is rejected here, never silently widened.
+ */
+
+async function auditSchool(
+  tx: Sql,
+  ctx: PushContext,
+  action: string,
+  targetType: string,
+  targetId: string,
+  summary: string,
+): Promise<void> {
+  await tx.query(
+    `insert into school_audit_log (id, actor_id, actor_name, actor_role, action, target_type, target_id, summary)
+     values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [newId("aud"), ctx.actor.id, ctx.actor.fullName, ctx.actor.role, action, targetType, targetId.slice(0, 180), summary.slice(0, 500)],
+  );
+}
+
+interface LearnerScopeRow {
+  grade_id: string;
+  stream_id: string;
+  status: string;
+}
+
+async function learnerScopeRow(tx: Sql, learnerId: string): Promise<LearnerScopeRow | null> {
+  const rows = await tx.query<LearnerScopeRow>(
+    "select grade_id, stream_id, status from learners where id = $1",
+    [learnerId],
+  );
+  return rows[0] ?? null;
+}
+
+function familyLearnerIds(ctx: PushContext): string[] {
+  if (ctx.actor.role === "parent") {
+    return [...new Set([...ctx.scope.linkedLearnerIds, ...(ctx.actor.learnerId ? [ctx.actor.learnerId] : [])])];
+  }
+  if (ctx.actor.role === "student" && ctx.actor.learnerId) return [ctx.actor.learnerId];
+  return [];
+}
+
+function isValidDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+function trimmed(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function captureContext(ctx: PushContext, op: PushOperation) {
+  return {
+    actorId: ctx.actor.id,
+    origin: "native" as const,
+    deviceId: ctx.deviceId,
+    operationId: op.operationId,
+  };
+}
+
+async function prepareHomeworkTask(
+  tx: Sql,
+  ctx: PushContext,
+  op: PushOperation,
+  keyParts: string[],
+  current: Record<string, unknown> | null,
+): Promise<PrepareOutcome> {
+  const [taskId] = keyParts;
+  const data = op.data ?? {};
+  const canManageCurrent = () =>
+    current !== null &&
+    (isAdmin(ctx.actor.role) || current.assignedBy === ctx.actor.id);
+  const canViewCurrent = async (): Promise<boolean> => {
+    if (!current) return false;
+    if (isAdmin(ctx.actor.role) || current.assignedBy === ctx.actor.id) return true;
+    if (ctx.actor.role === "teacher") {
+      return current.streamId
+        ? canAccessStream(ctx.actor, ctx.scope.assignments, String(current.streamId), String(current.subjectId))
+        : ctx.scope.assignments.some(
+            (a) => a.gradeId === current.gradeId && (a.kind === "class_teacher" || a.kind === "dos" || ((a.kind === "subject_teacher" || a.kind === "hod") && a.subjectId === current.subjectId)),
+          );
+    }
+    const ids = familyLearnerIds(ctx);
+    if (!ids.length) return false;
+    const rows = await tx.query<{ id: string }>(
+      `select id from learners where id = any($1::text[]) and grade_id = $2
+         and ($3::text is null or stream_id = $3) limit 1`,
+      [ids, current.gradeId, current.streamId ?? null],
+    );
+    return rows.length > 0;
+  };
+
+  if (op.kind === "delete") {
+    if (!current) {
+      return { prepared: { finalData: null, canViewCurrent: false, apply: async () => {}, audit: async () => {} } };
+    }
+    if (!canManageCurrent()) {
+      return { result: rejected(op, "PERMISSION_DENIED", "Only the teacher who set this homework or an administrator can remove it.") };
+    }
+    const progressSnapshots = await snapshotSyncRows(tx, true, "homework_progress", "task_id = $1", [taskId]);
+    return {
+      prepared: {
+        finalData: null,
+        canViewCurrent: true,
+        extraCapture: async (captureTx) => {
+          await captureSnapshottedRows(captureTx, true, "homework_progress", progressSnapshots, captureContext(ctx, op));
+        },
+        apply: async (applyTx) => {
+          await applyTx.query("delete from homework_progress where task_id = $1", [taskId]);
+          await applyTx.query("delete from homework_tasks where id = $1", [taskId]);
+        },
+        audit: async (auditTx) => {
+          await auditSchool(auditTx, ctx, "homework_deleted", "homework", taskId, `Homework removed via native sync (device ${ctx.deviceId}).`);
+        },
+      },
+    };
+  }
+
+  const invalid = validateDataFields(op, new Set(["assignedBy", "streamId"]));
+  if (invalid) return { result: rejected(op, "VALIDATION_FAILED", invalid) };
+  const title = trimmed(data.title);
+  const instructions = trimmed(data.instructions);
+  if (!title || title.length > 140 || instructions.length > 3000 || !isValidDate(data.dueDate)) {
+    return { result: rejected(op, "VALIDATION_FAILED", "Enter a title under 140 characters, short instructions, and a due date.") };
+  }
+  if (data.assignedBy !== undefined && data.assignedBy !== null && data.assignedBy !== ctx.actor.id && !current) {
+    return { result: rejected(op, "PERMISSION_DENIED", "Homework can only be assigned in your own name.") };
+  }
+
+  if (current) {
+    // Class/subject/period are immutable offline: moving a task would
+    // strand copies on devices that are no longer in scope.
+    for (const field of ["subjectId", "gradeId", "streamId", "yearId", "termId"] as const) {
+      if ((data[field] ?? null) !== (current[field] ?? null)) {
+        return { result: rejected(op, "VALIDATION_FAILED", "Homework class, subject and period cannot change offline. Remove it and set it again.") };
+      }
+    }
+    if (!canManageCurrent()) {
+      return { result: rejected(op, "PERMISSION_DENIED", "Only the teacher who set this homework or an administrator can change it.") };
+    }
+    const finalData = { ...current, title, instructions, dueDate: data.dueDate as string };
+    return {
+      prepared: {
+        finalData,
+        canViewCurrent: true,
+        apply: async (applyTx) => {
+          await applyTx.query(
+            "update homework_tasks set title = $1, instructions = $2, due_date = $3::date where id = $4",
+            [title, instructions, data.dueDate, taskId],
+          );
+        },
+        audit: async (auditTx) => {
+          await auditSchool(auditTx, ctx, "homework_updated", "homework", taskId, `Homework updated via native sync (device ${ctx.deviceId}).`);
+        },
+      },
+    };
+  }
+
+  const subjectId = String(data.subjectId);
+  const gradeId = String(data.gradeId);
+  const streamId = typeof data.streamId === "string" && data.streamId ? data.streamId : null;
+  const yearId = String(data.yearId);
+  const termId = String(data.termId);
+  for (const [table, id, label] of [
+    ["subjects", subjectId, "subject"],
+    ["grades", gradeId, "grade"],
+    ["academic_years", yearId, "academic year"],
+    ["terms", termId, "term"],
+  ] as const) {
+    if (!(await existsRow(tx, table, id))) {
+      return { result: rejected(op, "UNKNOWN_REFERENCE", `Choose a valid ${label}.`) };
+    }
+  }
+  if (streamId) {
+    const streamRows = await tx.query<{ grade_id: string }>("select grade_id from streams where id = $1", [streamId]);
+    if (!streamRows[0] || streamRows[0].grade_id !== gradeId) {
+      return { result: rejected(op, "UNKNOWN_REFERENCE", "Choose a valid class stream for this grade.") };
+    }
+  }
+  const allowed =
+    isAdmin(ctx.actor.role) ||
+    (ctx.actor.role === "teacher" &&
+      (streamId
+        ? canAccessStream(ctx.actor, ctx.scope.assignments, streamId, subjectId)
+        : ctx.scope.assignments.some(
+            (a) => a.gradeId === gradeId && a.subjectId === subjectId && ["subject_teacher", "hod", "class_teacher", "dos"].includes(a.kind),
+          )));
+  if (!allowed) {
+    return { result: rejected(op, "PERMISSION_DENIED", "You are not assigned to teach this class and subject.") };
+  }
+  const finalData = {
+    id: taskId,
+    title,
+    instructions,
+    subjectId,
+    gradeId,
+    streamId,
+    yearId,
+    termId,
+    dueDate: data.dueDate as string,
+    assignedBy: ctx.actor.id,
+  };
+  const seededLearnerIds: string[] = [];
+  return {
+    prepared: {
+      finalData,
+      canViewCurrent: await canViewCurrent(),
+      extraCapture: async (captureTx) => {
+        await captureRowsAfterWrite(
+          captureTx,
+          true,
+          "homework_progress",
+          seededLearnerIds.map((learnerId) => [taskId, learnerId]),
+          captureContext(ctx, op),
+          { deleteIfMissing: false },
+        );
+      },
+      apply: async (applyTx) => {
+        await applyTx.query(
+          `insert into homework_tasks (id, title, instructions, subject_id, grade_id, stream_id, year_id, term_id, due_date, assigned_by)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9::date, $10)`,
+          [taskId, title, instructions, subjectId, gradeId, streamId, yearId, termId, data.dueDate, ctx.actor.id],
+        );
+        const learners = streamId
+          ? await applyTx.query<{ id: string }>("select id from learners where stream_id = $1 and status = 'active'", [streamId])
+          : await applyTx.query<{ id: string }>("select id from learners where grade_id = $1 and status = 'active'", [gradeId]);
+        for (const learner of learners) {
+          await applyTx.query(
+            "insert into homework_progress (task_id, learner_id, status, updated_by) values ($1, $2, 'pending', $3) on conflict do nothing",
+            [taskId, learner.id, ctx.actor.id],
+          );
+          seededLearnerIds.push(learner.id);
+        }
+      },
+      audit: async (auditTx) => {
+        await auditSchool(auditTx, ctx, "homework_created", "homework", taskId, `Homework assigned via native sync to ${seededLearnerIds.length} learner(s) (device ${ctx.deviceId}).`);
+      },
+    },
+  };
+}
+
+async function prepareHomeworkProgress(
+  tx: Sql,
+  ctx: PushContext,
+  op: PushOperation,
+  keyParts: string[],
+  _current: Record<string, unknown> | null,
+): Promise<PrepareOutcome> {
+  const [taskId, learnerId] = keyParts;
+  if (op.kind === "delete") {
+    return { result: rejected(op, "VALIDATION_FAILED", "Homework progress cannot be deleted from a device. Set it back to pending instead.") };
+  }
+  const invalid = validateDataFields(op, new Set<string>());
+  if (invalid) return { result: rejected(op, "VALIDATION_FAILED", invalid) };
+  const data = op.data ?? {};
+  if (data.status !== "pending" && data.status !== "complete") {
+    return { result: rejected(op, "VALIDATION_FAILED", "Homework status must be pending or complete.") };
+  }
+  const taskRows = await tx.query<{ grade_id: string; stream_id: string | null; subject_id: string }>(
+    "select grade_id, stream_id, subject_id from homework_tasks where id = $1",
+    [taskId],
+  );
+  const task = taskRows[0];
+  if (!task) return { result: rejected(op, "UNKNOWN_REFERENCE", "Homework item not found.") };
+  const learner = await learnerScopeRow(tx, learnerId);
+  if (!learner || learner.status !== "active" || learner.grade_id !== task.grade_id || (task.stream_id && learner.stream_id !== task.stream_id)) {
+    return { result: rejected(op, "VALIDATION_FAILED", "This learner is not assigned this homework.") };
+  }
+  const own = familyLearnerIds(ctx).includes(learnerId);
+  const staff =
+    isAdmin(ctx.actor.role) ||
+    (ctx.actor.role === "teacher" && canAccessStream(ctx.actor, ctx.scope.assignments, learner.stream_id, task.subject_id));
+  if (!own && !staff) {
+    return { result: rejected(op, "PERMISSION_DENIED", "You do not have access to this homework record.") };
+  }
+  const finalData = { taskId, learnerId, status: data.status as string };
+  return {
+    prepared: {
+      finalData,
+      canViewCurrent: true,
+      scopeOverride: { learnerId, gradeId: learner.grade_id, streamId: learner.stream_id },
+      apply: async (applyTx) => {
+        await applyTx.query(
+          `insert into homework_progress (task_id, learner_id, status, updated_by)
+           values ($1, $2, $3, $4)
+           on conflict (task_id, learner_id) do update set status = excluded.status,
+             updated_by = excluded.updated_by, updated_at = now()`,
+          [taskId, learnerId, data.status, ctx.actor.id],
+        );
+      },
+      audit: async () => {},
+    },
+  };
+}
+
+async function prepareSchoolEvent(
+  tx: Sql,
+  ctx: PushContext,
+  op: PushOperation,
+  keyParts: string[],
+  current: Record<string, unknown> | null,
+): Promise<PrepareOutcome> {
+  void tx;
+  const [eventId] = keyParts;
+  const audiencesByRole: Record<string, string[]> = {
+    parent: ["all", "parents"],
+    student: ["all", "students"],
+    teacher: ["all", "teachers", "staff"],
+    admin: ["all", "staff", "teachers", "students", "parents"],
+    super_admin: ["all", "staff", "teachers", "students", "parents"],
+  };
+  const canViewCurrent = Boolean(
+    current &&
+      (can(ctx.actor, "calendar") || (audiencesByRole[ctx.actor.role] ?? []).includes(String(current.audience))),
+  );
+  if (!can(ctx.actor, "calendar")) {
+    return { result: rejected(op, "PERMISSION_DENIED", "You do not have calendar permission.") };
+  }
+  if (op.kind === "delete") {
+    return {
+      prepared: {
+        finalData: null,
+        canViewCurrent,
+        apply: async (applyTx) => {
+          await applyTx.query("delete from school_events where id = $1", [eventId]);
+        },
+        audit: async (auditTx) => {
+          await auditSchool(auditTx, ctx, "event_deleted", "event", eventId, `Event removed via native sync (device ${ctx.deviceId}).`);
+        },
+      },
+    };
+  }
+  const invalid = validateDataFields(op, new Set<string>());
+  if (invalid) return { result: rejected(op, "VALIDATION_FAILED", invalid) };
+  const data = op.data ?? {};
+  const title = trimmed(data.title);
+  const details = trimmed(data.details);
+  const venue = trimmed(data.venue).slice(0, 160);
+  if (!["all", "parents", "students", "teachers", "staff"].includes(String(data.audience))) {
+    return { result: rejected(op, "VALIDATION_FAILED", "Choose a valid event audience.") };
+  }
+  if (!title || title.length > 140 || !isValidDate(data.eventDate) || details.length > 2000) {
+    return { result: rejected(op, "VALIDATION_FAILED", "Enter a title, valid date, and concise event details.") };
+  }
+  if (current && data.audience !== current.audience) {
+    return { result: rejected(op, "VALIDATION_FAILED", "An event audience cannot change offline. Remove the event and create it again.") };
+  }
+  const finalData = {
+    id: eventId,
+    title,
+    eventDate: data.eventDate as string,
+    audience: data.audience as string,
+    venue,
+    details,
+  };
+  return {
+    prepared: {
+      finalData,
+      canViewCurrent,
+      apply: async (applyTx) => {
+        if (current) {
+          await applyTx.query(
+            "update school_events set title = $1, event_date = $2::date, venue = $3, details = $4 where id = $5",
+            [title, data.eventDate, venue, details, eventId],
+          );
+        } else {
+          await applyTx.query(
+            "insert into school_events (id, title, event_date, audience, venue, details, created_by) values ($1, $2, $3::date, $4, $5, $6, $7)",
+            [eventId, title, data.eventDate, data.audience, venue, details, ctx.actor.id],
+          );
+        }
+      },
+      audit: async (auditTx) => {
+        await auditSchool(auditTx, ctx, current ? "event_updated" : "event_created", "event", eventId, `${title} (native sync, device ${ctx.deviceId}).`);
+      },
+    },
+  };
+}
+
+async function prepareTextbookAssignment(
+  tx: Sql,
+  ctx: PushContext,
+  op: PushOperation,
+  keyParts: string[],
+  current: Record<string, unknown> | null,
+): Promise<PrepareOutcome> {
+  const [assignmentId] = keyParts;
+  const data = op.data ?? {};
+  if (op.kind === "delete") {
+    if (!current) {
+      return { prepared: { finalData: null, canViewCurrent: false, apply: async () => {}, audit: async () => {} } };
+    }
+    const learner = await learnerScopeRow(tx, String(current.learnerId));
+    if (!learner) return { result: rejected(op, "UNKNOWN_REFERENCE", "Learner not found.") };
+    const canView = canViewTextbookAssignment(
+      ctx.actor,
+      ctx.scope.assignments,
+      { gradeId: learner.grade_id, streamId: learner.stream_id },
+      String(current.learnerId),
+      typeof current.subjectId === "string" ? current.subjectId : "",
+    );
+    if (!canDeleteTextbookAssignment(ctx.actor, typeof current.assignedBy === "string" ? current.assignedBy : null, canView)) {
+      return { result: rejected(op, "PERMISSION_DENIED", "You can only remove textbook assignments you created.") };
+    }
+    return {
+      prepared: {
+        finalData: null,
+        canViewCurrent: canView,
+        scopeOverride: { learnerId: String(current.learnerId), gradeId: learner.grade_id, streamId: learner.stream_id },
+        apply: async (applyTx) => {
+          await applyTx.query("delete from learner_textbook_assignments where id = $1", [assignmentId]);
+        },
+        audit: async (auditTx) => {
+          await auditSchool(auditTx, ctx, "textbook_assignment_deleted", "textbook_assignment", assignmentId, `Textbook assignment removed via native sync (device ${ctx.deviceId}).`);
+        },
+      },
+    };
+  }
+  const invalid = validateDataFields(op, new Set(["subjectId", "dueDate", "assignedBy", "assignmentGroupId"]));
+  if (invalid) return { result: rejected(op, "VALIDATION_FAILED", invalid) };
+  const learnerId = String(data.learnerId ?? "");
+  const learner = await learnerScopeRow(tx, learnerId);
+  if (!learner || learner.status !== "active") {
+    return { result: rejected(op, "UNKNOWN_REFERENCE", "Choose an active learner.") };
+  }
+  const title = trimmed(data.title).replace(/\s+/g, " ");
+  const author = trimmed(data.author).replace(/\s+/g, " ");
+  const notes = trimmed(data.notes);
+  const subjectId = typeof data.subjectId === "string" && data.subjectId ? data.subjectId : null;
+  const dueDate = typeof data.dueDate === "string" && data.dueDate ? data.dueDate : null;
+  if (!title || title.length > 160 || author.length > 120 || notes.length > 500 || (dueDate && !isValidDate(dueDate))) {
+    return { result: rejected(op, "VALIDATION_FAILED", "Enter a book title; author, title, notes or due date is invalid.") };
+  }
+  if (subjectId && !(await existsRow(tx, "subjects", subjectId))) {
+    return { result: rejected(op, "UNKNOWN_REFERENCE", "Choose a valid subject.") };
+  }
+  const finalData = {
+    id: assignmentId,
+    learnerId,
+    title,
+    author,
+    subjectId,
+    dueDate,
+    notes,
+    assignedBy: current ? (current.assignedBy as string | null) : ctx.actor.id,
+    assignmentGroupId:
+      typeof data.assignmentGroupId === "string" && data.assignmentGroupId
+        ? data.assignmentGroupId
+        : current
+          ? (current.assignmentGroupId as string | null)
+          : null,
+  };
+  if (current) {
+    if (canonicalJson(finalData) === canonicalJson(current)) {
+      return {
+        prepared: {
+          finalData,
+          canViewCurrent: true,
+          scopeOverride: { learnerId, gradeId: learner.grade_id, streamId: learner.stream_id },
+          apply: async () => {},
+          audit: async () => {},
+        },
+      };
+    }
+    return { result: rejected(op, "VALIDATION_FAILED", "Textbook assignments cannot be edited offline. Remove the assignment and assign it again.") };
+  }
+  if (data.assignedBy !== undefined && data.assignedBy !== null && data.assignedBy !== ctx.actor.id) {
+    return { result: rejected(op, "PERMISSION_DENIED", "Textbooks can only be assigned in your own name.") };
+  }
+  if (
+    !canAssignTextbook(
+      ctx.actor,
+      ctx.scope.assignments,
+      { gradeId: learner.grade_id, streamId: learner.stream_id },
+      subjectId ?? "",
+    )
+  ) {
+    return { result: rejected(op, "PERMISSION_DENIED", "You are not assigned to this learner or subject and cannot share this textbook with them.") };
+  }
+  return {
+    prepared: {
+      finalData,
+      canViewCurrent: false,
+      scopeOverride: { learnerId, gradeId: learner.grade_id, streamId: learner.stream_id },
+      apply: async (applyTx) => {
+        await applyTx.query(
+          `insert into learner_textbook_assignments
+             (id, learner_id, assignment_group_id, title, author, subject_id, due_date, notes, assigned_by)
+           values ($1, $2, $3, $4, $5, $6, $7::date, $8, $9)`,
+          [assignmentId, learnerId, finalData.assignmentGroupId, title, author, subjectId, dueDate, notes, ctx.actor.id],
+        );
+      },
+      audit: async (auditTx) => {
+        await auditSchool(auditTx, ctx, "textbook_assignment_created", "textbook_assignment", assignmentId, `Textbook assigned via native sync (device ${ctx.deviceId}).`);
+      },
+    },
+  };
+}
+
+async function prepareNotification(
+  tx: Sql,
+  ctx: PushContext,
+  op: PushOperation,
+  keyParts: string[],
+  current: Record<string, unknown> | null,
+): Promise<PrepareOutcome> {
+  const [notificationId] = keyParts;
+  if (op.kind === "delete") {
+    if (!isTrueSuper(ctx.actor)) {
+      return { result: rejected(op, "PERMISSION_DENIED", "Only the Super Admin can remove a school notification or newsletter.") };
+    }
+    const recipientSnapshots = current
+      ? await snapshotSyncRows(tx, true, "notification_recipients", "notification_id = $1", [notificationId])
+      : [];
+    return {
+      prepared: {
+        finalData: null,
+        canViewCurrent: true,
+        extraCapture: async (captureTx) => {
+          await captureSnapshottedRows(captureTx, true, "notification_recipients", recipientSnapshots, captureContext(ctx, op));
+        },
+        apply: async (applyTx) => {
+          await applyTx.query("delete from notification_recipients where notification_id = $1", [notificationId]);
+          await applyTx.query("delete from notifications where id = $1", [notificationId]);
+        },
+        audit: async (auditTx) => {
+          await auditSchool(auditTx, ctx, "notification_deleted", "notification", notificationId, `Notification removed via native sync (device ${ctx.deviceId}).`);
+        },
+      },
+    };
+  }
+  const invalid = validateDataFields(op, new Set(["toRole", "toUser", "createdAt", "scopeLabel"]));
+  if (invalid) return { result: rejected(op, "VALIDATION_FAILED", invalid) };
+  const data = op.data ?? {};
+  if (data.fromUser !== ctx.actor.id) {
+    return { result: rejected(op, "PERMISSION_DENIED", "Messages can only be sent in your own name.") };
+  }
+  const kind = String(data.kind ?? "");
+  const title = trimmed(data.title);
+  const body = trimmed(data.body);
+  const bodyLimit = kind === "newsletter" ? 8000 : 4000;
+  if (!["notification", "newsletter", "parent_message"].includes(kind) || !title || title.length > 120 || !body || body.length > bodyLimit) {
+    return { result: rejected(op, "VALIDATION_FAILED", "Enter a title and message within the size limits.") };
+  }
+  if (current) {
+    const identical =
+      current.fromUser === ctx.actor.id &&
+      current.title === title &&
+      current.body === body &&
+      current.kind === kind &&
+      (current.toRole ?? null) === (typeof data.toRole === "string" ? data.toRole : null) &&
+      (current.toUser ?? null) === (typeof data.toUser === "string" ? data.toUser : null);
+    if (identical) {
+      return { prepared: { finalData: current, canViewCurrent: true, apply: async () => {}, audit: async () => {} } };
+    }
+    return { result: rejected(op, "VALIDATION_FAILED", "Sent messages cannot be edited. Send a new message instead.") };
+  }
+
+  const toUser = typeof data.toUser === "string" && data.toUser ? data.toUser : null;
+  const toRole = typeof data.toRole === "string" && data.toRole ? data.toRole : null;
+  const clientScopeLabel = trimmed(data.scopeLabel).slice(0, 200);
+  let recipientIds: string[] = [];
+  let finalToRole: string | null = toRole;
+  let scopeLabel = clientScopeLabel;
+
+  if (ctx.actor.role === "parent") {
+    if (kind !== "parent_message" || !toUser) {
+      return { result: rejected(op, "PERMISSION_DENIED", "Parents can only message a teacher assigned to a linked learner.") };
+    }
+    const linked = familyLearnerIds(ctx);
+    const allowed = linked.length
+      ? await tx.query<{ id: string; full_name: string; role: string }>(
+          `select distinct u.id, u.full_name, u.role from users u
+             join assignments a on a.user_id = u.id
+               and a.kind in ('class_teacher', 'subject_teacher', 'hod', 'dos')
+             join learners l on l.id = any($2::text[]) and l.status = 'active'
+               and (a.grade_id is null or a.grade_id = l.grade_id)
+               and (a.stream_id is null or a.stream_id = l.stream_id)
+            where u.id = $1 and u.active = true and u.role in ('teacher', 'admin', 'super_admin')`,
+          [toUser, linked],
+        )
+      : [];
+    if (!allowed[0]) {
+      return { result: rejected(op, "PERMISSION_DENIED", "That teacher is not assigned to a learner linked to your parent account.") };
+    }
+    recipientIds = [toUser];
+    finalToRole = "teacher";
+    scopeLabel = scopeLabel || `Direct · ${allowed[0].full_name}`;
+  } else if (["teacher", "admin", "super_admin"].includes(ctx.actor.role)) {
+    if (kind === "parent_message") {
+      return { result: rejected(op, "VALIDATION_FAILED", "Staff messages use the notification kind.") };
+    }
+    if (toUser) {
+      if (kind === "newsletter") {
+        return { result: rejected(op, "VALIDATION_FAILED", "Newsletters are sent to parents as a group, not one person.") };
+      }
+      const targets = await tx.query<{ id: string; full_name: string; role: string }>(
+        "select id, full_name, role from users where id = $1 and active = true",
+        [toUser],
+      );
+      const target = targets[0];
+      if (!target) return { result: rejected(op, "UNKNOWN_REFERENCE", "The selected recipient is no longer active.") };
+      if (!isTrueSuper(ctx.actor) && target.role === "student") {
+        return { result: rejected(op, "PERMISSION_DENIED", "Only the Super Admin can directly message a student account.") };
+      }
+      if (ctx.actor.role === "teacher" && !["teacher", "admin", "super_admin", "parent"].includes(target.role)) {
+        return { result: rejected(op, "PERMISSION_DENIED", "That account is outside your notification audience.") };
+      }
+      if (ctx.actor.role === "teacher" && target.role === "parent") {
+        const relation = await tx.query<{ id: string }>(
+          `select u.id from users u where u.id = $1 and u.role = 'parent' and (
+             exists (select 1 from parent_links pl join learners l on l.id = pl.learner_id
+                       join assignments a on a.user_id = $2
+                      where pl.parent_user_id = u.id and l.status = 'active'
+                        and a.kind in ('class_teacher', 'subject_teacher', 'hod', 'dos')
+                        and (a.grade_id is null or a.grade_id = l.grade_id)
+                        and (a.stream_id is null or a.stream_id = l.stream_id))
+             or exists (select 1 from learners l join assignments a on a.user_id = $2
+                         where l.id = u.learner_id and l.status = 'active'
+                           and a.kind in ('class_teacher', 'subject_teacher', 'hod', 'dos')
+                           and (a.grade_id is null or a.grade_id = l.grade_id)
+                           and (a.stream_id is null or a.stream_id = l.stream_id)))`,
+          [target.id, ctx.actor.id],
+        );
+        if (!relation[0]) {
+          return { result: rejected(op, "PERMISSION_DENIED", "You may only contact a parent whose learner is in a class assigned to you.") };
+        }
+      }
+      recipientIds = [target.id];
+      finalToRole = target.role;
+      scopeLabel = `Direct · ${target.full_name}`;
+    } else if (toRole === "staff" && kind === "notification") {
+      const rows = await tx.query<{ id: string }>(
+        "select id from users where active = true and role in ('teacher', 'admin', 'super_admin') order by full_name",
+      );
+      recipientIds = rows.map((row) => row.id);
+      scopeLabel = "All teachers and admins";
+    } else if (toRole === "parent" && kind === "notification") {
+      if (!isAdmin(ctx.actor.role)) {
+        return { result: rejected(op, "PERMISSION_DENIED", "Only an administrator can send a notice to all parents. Class-parent notices are sent online for now.") };
+      }
+      if (clientScopeLabel && clientScopeLabel !== "All parents") {
+        return { result: rejected(op, "VALIDATION_FAILED", "Class-parent notices cannot be composed offline yet. Send this online so the class is recorded exactly.") };
+      }
+      const rows = await tx.query<{ id: string }>(
+        "select id from users where active = true and role = 'parent' order by full_name",
+      );
+      recipientIds = rows.map((row) => row.id);
+      scopeLabel = "All parents";
+    } else if (toRole === "family" && kind === "newsletter") {
+      if (!isAdmin(ctx.actor.role)) {
+        return { result: rejected(op, "PERMISSION_DENIED", "Only an administrator can publish a newsletter to all parents. Class newsletters are sent online for now.") };
+      }
+      if (clientScopeLabel && clientScopeLabel !== "All parents and students") {
+        return { result: rejected(op, "VALIDATION_FAILED", "Class newsletters cannot be composed offline yet. Send this online so the class is recorded exactly.") };
+      }
+      const rows = await tx.query<{ id: string }>(
+        `select u.id from users u where u.active = true
+           and (u.role = 'parent' or (u.role = 'student' and exists (
+             select 1 from learners l where l.id = u.learner_id and l.status = 'active')))
+          order by u.role, u.full_name`,
+      );
+      recipientIds = rows.map((row) => row.id);
+      scopeLabel = "All parents and students";
+    } else if (["teacher", "admin", "super_admin"].includes(toRole ?? "") && kind === "notification") {
+      const rows = await tx.query<{ id: string }>(
+        "select id from users where active = true and role = $1 order by full_name",
+        [toRole],
+      );
+      recipientIds = rows.map((row) => row.id);
+      scopeLabel = scopeLabel || `All ${toRole}s`;
+    } else {
+      return { result: rejected(op, "VALIDATION_FAILED", "Choose a direct recipient or a supported audience. Class-targeted messages are sent online for now.") };
+    }
+  } else {
+    return { result: rejected(op, "PERMISSION_DENIED", "You cannot send school messages from this account.") };
+  }
+
+  recipientIds = [...new Set(recipientIds)];
+  if (!recipientIds.length) {
+    return { result: rejected(op, "UNKNOWN_REFERENCE", "There are no active recipients for this message.") };
+  }
+  const finalData = {
+    id: notificationId,
+    fromUser: ctx.actor.id,
+    toRole: finalToRole,
+    toUser,
+    title,
+    body,
+    kind,
+    scopeLabel: scopeLabel || "Direct message",
+    createdAt: new Date(ctx.nowMs).toISOString(),
+  };
+  return {
+    prepared: {
+      finalData,
+      canViewCurrent: false,
+      extraCapture: async (captureTx) => {
+        await captureRowsAfterWrite(
+          captureTx,
+          true,
+          "notification_recipients",
+          recipientIds.map((userId) => [notificationId, userId]),
+          captureContext(ctx, op),
+          { deleteIfMissing: false },
+        );
+      },
+      apply: async (applyTx) => {
+        await applyTx.query(
+          `insert into notifications (id, from_user, to_role, to_user, title, body, kind, scope_label)
+           values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          [notificationId, ctx.actor.id, finalToRole, toUser, title, body, kind, finalData.scopeLabel],
+        );
+        await applyTx.query(
+          `insert into notification_recipients (notification_id, user_id)
+           select $1, u.id from users u where u.id = any($2::text[]) and u.active = true
+           on conflict (notification_id, user_id) do nothing`,
+          [notificationId, recipientIds],
+        );
+      },
+      audit: async (auditTx) => {
+        await auditSchool(auditTx, ctx, "notification_sent", "notification", notificationId, `${kind} sent via native sync to ${recipientIds.length} recipient(s) (device ${ctx.deviceId}).`);
+      },
+    },
+  };
+}
+
+async function prepareNotificationRecipient(
+  tx: Sql,
+  ctx: PushContext,
+  op: PushOperation,
+  keyParts: string[],
+  current: Record<string, unknown> | null,
+): Promise<PrepareOutcome> {
+  const [notificationId, userId] = keyParts;
+  if (op.kind === "delete") {
+    return { result: rejected(op, "VALIDATION_FAILED", "Message recipients cannot be removed from a device.") };
+  }
+  if (userId !== ctx.actor.id) {
+    return { result: rejected(op, "PERMISSION_DENIED", "You can only mark your own messages as read.") };
+  }
+  if (!current) {
+    return { result: rejected(op, "PERMISSION_DENIED", "This message is not addressed to your account.") };
+  }
+  const invalid = validateDataFields(op, new Set(["readAt"]));
+  if (invalid) return { result: rejected(op, "VALIDATION_FAILED", invalid) };
+  const data = op.data ?? {};
+  let requested: string | null = null;
+  if (typeof data.readAt === "string" && data.readAt) {
+    const parsed = new Date(data.readAt);
+    if (Number.isNaN(parsed.getTime())) {
+      return { result: rejected(op, "VALIDATION_FAILED", "Read time must be a valid timestamp.") };
+    }
+    requested = new Date(Math.min(parsed.getTime(), ctx.nowMs)).toISOString();
+  } else if (data.readAt === undefined) {
+    requested = new Date(ctx.nowMs).toISOString();
+  }
+  const existing = typeof current.readAt === "string" ? current.readAt : null;
+  // Read state is monotonic: once read, a device can never unread it,
+  // and the earliest read time wins.
+  const readAt =
+    existing && requested
+      ? new Date(Math.min(new Date(existing).getTime(), new Date(requested).getTime())).toISOString()
+      : (existing ?? requested);
+  void tx;
+  return {
+    prepared: {
+      finalData: { notificationId, userId, readAt },
+      canViewCurrent: true,
+      apply: async (applyTx) => {
+        await applyTx.query(
+          "update notification_recipients set read_at = $1::timestamptz where notification_id = $2 and user_id = $3",
+          [readAt, notificationId, userId],
+        );
+      },
+      audit: async () => {},
+    },
+  };
+}
+
+async function prepareMeetingRequest(
+  tx: Sql,
+  ctx: PushContext,
+  op: PushOperation,
+  keyParts: string[],
+  current: Record<string, unknown> | null,
+): Promise<PrepareOutcome> {
+  const [requestId] = keyParts;
+  if (op.kind === "delete") {
+    return { result: rejected(op, "VALIDATION_FAILED", "Meeting requests cannot be deleted from a device.") };
+  }
+  const invalid = validateDataFields(op, new Set(["preferredDate", "status", "staffResponse", "createdAt"]));
+  if (invalid) return { result: rejected(op, "VALIDATION_FAILED", invalid) };
+  const data = op.data ?? {};
+
+  if (!current) {
+    if (ctx.actor.role !== "parent") {
+      return { result: rejected(op, "PERMISSION_DENIED", "Meeting requests are for parent accounts.") };
+    }
+    if (data.parentUserId !== ctx.actor.id) {
+      return { result: rejected(op, "PERMISSION_DENIED", "Meeting requests can only be made in your own name.") };
+    }
+    const learnerId = String(data.learnerId ?? "");
+    if (!familyLearnerIds(ctx).includes(learnerId)) {
+      return { result: rejected(op, "PERMISSION_DENIED", "You can request a meeting only for a linked child.") };
+    }
+    const learner = await learnerScopeRow(tx, learnerId);
+    if (!learner || learner.status !== "active") {
+      return { result: rejected(op, "UNKNOWN_REFERENCE", "Choose an active linked learner.") };
+    }
+    const topic = trimmed(data.topic);
+    if (!topic || topic.length > 300) {
+      return { result: rejected(op, "VALIDATION_FAILED", "Choose a brief topic under 300 characters.") };
+    }
+    if (!["phone", "email", "in_person"].includes(String(data.preferredMethod))) {
+      return { result: rejected(op, "VALIDATION_FAILED", "Choose a preferred meeting method.") };
+    }
+    const preferredDate = typeof data.preferredDate === "string" && data.preferredDate ? data.preferredDate : null;
+    if (preferredDate && !isValidDate(preferredDate)) {
+      return { result: rejected(op, "VALIDATION_FAILED", "Choose a valid preferred date.") };
+    }
+    if ((data.status !== undefined && data.status !== "pending") || trimmed(data.staffResponse)) {
+      return { result: rejected(op, "PERMISSION_DENIED", "New meeting requests start as pending without a staff response.") };
+    }
+    const finalData = {
+      id: requestId,
+      learnerId,
+      parentUserId: ctx.actor.id,
+      topic,
+      preferredMethod: data.preferredMethod as string,
+      preferredDate,
+      status: "pending",
+      staffResponse: "",
+      createdAt: new Date(ctx.nowMs).toISOString(),
+    };
+    return {
+      prepared: {
+        finalData,
+        canViewCurrent: false,
+        scopeOverride: { learnerId, gradeId: learner.grade_id, streamId: learner.stream_id },
+        apply: async (applyTx) => {
+          await applyTx.query(
+            `insert into parent_meeting_requests (id, learner_id, parent_user_id, topic, preferred_method, preferred_date)
+             values ($1, $2, $3, $4, $5, $6::date)`,
+            [requestId, learnerId, ctx.actor.id, topic, data.preferredMethod, preferredDate],
+          );
+        },
+        audit: async (auditTx) => {
+          await auditSchool(auditTx, ctx, "meeting_requested", "learner", learnerId, `Parent requested a school conversation via native sync (device ${ctx.deviceId}).`);
+        },
+      },
+    };
+  }
+
+  const learner = await learnerScopeRow(tx, String(current.learnerId));
+  if (!learner) return { result: rejected(op, "UNKNOWN_REFERENCE", "Learner not found.") };
+  const canViewCurrent =
+    isAdmin(ctx.actor.role) ||
+    current.parentUserId === ctx.actor.id ||
+    (ctx.actor.role === "teacher" && canAccessStream(ctx.actor, ctx.scope.assignments, learner.stream_id, undefined, true));
+  const staffResponder =
+    isAdmin(ctx.actor.role) ||
+    (ctx.actor.role === "teacher" && canAccessStream(ctx.actor, ctx.scope.assignments, learner.stream_id, undefined, true));
+  if (!staffResponder) {
+    return { result: rejected(op, "PERMISSION_DENIED", "Only an administrator or the assigned class teacher can respond.") };
+  }
+  for (const field of ["learnerId", "parentUserId", "topic", "preferredMethod", "preferredDate"] as const) {
+    if ((data[field] ?? null) !== (current[field] ?? null)) {
+      return { result: rejected(op, "VALIDATION_FAILED", "A meeting request's learner, parent and topic cannot change. Only the staff response can be updated.") };
+    }
+  }
+  const status = String(data.status ?? current.status);
+  const staffResponse = trimmed(data.staffResponse ?? current.staffResponse);
+  if (!["accepted", "declined", "follow_up"].includes(status) || staffResponse.length > 800) {
+    return { result: rejected(op, "VALIDATION_FAILED", "Choose an accepted, declined or follow-up response under 800 characters.") };
+  }
+  const finalData = { ...current, status, staffResponse };
+  return {
+    prepared: {
+      finalData,
+      canViewCurrent,
+      scopeOverride: { learnerId: String(current.learnerId), gradeId: learner.grade_id, streamId: learner.stream_id },
+      apply: async (applyTx) => {
+        await applyTx.query(
+          "update parent_meeting_requests set status = $1, staff_response = $2, handled_by = $3, updated_at = now() where id = $4",
+          [status, staffResponse, ctx.actor.id, requestId],
+        );
+      },
+      audit: async (auditTx) => {
+        await auditSchool(auditTx, ctx, "meeting_request_handled", "meeting_request", requestId, `Request status: ${status} (native sync, device ${ctx.deviceId}).`);
+      },
+    },
+  };
+}
+
+async function prepareQrFeedback(
+  tx: Sql,
+  ctx: PushContext,
+  op: PushOperation,
+  keyParts: string[],
+  current: Record<string, unknown> | null,
+): Promise<PrepareOutcome> {
+  const [feedbackId] = keyParts;
+  if (op.kind === "delete" || !current) {
+    return {
+      result: rejected(
+        op,
+        "ENTITY_NOT_SYNCABLE",
+        "Parent feedback is submitted through the QR report link online; devices can only reply or update its status.",
+      ),
+    };
+  }
+  if (!["teacher", "admin", "super_admin"].includes(ctx.actor.role)) {
+    return { result: rejected(op, "PERMISSION_DENIED", "Only assigned staff can update parent feedback.") };
+  }
+  const invalid = validateDataFields(op, new Set<string>());
+  if (invalid) return { result: rejected(op, "VALIDATION_FAILED", invalid) };
+  const data = op.data ?? {};
+  const learner = await learnerScopeRow(tx, String(current.learnerId));
+  if (!learner) return { result: rejected(op, "UNKNOWN_REFERENCE", "Learner not found.") };
+  const namedIds = Array.isArray(current.teacherUserIds) ? current.teacherUserIds.map(String) : [];
+  let permitted =
+    ctx.actor.role === "super_admin" ||
+    namedIds.includes(ctx.actor.id) ||
+    current.teacherUserId === ctx.actor.id;
+  if (!permitted && ctx.actor.role === "admin") {
+    permitted = current.recipientScope === "admin" || current.recipientScope === "class_teacher";
+  }
+  if (!permitted && ctx.actor.role === "teacher" && current.recipientScope === "class_teacher") {
+    permitted = ctx.scope.assignments.some(
+      (assignment) => assignment.kind === "class_teacher" && assignment.streamId === learner.stream_id,
+    );
+  }
+  if (!permitted) {
+    return { result: rejected(op, "PERMISSION_DENIED", "This parent message is not assigned to your account.") };
+  }
+  // Routing and the parent's message are immutable from a device; only
+  // the staff reply and inbox status may change. `parent_email` is not
+  // in the sync payload, so an offline reply is recorded here and the
+  // parent email is not sent from push (the web reply flow sends it).
+  const reply = trimmed(data.staffReply);
+  const replyChanged = reply !== trimmed(current.staffReply);
+  let status = String(data.status ?? current.status);
+  if (replyChanged) {
+    if (reply.length < 2 || reply.length > 1200) {
+      return { result: rejected(op, "VALIDATION_FAILED", "Enter a brief reply (2–1,200 characters).") };
+    }
+    status = "replied";
+  } else if (status !== current.status) {
+    try {
+      status = nextQrFeedbackStatus(String(current.status), status);
+    } catch {
+      return { result: rejected(op, "VALIDATION_FAILED", "That status transition is not allowed. Refresh the inbox and try again.") };
+    }
+  }
+  const finalData = { ...current, status, staffReply: replyChanged ? reply : String(current.staffReply ?? "") };
+  return {
+    prepared: {
+      finalData,
+      canViewCurrent: true,
+      scopeOverride: { learnerId: String(current.learnerId), gradeId: learner.grade_id, streamId: learner.stream_id },
+      apply: async (applyTx) => {
+        await applyTx.query(
+          replyChanged
+            ? "update qr_parent_feedback set staff_reply = $1, status = $2, replied_at = now() where id = $3"
+            : "update qr_parent_feedback set staff_reply = $1, status = $2 where id = $3",
+          [finalData.staffReply, status, feedbackId],
+        );
+      },
+      audit: async (auditTx) => {
+        await auditSchool(
+          auditTx,
+          ctx,
+          replyChanged ? "parent_feedback_replied" : "parent_feedback_status",
+          "qr_parent_feedback",
+          feedbackId,
+          `Parent feedback ${replyChanged ? "replied to" : `marked ${status}`} via native sync (device ${ctx.deviceId}).`,
+        );
+      },
+    },
+  };
+}
+
+async function prepareDocument(
+  tx: Sql,
+  ctx: PushContext,
+  op: PushOperation,
+  keyParts: string[],
+  current: Record<string, unknown> | null,
+): Promise<PrepareOutcome> {
+  const [documentId] = keyParts;
+  if (op.kind !== "delete") {
+    return {
+      result: rejected(
+        op,
+        "ENTITY_NOT_SYNCABLE",
+        "Documents are uploaded through the document endpoint so the file content is stored and checked; metadata alone cannot be pushed.",
+      ),
+    };
+  }
+  if (!current) {
+    return { prepared: { finalData: null, canViewCurrent: false, apply: async () => {}, audit: async () => {} } };
+  }
+  const learnerId = typeof current.learnerId === "string" ? current.learnerId : null;
+  const learner = learnerId ? await learnerScopeRow(tx, learnerId) : null;
+  const canViewCurrent =
+    current.uploadedBy === ctx.actor.id ||
+    current.visibility === "school" ||
+    (current.visibility === "staff" && ["teacher", "admin", "super_admin"].includes(ctx.actor.role)) ||
+    (current.visibility === "learner" &&
+      (isAdmin(ctx.actor.role) ||
+        (ctx.actor.role === "teacher" && learner !== null && canAccessStream(ctx.actor, ctx.scope.assignments, learner.stream_id, undefined, true)) ||
+        (learnerId !== null && familyLearnerIds(ctx).includes(learnerId))));
+  if (current.uploadedBy !== ctx.actor.id && !isAdmin(ctx.actor.role)) {
+    return { result: rejected(op, "PERMISSION_DENIED", "Only the uploader or an administrator can remove this document.") };
+  }
+  return {
+    prepared: {
+      finalData: null,
+      canViewCurrent,
+      ...(learner && learnerId
+        ? { scopeOverride: { learnerId, gradeId: learner.grade_id, streamId: learner.stream_id } }
+        : {}),
+      apply: async (applyTx) => {
+        await applyTx.query("delete from school_document_contents where document_id = $1", [documentId]);
+        await applyTx.query("delete from school_documents where id = $1", [documentId]);
+      },
+      audit: async (auditTx) => {
+        await auditSchool(auditTx, ctx, "document_deleted", "document", documentId, `Document removed via native sync (device ${ctx.deviceId}).`);
+      },
+    },
+  };
+}
+
+
+/**
  * Admission-number clash and possible-duplicate checks for learner writes.
  * These are conflicts (explicit resolution), never silent renumbering.
  */
@@ -1358,6 +2433,19 @@ async function tryFieldMerge(
   finalData: Record<string, unknown>,
   current: Record<string, unknown>,
 ): Promise<Record<string, unknown> | null> {
+  if (op.entity === "notification_recipients") {
+    // Read state is monotonic: earliest non-null readAt wins, and a
+    // stale device can never unread a message.
+    const readTimes = [current.readAt, finalData.readAt]
+      .filter((value): value is string => typeof value === "string" && value.length > 0)
+      .map((value) => new Date(value).getTime())
+      .filter((value) => !Number.isNaN(value));
+    const merged = {
+      ...current,
+      readAt: readTimes.length ? new Date(Math.min(...readTimes)).toISOString() : null,
+    };
+    return canonicalRowData(op.entity, merged);
+  }
   if (op.entity !== "daily_attendance" && op.entity !== "learners") return null;
   const base = await baseSnapshot(tx, op.entity, op.key, op.baseVersion);
   if (!base) return null;
@@ -1587,7 +2675,25 @@ async function evaluateOperation(
         ? await prepareAttendance(tx, ctx, op, keyParts, current)
         : op.entity === "guardian_contacts"
           ? await prepareGuardianContact(tx, ctx, op, keyParts, current)
-          : await prepareLearner(tx, ctx, op, keyParts, current);
+          : op.entity === "homework_tasks"
+            ? await prepareHomeworkTask(tx, ctx, op, keyParts, current)
+            : op.entity === "homework_progress"
+              ? await prepareHomeworkProgress(tx, ctx, op, keyParts, current)
+              : op.entity === "school_events"
+                ? await prepareSchoolEvent(tx, ctx, op, keyParts, current)
+                : op.entity === "textbook_assignments"
+                  ? await prepareTextbookAssignment(tx, ctx, op, keyParts, current)
+                  : op.entity === "notifications"
+                    ? await prepareNotification(tx, ctx, op, keyParts, current)
+                    : op.entity === "notification_recipients"
+                      ? await prepareNotificationRecipient(tx, ctx, op, keyParts, current)
+                      : op.entity === "parent_meeting_requests"
+                        ? await prepareMeetingRequest(tx, ctx, op, keyParts, current)
+                        : op.entity === "qr_parent_feedback"
+                          ? await prepareQrFeedback(tx, ctx, op, keyParts, current)
+                          : op.entity === "documents"
+                            ? await prepareDocument(tx, ctx, op, keyParts, current)
+                            : await prepareLearner(tx, ctx, op, keyParts, current);
   if ("result" in outcome) return outcome.result;
   const prepared = outcome.prepared;
   let finalData = prepared.finalData;
@@ -1736,6 +2842,13 @@ async function applyPrepared(
   await prepared.audit(tx, current);
   const captureOperation =
     prepared.captureOperation ?? (op.kind === "delete" ? "delete" : "upsert");
+  if (captureOperation === "upsert" && !merged) {
+    // Capture/return the row as stored (server timestamps, derived
+    // fields), never the client's approximation of it.
+    const stored = await readSyncRow(tx, op.entity, parseEntityKey(op.key));
+    if (!stored) throw new Error(`Push apply for ${op.entity} did not store a row.`);
+    finalData = stored;
+  }
   const captured = await appendChange(
     tx,
     {

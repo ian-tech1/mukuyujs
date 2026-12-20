@@ -165,6 +165,22 @@ function keyData(
 
 
 /**
+ * Entities whose own table carries no grade/stream columns; pull scope
+ * grade/stream is populated from the learner row at capture/push/seed
+ * time. `documents` is included for learner-visibility documents
+ * (school/staff documents have a null learner and simply get no
+ * grade/stream scope, which their visibility clause does not need).
+ */
+export const LEARNER_SCOPED_ENTITIES: ReadonlySet<string> = new Set([
+  "guardian_contacts",
+  "homework_progress",
+  "textbook_assignments",
+  "parent_meeting_requests",
+  "qr_parent_feedback",
+  "documents",
+]);
+
+/**
  * Grade/stream scope for learner-owned rows whose own table carries no
  * grade/stream columns (guardian_contacts). Pull scope for the class
  * teacher is stream-based, so capture/push/seed populate the change-log
@@ -211,11 +227,11 @@ export async function captureRowAfterWrite(
   if (!captureEnabled) return null;
   const row = await readSyncRow(tx, entityName, keyParts);
   if (!row && options.deleteIfMissing === false) return null;
-  // guardian_contacts carries no grade/stream: populate pull scope from
-  // the learner row, falling back to the pre-delete snapshot scope when
-  // the learner (and contact, by cascade) is already gone.
+  // Learner-scoped entities carry no grade/stream: populate pull scope
+  // from the learner row, falling back to the pre-delete snapshot scope
+  // when the learner (and the row, by cascade) is already gone.
   let scopeOverride: { gradeId: string; streamId: string } | undefined;
-  if (entityName === "guardian_contacts") {
+  if (LEARNER_SCOPED_ENTITIES.has(entityName)) {
     const learnerId = String(row?.learnerId ?? options.snapshotData?.learnerId ?? "");
     const live = learnerId ? (await learnerScopeMap(tx, [learnerId])).get(learnerId) : undefined;
     const snapshotGrade = options.snapshotData?._scopeGradeId;
@@ -293,8 +309,8 @@ export async function snapshotSyncRows(
     [...params],
   );
   const snapshots = rows.map((row) => canonicalRowData(entityName, row));
-  if (entityName === "guardian_contacts" && snapshots.length > 0) {
-    // Remember each contact's learner grade/stream so a cascade-delete
+  if (LEARNER_SCOPED_ENTITIES.has(entityName) && snapshots.length > 0) {
+    // Remember each row's learner grade/stream so a cascade-delete
     // tombstone keeps class-teacher pull scope after the learner is gone.
     // Underscore keys are not allow-listed fields and never enter payloads.
     const scopes = await learnerScopeMap(
@@ -336,6 +352,82 @@ export async function captureSnapshottedRows(
       { snapshotData: snapshot },
     );
   }
+}
+
+/**
+ * Capture a whole scope after a bulk rewrite (timetable generator,
+ * period reorder/reset, version restore): every row currently matching
+ * the literal WHERE fragment captures as an upsert, and every
+ * pre-write snapshot row that no longer matches captures as a
+ * tombstone. Snapshot with `snapshotSyncRows` before the write, using
+ * the same fragment, so deletes keep their scope. Unchanged rows hash
+ * as unchanged and produce no change-log entry.
+ */
+export async function captureScopeAfterWrite(
+  tx: Sql,
+  captureEnabled: boolean,
+  entityName: string,
+  whereSql: string,
+  params: readonly unknown[],
+  beforeSnapshots: readonly Record<string, unknown>[],
+  context: CaptureContext,
+): Promise<void> {
+  if (!captureEnabled) return;
+  const def = getSyncEntity(entityName);
+  const current = await snapshotSyncRows(tx, true, entityName, whereSql, params);
+  const currentKeys = new Set(
+    current.map((row) => entityKeyFor(entityName, row)),
+  );
+  for (const row of current) {
+    await captureRowAfterWrite(
+      tx,
+      true,
+      entityName,
+      def.keyFields.map((keyField) => row[keyField]),
+      context,
+      { snapshotData: row },
+    );
+  }
+  for (const snapshot of beforeSnapshots) {
+    if (!currentKeys.has(entityKeyFor(entityName, snapshot))) {
+      await captureRowAfterWrite(
+        tx,
+        true,
+        entityName,
+        def.keyFields.map((keyField) => snapshot[keyField]),
+        context,
+        { snapshotData: snapshot },
+      );
+    }
+  }
+}
+
+/**
+ * Visibility-change marker: some web actions change WHICH rows a device
+ * may hold without changing any row (timetable publish/unpublish flips
+ * the published-scope predicate). A `rescope` change-log marker makes
+ * every device's next pull carry `rebootstrap_required`, so it
+ * re-baselines under the new visibility instead of silently missing
+ * newly published lessons or retaining unpublished ones. No-op when
+ * capture is disabled.
+ */
+export async function appendRescopeMarker(
+  tx: Sql,
+  captureEnabled: boolean,
+  actorId: string | null,
+  reason: string,
+): Promise<void> {
+  if (!captureEnabled) return;
+  const stateRows = await tx.query<{ epoch: number | string }>(
+    "select epoch from native_sync_state where id = 1",
+  );
+  const epoch = stateRows[0] ? Number(stateRows[0].epoch) : 1;
+  await tx.query(
+    `insert into native_sync_change_log
+       (school_id, epoch, entity_type, entity_key, operation, origin, actor_id, audience)
+     values (1, $1, 'native_sync_state', $2, 'rescope', 'web', $3, 'school')`,
+    [epoch, `rescope|${reason}|${Date.now()}`, actorId],
+  );
 }
 
 /**

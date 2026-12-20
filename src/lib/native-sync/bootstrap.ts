@@ -9,6 +9,7 @@ import {
   getSyncEntity,
   nativeSyncRowHash,
   parseEntityKey,
+  syncEntitiesForRegistryVersion,
 } from "../school/sync-registry.ts";
 import {
   auditDeviceEvent,
@@ -93,11 +94,26 @@ export async function loadSyncState(sql: Sql): Promise<NativeSyncState> {
   };
 }
 
-/** Registry entities in bootstrap dependency order. */
-export function bootstrapEntityOrder(): string[] {
+/**
+ * Registry entities in bootstrap dependency order, filtered to what a
+ * client declaring `registryVersion` can store (absent/invalid = v1, so
+ * the previous app release never receives entities it cannot map).
+ */
+export function bootstrapEntityOrder(registryVersion?: number | null): string[] {
+  const allowed = new Set(syncEntitiesForRegistryVersion(registryVersion));
   return Object.values(SYNC_REGISTRY)
+    .filter((def) => allowed.has(def.entity))
     .sort((a, b) => a.dependencyRank - b.dependencyRank || a.entity.localeCompare(b.entity))
     .map((def) => def.entity);
+}
+
+/** Effective client registry version: declared, clamped, default v1. */
+export function effectiveRegistryVersion(declared: unknown): number {
+  return typeof declared === "number" &&
+    Number.isInteger(declared) &&
+    declared >= 1
+    ? Math.min(declared, NATIVE_SYNC_REGISTRY_VERSION)
+    : 1;
 }
 
 interface BootstrapCursorV1 {
@@ -217,13 +233,14 @@ function parseBootstrapInput(input: unknown): {
   cursor?: string;
   pageSize: number;
   dataScopeVersion?: string;
+  registryVersion?: number;
 } {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw validationError("Invalid bootstrap request.");
   }
   const record = input as Record<string, unknown>;
   for (const key of Object.keys(record)) {
-    if (!["cursor", "pageSize", "dataScopeVersion"].includes(key)) {
+    if (!["cursor", "pageSize", "dataScopeVersion", "registryVersion"].includes(key)) {
       throw validationError("Invalid bootstrap request.");
     }
   }
@@ -238,6 +255,15 @@ function parseBootstrapInput(input: unknown): {
   ) {
     throw validationError("Invalid bootstrap request.");
   }
+  const registryVersion = record.registryVersion;
+  if (
+    registryVersion !== undefined &&
+    (typeof registryVersion !== "number" ||
+      !Number.isInteger(registryVersion) ||
+      registryVersion < 1)
+  ) {
+    throw validationError("Invalid bootstrap request.");
+  }
   let pageSize = BOOTSTRAP_DEFAULT_PAGE_SIZE;
   if (record.pageSize !== undefined) {
     if (
@@ -249,7 +275,7 @@ function parseBootstrapInput(input: unknown): {
     }
     pageSize = Math.min(record.pageSize, BOOTSTRAP_MAX_PAGE_SIZE);
   }
-  return { cursor, pageSize, dataScopeVersion };
+  return { cursor, pageSize, dataScopeVersion, registryVersion };
 }
 
 export interface BootstrapRow {
@@ -301,7 +327,11 @@ export async function nativeBootstrap(
     );
   }
   const state = await loadSyncState(sql);
-  const entities = bootstrapEntityOrder().filter((entity) =>
+  // Entity set is fixed by the client-declared registry version (v1 when
+  // absent). On resume the signed cursor's version wins, so a run cannot
+  // change shape mid-bootstrap; a conflicting declaration is rejected.
+  let clientRegistryVersion = effectiveRegistryVersion(parsed.registryVersion);
+  let entities = bootstrapEntityOrder(clientRegistryVersion).filter((entity) =>
     entityVisibleToActor(entity, auth.actor),
   );
 
@@ -395,7 +425,18 @@ export async function nativeBootstrap(
         { details: { dataScopeVersion: scope.dataScopeVersion } },
       );
     }
-    if (decoded.epoch !== state.epoch || decoded.registryVersion !== state.registryVersion) {
+    if (
+      parsed.registryVersion !== undefined &&
+      effectiveRegistryVersion(parsed.registryVersion) !==
+        effectiveRegistryVersion(decoded.registryVersion)
+    ) {
+      throw validationError("Invalid bootstrap cursor.");
+    }
+    clientRegistryVersion = effectiveRegistryVersion(decoded.registryVersion);
+    entities = bootstrapEntityOrder(clientRegistryVersion).filter((entity) =>
+      entityVisibleToActor(entity, auth.actor),
+    );
+    if (decoded.epoch !== state.epoch) {
       await auditDeviceEvent(sql, auth.device.id, auth.actor.id, "rebootstrap_forced", {
         reason: "epoch_or_registry_changed",
       });
@@ -479,7 +520,7 @@ export async function nativeBootstrap(
       epoch: state.epoch,
       snapshotSeq: state.highWaterSeq,
       dataScopeVersion: scope.dataScopeVersion,
-      registryVersion: state.registryVersion,
+      registryVersion: clientRegistryVersion,
       entityIndex: 0,
       lastKey: null,
       counts,

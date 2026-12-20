@@ -31,9 +31,11 @@ import { nextQrFeedbackStatus } from "@/lib/school/qr-feedback-status";
 import { calculatePathwayEstimate } from "@/lib/school/pathway-estimates";
 import { applyDesktopSyncResponse, createDesktopPairingCode as createPairCode, getDesktopLocalSyncChanges as buildLocalSyncChanges, listDesktopLocalConflicts, listDesktopSyncDevices as listSyncDevices, resolveDesktopLocalConflict, revokeDesktopSyncDevice as revokeSyncDevice } from "@/lib/school/offline-sync";
 import { canAssignTextbook, canAssignTextbookToAll, canDeleteTextbookAssignment, canViewTextbookAssignment, MAX_TEXTBOOK_RECIPIENTS, type TextbookWorkspace } from "@/lib/school/model";
-import { bumpSyncEpochAfterRestore, captureRowAfterWrite, captureRowsAfterWrite, captureSnapshottedRows, snapshotSyncRows, withExistingTransactionCapture, withSyncCapture } from "@/lib/school/domain/capture";
+import { appendRescopeMarker, bumpSyncEpochAfterRestore, captureRowAfterWrite, captureRowsAfterWrite, captureScopeAfterWrite, captureSnapshottedRows, snapshotSyncRows, withExistingTransactionCapture, withSyncCapture } from "@/lib/school/domain/capture";
 import { designateNativeSyncTestAccount as designateTestAccount, getNativeSyncAdminOverview as loadNativeSyncAdminOverview, removeNativeSyncTestAccount as removeTestAccount, updateNativeSyncSettings as patchNativeSyncSettings, type NativeSyncSettingsPatch } from "@/lib/native-sync/admin";
 import { pruneNativeSyncRetention, reconcileNativeSyncRowState, seedNativeSyncRowState } from "@/lib/native-sync/maintenance";
+import { deleteDocument as deleteSchoolDocumentRecord, downloadDocument as downloadSchoolDocumentRecord, listDocuments as listSchoolDocumentRecords, uploadDocument as uploadSchoolDocumentRecord, type DocumentVisibility } from "@/lib/school/documents-service";
+import { DOCUMENT_MAX_BYTES } from "@/lib/school/documents";
 
 type SessionData = { userId: string; v: number };
 let spotifyTokenCache: { accessToken: string; expiresAt: number } | null = null;
@@ -1049,7 +1051,7 @@ export const getWorkspace = createServerFn({ method: "GET" }).handler(async (): 
     select e.id, e.year_id as "yearId", e.term_id as "termId", e.day_of_week as "dayOfWeek",
       e.period_id as "periodId", e.grade_id as "gradeId", e.stream_id as "streamId",
       e.subject_id as "subjectId", e.teacher_user_id as "teacherUserId",
-      u.full_name as "teacherName", coalesce(u.initials, '') as "teacherInitials", u.email as "teacherEmail", e.room, e.notes, e.block_length as "blockLength", e.locked
+      u.full_name as "teacherName", coalesce(u.initials, '') as "teacherInitials", e.room, e.notes, e.block_length as "blockLength", e.locked
     from timetable_entries e join users u on u.id = e.teacher_user_id
     order by e.year_id, e.term_id, e.day_of_week, e.period_id, e.grade_id, e.stream_id nulls first`;
   const timetableRooms = await sql<TimetableRoom>`select id, name, capacity, room_type as "roomType", features, active from timetable_rooms order by active desc, name`;
@@ -2080,7 +2082,10 @@ export const submitQrParentFeedback = createServerFn({ method: "POST" })
       if (teacherIds.length !== requested.length) throw new Error("One or more selected teachers are no longer assigned to this class. Refresh and try again.");
     }
     const id = newId("qrf");
-    await sql`insert into qr_parent_feedback(id,learner_id,learner_name,grade_name,stream_name,parent_name,parent_email,teacher_user_id,teacher_user_ids,recipient_scope,message) values(${id},${learner.id},${learner.fullName},${learner.gradeName},${learner.streamName},${parentName},${email},${teacherIds[0] ?? null},${teacherIds},${settings.recipient_scope},${message})`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      await tx`insert into qr_parent_feedback(id,learner_id,learner_name,grade_name,stream_name,parent_name,parent_email,teacher_user_id,teacher_user_ids,recipient_scope,message) values(${id},${learner.id},${learner.fullName},${learner.gradeName},${learner.streamName},${parentName},${email},${teacherIds[0] ?? null},${teacherIds},${settings.recipient_scope},${message})`;
+      await captureRowAfterWrite(tx, capture, "qr_parent_feedback", [id], { actorId: null, origin: "web" });
+    });
     let teacherEmailsSent = 0;
     if (teacherIds.length && process.env.RESEND_API_KEY && process.env.EMAIL_FROM) {
       const teacherRows = await sql<{ email: string; fullName: string }>`select email,full_name as "fullName" from users where id = any(${teacherIds}::text[]) and active=true and coalesce(trim(email),'')<>''`;
@@ -2142,7 +2147,10 @@ export const replyQrParentFeedback = createServerFn({ method: "POST" })
         emailSent = response.ok;
       } catch { emailSent = false; }
     }
-    await sql`update qr_parent_feedback set staff_reply=${reply},status='replied',replied_at=now() where id=${data.id}`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      await tx`update qr_parent_feedback set staff_reply=${reply},status='replied',replied_at=now() where id=${data.id}`;
+      await captureRowAfterWrite(tx, capture, "qr_parent_feedback", [data.id], { actorId: me.id, origin: "web" }, { deleteIfMissing: false });
+    });
     return { ok: true, emailSent };
   });
 export const updateQrParentFeedbackStatus = createServerFn({ method: "POST" })
@@ -2163,7 +2171,11 @@ export const updateQrParentFeedbackStatus = createServerFn({ method: "POST" })
     }
     if (!permitted) throw new Error("This parent message is not assigned to your account.");
     const status = nextQrFeedbackStatus(row.status, data.status);
-    const updated = await sql<{ id: string; status: string }>`update qr_parent_feedback set status=${status} where id=${data.id} and status=${row.status} returning id,status`;
+    const updated = await withSyncCapture(sql, async (tx, capture) => {
+      const rows = await tx<{ id: string; status: string }>`update qr_parent_feedback set status=${status} where id=${data.id} and status=${row.status} returning id,status`;
+      if (rows[0]) await captureRowAfterWrite(tx, capture, "qr_parent_feedback", [data.id], { actorId: me.id, origin: "web" }, { deleteIfMissing: false });
+      return rows;
+    });
     if (!updated[0]) throw new Error("The message changed before your action was saved. Refresh the inbox and try again.");
     return updated[0];
   });
@@ -2620,6 +2632,14 @@ export const deleteUser = createServerFn({ method: "POST" })
     await withExistingTransactionCapture(sql, async (tx, capture) => {
       const assignmentSnapshots = await snapshotSyncRows(tx, capture, "assignments", "user_id = $1", [data.id]);
       const staffSnapshots = await snapshotSyncRows(tx, capture, "staff_directory", "id = $1", [data.id]);
+      // Registry-v2 rows this deletion cascades to or nulls out.
+      const entrySnapshots = await snapshotSyncRows(tx, capture, "timetable_entries", "teacher_user_id = $1", [data.id]);
+      const recipientSnapshots = await snapshotSyncRows(tx, capture, "notification_recipients", "user_id = $1", [data.id]);
+      const meetingSnapshots = await snapshotSyncRows(tx, capture, "parent_meeting_requests", "parent_user_id = $1", [data.id]);
+      const homeworkSnapshots = await snapshotSyncRows(tx, capture, "homework_tasks", "assigned_by = $1", [data.id]);
+      const textbookSnapshots = await snapshotSyncRows(tx, capture, "textbook_assignments", "assigned_by = $1", [data.id]);
+      const documentSnapshots = await snapshotSyncRows(tx, capture, "documents", "uploaded_by = $1", [data.id]);
+      const feedbackSnapshots = await snapshotSyncRows(tx, capture, "qr_parent_feedback", "teacher_user_id = $1", [data.id]);
       if (target.role === "teacher" || target.role === "admin") {
         const affectedScopes = await tx<{ year_id: string; term_id: string }>`
           select year_id, term_id from timetable_entries where teacher_user_id = ${data.id}
@@ -2641,6 +2661,13 @@ export const deleteUser = createServerFn({ method: "POST" })
       await tx`delete from users where id = ${data.id}`;
       await captureSnapshottedRows(tx, capture, "assignments", assignmentSnapshots, { actorId: me.id, origin: "web" });
       await captureSnapshottedRows(tx, capture, "staff_directory", staffSnapshots, { actorId: me.id, origin: "web" });
+      await captureSnapshottedRows(tx, capture, "timetable_entries", entrySnapshots, { actorId: me.id, origin: "web" });
+      await captureSnapshottedRows(tx, capture, "notification_recipients", recipientSnapshots, { actorId: me.id, origin: "web" });
+      await captureSnapshottedRows(tx, capture, "parent_meeting_requests", meetingSnapshots, { actorId: me.id, origin: "web" });
+      await captureSnapshottedRows(tx, capture, "homework_tasks", homeworkSnapshots, { actorId: me.id, origin: "web" });
+      await captureSnapshottedRows(tx, capture, "textbook_assignments", textbookSnapshots, { actorId: me.id, origin: "web" });
+      await captureSnapshottedRows(tx, capture, "documents", documentSnapshots, { actorId: me.id, origin: "web" });
+      await captureSnapshottedRows(tx, capture, "qr_parent_feedback", feedbackSnapshots, { actorId: me.id, origin: "web" });
     });
     return { ok: true };
   });
@@ -3843,12 +3870,18 @@ export const saveTimetablePeriod = createServerFn({ method: "POST" })
     if (data.id) {
       const existing = await sql`select id from timetable_periods where id = ${data.id} and year_id = ${data.yearId} and term_id = ${data.termId}`;
       if (!existing[0]) throw new Error("Timetable period not found.");
-      await sql`update timetable_periods set label = ${label}, start_time = ${startTime}, end_time = ${endTime}, is_break = ${Boolean(data.isBreak)} where id = ${data.id}`;
+      await withSyncCapture(sql, async (tx, capture) => {
+        await tx`update timetable_periods set label = ${label}, start_time = ${startTime}, end_time = ${endTime}, is_break = ${Boolean(data.isBreak)} where id = ${data.id}`;
+        await captureRowAfterWrite(tx, capture, "timetable_periods", [data.id], { actorId: me.id, origin: "web" }, { deleteIfMissing: false });
+      });
       return { ok: true, id: data.id };
     }
     const sortRows = await sql<{ n: number }>`select coalesce(max(sort), 0)::int as n from timetable_periods where year_id = ${data.yearId} and term_id = ${data.termId}`;
     const id = newId("period");
-    await sql`insert into timetable_periods (id, year_id, term_id, label, start_time, end_time, sort, is_break) values (${id}, ${data.yearId}, ${data.termId}, ${label}, ${startTime}, ${endTime}, ${(sortRows[0]?.n ?? 0) + 1}, ${Boolean(data.isBreak)})`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      await tx`insert into timetable_periods (id, year_id, term_id, label, start_time, end_time, sort, is_break) values (${id}, ${data.yearId}, ${data.termId}, ${label}, ${startTime}, ${endTime}, ${(sortRows[0]?.n ?? 0) + 1}, ${Boolean(data.isBreak)})`;
+      await captureRowAfterWrite(tx, capture, "timetable_periods", [id], { actorId: me.id, origin: "web" });
+    });
     return { ok: true, id };
   });
 
@@ -3862,7 +3895,11 @@ export const deleteTimetablePeriod = createServerFn({ method: "POST" })
     if (period[0]) await ensureTimetableDraft(sql, period[0].year_id, period[0].term_id);
     const used = await sql<{ n: number }>`select count(*)::int as n from timetable_entries where period_id = ${data.id}`;
     if ((used[0]?.n ?? 0) > 0) throw new Error("Remove the timetable entries in this period before deleting it.");
-    await sql`delete from timetable_periods where id = ${data.id}`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      const snapshots = await snapshotSyncRows(tx, capture, "timetable_periods", "id = $1", [data.id]);
+      await tx`delete from timetable_periods where id = ${data.id}`;
+      await captureSnapshottedRows(tx, capture, "timetable_periods", snapshots, { actorId: me.id, origin: "web" });
+    });
     return { ok: true };
   });
 
@@ -3957,7 +3994,7 @@ export const saveTimetableEntry = createServerFn({ method: "POST" })
     const classStreamIds = (await sql<{ id: string }>`select id from streams where grade_id = ${data.gradeId}`).map((stream) => stream.id);
     if (unavailable.some((item) => (item.level || "off") === "off" && blockPeriods.some((period) => period.id === item.period_id) && ((item.entity_type === "teacher" && item.entity_id === data.teacherUserId) || (item.entity_type === "grade" && item.entity_id === data.gradeId) || (item.entity_type === "stream" && (item.entity_id === streamId || (streamId === null && classStreamIds.includes(item.entity_id)))) || (item.entity_type === "room" && item.entity_id === roomRecord[0]?.id) || (item.entity_type === "subject" && item.entity_id === data.subjectId)))) throw new Error("This lesson overlaps a teacher, class, stream, room, or subject off-time.");
     if (data.id) {
-      await sql.transaction(async (tx) => {
+      await withExistingTransactionCapture(sql, async (tx, capture) => {
         const existing = await tx<{ year_id: string; term_id: string }>`select year_id, term_id from timetable_entries where id = ${data.id} for update`;
         if (!existing[0]) throw new Error("Timetable entry not found.");
         const scopes = [
@@ -3966,13 +4003,15 @@ export const saveTimetableEntry = createServerFn({ method: "POST" })
         ].sort((left, right) => `${left.yearId}:${left.termId}`.localeCompare(`${right.yearId}:${right.termId}`));
         for (const scope of scopes) await ensureTimetableDraft(tx, scope.yearId, scope.termId);
         await tx`update timetable_entries set year_id = ${data.yearId}, term_id = ${data.termId}, day_of_week = ${dayOfWeek}, period_id = ${data.periodId}, grade_id = ${data.gradeId}, stream_id = ${streamId}, subject_id = ${data.subjectId}, teacher_user_id = ${data.teacherUserId}, room = ${room}, notes = ${notes}, block_length = ${blockLength}, locked = ${locked}, updated_at = now() where id = ${data.id}`;
+        await captureRowAfterWrite(tx, capture, "timetable_entries", [data.id], { actorId: me.id, origin: "web" }, { deleteIfMissing: false });
       });
       return { ok: true, id: data.id };
     }
     const id = newId("tte");
-    await sql.transaction(async (tx) => {
+    await withExistingTransactionCapture(sql, async (tx, capture) => {
       await ensureTimetableDraft(tx, data.yearId, data.termId);
       await tx`insert into timetable_entries (id, year_id, term_id, day_of_week, period_id, grade_id, stream_id, subject_id, teacher_user_id, room, notes, block_length, locked, created_by) values (${id}, ${data.yearId}, ${data.termId}, ${dayOfWeek}, ${data.periodId}, ${data.gradeId}, ${streamId}, ${data.subjectId}, ${data.teacherUserId}, ${room}, ${notes}, ${blockLength}, ${locked}, ${me.id})`;
+      await captureRowAfterWrite(tx, capture, "timetable_entries", [id], { actorId: me.id, origin: "web" });
     });
     return { ok: true, id };
   });
@@ -3985,7 +4024,11 @@ export const deleteTimetableEntry = createServerFn({ method: "POST" })
     const sql = await getSql();
     const entry = await sql<{ year_id: string; term_id: string }>`select year_id, term_id from timetable_entries where id = ${data.id}`;
     if (entry[0]) await ensureTimetableDraft(sql, entry[0].year_id, entry[0].term_id);
-    await sql`delete from timetable_entries where id = ${data.id}`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      const snapshots = await snapshotSyncRows(tx, capture, "timetable_entries", "id = $1", [data.id]);
+      await tx`delete from timetable_entries where id = ${data.id}`;
+      await captureSnapshottedRows(tx, capture, "timetable_entries", snapshots, { actorId: me.id, origin: "web" });
+    });
     return { ok: true };
   });
 
@@ -3995,12 +4038,14 @@ export const clearTimetableEntries = createServerFn({ method: "POST" })
     const me = await requireActor();
     await requireTimetableEditor(me);
     const sql = await getSql();
-    const cleared = await sql.transaction(async (tx) => {
+    const cleared = await withExistingTransactionCapture(sql, async (tx, capture) => {
       await ensureTimetableDraft(tx, data.yearId, data.termId);
       const entries = await tx<{ id: string }>`select id from timetable_entries where year_id = ${data.yearId} and term_id = ${data.termId}`;
       if (!entries.length) return 0;
+      const snapshots = await snapshotSyncRows(tx, capture, "timetable_entries", "year_id = $1 and term_id = $2", [data.yearId, data.termId]);
       await captureTimetableVersion(tx, data.yearId, data.termId, "Before clearing scheduled lessons", me.id);
       await tx`delete from timetable_entries where year_id = ${data.yearId} and term_id = ${data.termId}`;
+      await captureSnapshottedRows(tx, capture, "timetable_entries", snapshots, { actorId: me.id, origin: "web" });
       return entries.length;
     });
     return { ok: true, cleared };
@@ -4117,12 +4162,21 @@ async function saveCommunication(
   if (!recipientIds.length) throw new Error("No active recipients were found for this audience.");
   if (recipientIds.length > 10_000) throw new Error("This audience is too large to message in one send.");
   const id = newId("ntf");
-  await sql.transaction(async (tx) => {
+  await withExistingTransactionCapture(sql, async (tx, capture) => {
     await tx`insert into notifications (id, from_user, to_role, to_user, title, body, kind, scope_label)
       values (${id}, ${sender.id}, ${value.toRole ?? null}, ${value.toUser ?? null}, ${value.title}, ${value.body}, ${value.kind}, ${value.scopeLabel})`;
-    await tx`insert into notification_recipients (notification_id, user_id)
+    const inserted = await tx<{ user_id: string }>`insert into notification_recipients (notification_id, user_id)
       select ${id}, u.id from users u where u.id = any(${recipientIds}::text[]) and u.active = true
-      on conflict (notification_id, user_id) do nothing`;
+      on conflict (notification_id, user_id) do nothing
+      returning user_id`;
+    await captureRowAfterWrite(tx, capture, "notifications", [id], { actorId: sender.id, origin: "web" });
+    await captureRowsAfterWrite(
+      tx,
+      capture,
+      "notification_recipients",
+      inserted.map((row) => [id, row.user_id]),
+      { actorId: sender.id, origin: "web" },
+    );
   });
   return id;
 }
@@ -4243,8 +4297,14 @@ export const markCommunicationRead = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const me = await requireActor();
     const sql = await getSql();
-    const rows = await sql<{ notification_id: string }>`update notification_recipients set read_at = coalesce(read_at, now())
-      where notification_id = ${data.id} and user_id = ${me.id} returning notification_id`;
+    const rows = await withSyncCapture(sql, async (tx, capture) => {
+      const updated = await tx<{ notification_id: string }>`update notification_recipients set read_at = coalesce(read_at, now())
+        where notification_id = ${data.id} and user_id = ${me.id} returning notification_id`;
+      if (updated[0]) {
+        await captureRowAfterWrite(tx, capture, "notification_recipients", [data.id, me.id], { actorId: me.id, origin: "web" }, { deleteIfMissing: false });
+      }
+      return updated;
+    });
     if (!rows[0]) throw new Error("This message is not addressed to your account.");
     return { ok: true };
   });
@@ -4258,12 +4318,23 @@ export const markPortalCommunicationsRead = createServerFn({ method: "POST" })
     if (ids.length > 200) throw new Error("Open no more than 200 notifications at a time.");
     if (!ids.length) return { ok: true, readCount: 0 };
     const sql = await getSql();
-    const rows = await sql<{ notificationId: string }>`
-      update notification_recipients nr set read_at = coalesce(nr.read_at, now())
-      from notifications n
-      where n.id = nr.notification_id and nr.user_id = ${me.id}
-        and nr.notification_id = any(${ids}::text[]) and n.kind <> 'newsletter'
-      returning nr.notification_id as "notificationId"`;
+    const rows = await withSyncCapture(sql, async (tx, capture) => {
+      const updated = await tx<{ notificationId: string }>`
+        update notification_recipients nr set read_at = coalesce(nr.read_at, now())
+        from notifications n
+        where n.id = nr.notification_id and nr.user_id = ${me.id}
+          and nr.notification_id = any(${ids}::text[]) and n.kind <> 'newsletter'
+        returning nr.notification_id as "notificationId"`;
+      await captureRowsAfterWrite(
+        tx,
+        capture,
+        "notification_recipients",
+        updated.map((row) => [row.notificationId, me.id]),
+        { actorId: me.id, origin: "web" },
+        { deleteIfMissing: false },
+      );
+      return updated;
+    });
     return { ok: true, readCount: rows.length };
   });
 
@@ -4441,7 +4512,19 @@ export const deleteCommunication = createServerFn({ method: "POST" })
     const me = await requireActor();
     if (!isTrueSuper(me)) throw new Error("Only the Super Admin can remove a school notification or newsletter.");
     const sql = await getSql();
-    const deleted = await sql<{ id: string }>`delete from notifications where id = ${data.id} returning id`;
+    const deleted = await withSyncCapture(sql, async (tx, capture) => {
+      // Recipient tombstones first: after the cascade they are how a
+      // former recipient's device learns to drop the inbox row.
+      const recipientSnapshots = await snapshotSyncRows(tx, capture, "notification_recipients", "notification_id = $1", [data.id]);
+      const notificationSnapshots = await snapshotSyncRows(tx, capture, "notifications", "id = $1", [data.id]);
+      await tx`delete from notification_recipients where notification_id = ${data.id}`;
+      const rows = await tx<{ id: string }>`delete from notifications where id = ${data.id} returning id`;
+      if (rows[0]) {
+        await captureSnapshottedRows(tx, capture, "notification_recipients", recipientSnapshots, { actorId: me.id, origin: "web" });
+        await captureSnapshottedRows(tx, capture, "notifications", notificationSnapshots, { actorId: me.id, origin: "web" });
+      }
+      return rows;
+    });
     if (!deleted[0]) throw new Error("Message not found.");
     return { ok: true };
   });
@@ -4622,8 +4705,11 @@ export const importMarksExcel = createServerFn({ method: "POST" })
       const admission = (row.admissionNumber ?? "").trim().toUpperCase();
       const fullName = normalizeName(row.fullName ?? "");
       if (!admission && !fullName) { errors.push(`Row ${line}: provide either an admission number or learner name.`); continue; }
-      const score = Number(row.score);
-      if (!Number.isFinite(score) || score < 0 || score > 100) { errors.push(`Row ${line}: score must be between 0 and 100.`); continue; }
+      const rawScore = Number(row.score);
+      if (!Number.isFinite(rawScore) || rawScore < 0 || rawScore > 100) { errors.push(`Row ${line}: score must be between 0 and 100.`); continue; }
+      // Stored marks are integers (manual entry rounds); round once here
+      // so the stored value, audit log and unchanged check all agree.
+      const score = Math.round(rawScore);
       const nameMatches = fullName ? (byName.get(fullName) ?? []) : [];
       const found = admission ? byAdmission.get(admission) : nameMatches.length === 1 ? nameMatches[0] : nameMatches.length > 1 ? undefined : fullName ? findFuzzyLearner(row.fullName ?? "") : undefined;
       if (!found) {
@@ -4644,7 +4730,7 @@ export const importMarksExcel = createServerFn({ method: "POST" })
       if (seen.has(key)) { errors.push(`Row ${line}: duplicate learner/subject row.`); continue; }
       seen.add(key);
       const existing = await sql<{ score: number }>`select score from marks where learner_id = ${learner.id} and subject_id = ${matchedSubject.id} and exam_id = ${data.examId} and year_id = ${data.yearId} and term_id = ${data.termId}`;
-      if (existing.length && Number(existing[0].score) === Math.round(score)) continue; // unchanged: not an edit
+      if (existing.length && Number(existing[0].score) === score) continue; // unchanged: not an edit
       const learnerScope = { id: learner.id, roll: 0, fullName: learner.full_name, gender: "", gradeId: learner.grade_id, streamId: learner.stream_id, status: "active", publicCode: "", admissionNumber: learner.admission_number, cohortYear: "" } satisfies Learner;
       const locked = existing.length > 0 ? !markControl.editAllowed : !markControl.entryAllowed;
       const roleAllowed = canEnterMark(me, assignments, learnerScope, matchedSubject.id, markControl, existing.length > 0 && locked);
@@ -4655,7 +4741,7 @@ export const importMarksExcel = createServerFn({ method: "POST" })
           insert into marks (learner_id, subject_id, exam_id, score, year_id, term_id, grade_id, stream_id, updated_by)
           values (${learner.id}, ${matchedSubject.id}, ${data.examId}, ${score}, ${data.yearId}, ${data.termId}, ${learner.grade_id}, ${learner.stream_id}, ${me.id})
           on conflict (learner_id, subject_id, exam_id, year_id, term_id) do update set score = ${score}, grade_id = ${learner.grade_id}, stream_id = ${learner.stream_id}, status = 'recorded', updated_by = ${me.id}, updated_at = now()`;
-        await recordMarkAudit(tx, me, { action: existing.length ? "edited" : "entered", source: "spreadsheet", learnerId: learner.id, learnerName: learner.full_name, subjectId: matchedSubject.id, subjectName: matchedSubject.name, examId: data.examId, yearId: data.yearId, termId: data.termId, oldScore: existing.length ? Number(existing[0].score) : null, newScore: Math.round(score) });
+        await recordMarkAudit(tx, me, { action: existing.length ? "edited" : "entered", source: "spreadsheet", learnerId: learner.id, learnerName: learner.full_name, subjectId: matchedSubject.id, subjectName: matchedSubject.name, examId: data.examId, yearId: data.yearId, termId: data.termId, oldScore: existing.length ? Number(existing[0].score) : null, newScore: score });
         await captureRowAfterWrite(tx, capture, "marks", [learner.id, matchedSubject.id, data.examId, data.yearId, data.termId], { actorId: me.id, origin: "import" });
       });
       saved++;
@@ -4914,13 +5000,17 @@ async function writeTimetableAvailabilityMap(sql: Sql, userId: string, data: Tim
     return Array.from({ length }, (_, offset) => entry.period_sort + offset).some((sort) => offSorts.has(sort));
   });
   const conflictIds = [...new Set(conflicts.map((entry) => entry.id))];
-  await sql.transaction(async (tx) => {
+  await withExistingTransactionCapture(sql, async (tx, capture) => {
+    const entrySnapshots = conflictIds.length
+      ? await snapshotSyncRows(tx, capture, "timetable_entries", "id = any($1::text[])", [conflictIds])
+      : [];
     if (conflictIds.length) await captureTimetableVersion(tx, data.yearId, data.termId, `Before applying ${data.entityType} off-time`, userId);
     await tx`delete from timetable_availability where year_id = ${data.yearId} and term_id = ${data.termId} and entity_type = ${data.entityType} and entity_id = ${data.entityId}`;
     for (const slot of normalized.values()) {
       await tx`insert into timetable_availability (id, year_id, term_id, entity_type, entity_id, day_of_week, period_id, available, level, note) values (${newId("tav")}, ${data.yearId}, ${data.termId}, ${data.entityType}, ${data.entityId}, ${slot.dayOfWeek}, ${slot.periodId}, false, ${slot.level}, ${slot.note ?? ""}) on conflict (year_id, term_id, entity_type, entity_id, day_of_week, period_id) do update set available = false, level = excluded.level, note = excluded.note`;
     }
     if (conflictIds.length) await tx`delete from timetable_entries where id = any(${conflictIds}::text[])`;
+    await captureSnapshottedRows(tx, capture, "timetable_entries", entrySnapshots, { actorId: userId, origin: "web" });
   });
   return { ok: true, saved: normalized.size, removedLessons: conflictIds.length };
 }
@@ -5080,11 +5170,13 @@ export const reorderTimetablePeriods = createServerFn({ method: "POST" })
     const rows = await sql<{ id: string }>`select id from timetable_periods where year_id = ${data.yearId} and term_id = ${data.termId} order by sort`;
     const current = rows.map((row) => row.id);
     if (current.length !== data.orderedIds.length || current.some((id) => !data.orderedIds.includes(id))) throw new Error("The period order does not match this timetable.");
-    await sql.transaction(async (tx) => {
+    await withExistingTransactionCapture(sql, async (tx, capture) => {
+      const snapshots = await snapshotSyncRows(tx, capture, "timetable_periods", "year_id = $1 and term_id = $2", [data.yearId, data.termId]);
       await tx`update timetable_periods set sort = -sort where year_id = ${data.yearId} and term_id = ${data.termId}`;
       for (let index = 0; index < data.orderedIds.length; index += 1) {
         await tx`update timetable_periods set sort = ${index + 1} where id = ${data.orderedIds[index]}`;
       }
+      await captureScopeAfterWrite(tx, capture, "timetable_periods", "year_id = $1 and term_id = $2", [data.yearId, data.termId], snapshots, { actorId: me.id, origin: "web" });
     });
     return { ok: true };
   });
@@ -5111,12 +5203,14 @@ export const applyMukuyuBell = createServerFn({ method: "POST" })
       ["7", "14:00", "14:40", false],
       ["8", "14:40", "15:20", false],
     ];
-    await sql.transaction(async (tx) => {
+    await withExistingTransactionCapture(sql, async (tx, capture) => {
+      const snapshots = await snapshotSyncRows(tx, capture, "timetable_periods", "year_id = $1 and term_id = $2", [data.yearId, data.termId]);
       await tx`delete from timetable_periods where year_id = ${data.yearId} and term_id = ${data.termId}`;
       for (let index = 0; index < bell.length; index += 1) {
         const [label, start, end, isBreak] = bell[index];
         await tx`insert into timetable_periods (id, year_id, term_id, label, start_time, end_time, sort, is_break) values (${newId("period")}, ${data.yearId}, ${data.termId}, ${label}, ${start}, ${end}, ${index + 1}, ${isBreak})`;
       }
+      await captureScopeAfterWrite(tx, capture, "timetable_periods", "year_id = $1 and term_id = $2", [data.yearId, data.termId], snapshots, { actorId: me.id, origin: "web" });
     });
     return { ok: true, periods: bell.length };
   });
@@ -5222,13 +5316,15 @@ export const generateTimetable = createServerFn({ method: "POST" })
     }
     const state = await sql`select published from timetable_state where year_id = ${data.yearId} and term_id = ${data.termId}`;
     if (state[0]?.published) throw new Error("Unpublish this timetable before replacing it with a generated draft.");
-    await sql.transaction(async (tx) => {
+    await withExistingTransactionCapture(sql, async (tx, capture) => {
       const existing = await tx`select id from timetable_entries where year_id = ${data.yearId} and term_id = ${data.termId} limit 1`;
+      const snapshots = await snapshotSyncRows(tx, capture, "timetable_entries", "year_id = $1 and term_id = $2", [data.yearId, data.termId]);
       if (existing.length) await captureTimetableVersion(tx, data.yearId, data.termId, data.repair ? "Before automatic fix" : "Before automatic generation", me.id);
       await tx`delete from timetable_entries where year_id = ${data.yearId} and term_id = ${data.termId} and locked = false`;
       for (const item of draft.placements) {
         await tx`insert into timetable_entries (id, year_id, term_id, day_of_week, period_id, grade_id, stream_id, subject_id, teacher_user_id, room, notes, block_length, locked, created_by) values (${newId("tte")}, ${data.yearId}, ${data.termId}, ${item.day}, ${item.periodId}, ${item.unit.gradeId}, ${item.unit.streamId}, ${item.unit.subjectId}, ${item.unit.teacherUserId}, ${item.unit.room}, ${data.repair ? 'Auto-fixed draft' : 'Auto-generated draft'}, ${item.unit.block}, false, ${me.id})`;
       }
+      await captureScopeAfterWrite(tx, capture, "timetable_entries", "year_id = $1 and term_id = $2", [data.yearId, data.termId], snapshots, { actorId: me.id, origin: "web" });
     });
     return { ok: true, previewOnly: false, entries: draft.placements.length, placedPeriods, requiredPeriods, unplacedPeriods, unplaced, unplacedDetails, relaxed: relaxedNotes, dropped: draft.dropped, kept: locked.length, profile: data.profile ?? "balanced", assignmentSync, preview };
   });
@@ -5319,9 +5415,11 @@ export const publishTimetable = createServerFn({ method: "POST" })
     const issues = await timetableIssues(sql, data.yearId, data.termId);
     const errors = issues.filter((issue) => issue.severity === "error");
     if (errors.length) throw new Error(`Resolve ${errors.length} timetable conflict(s) before publishing. ${errors[0].message}`);
-    await sql.transaction(async (tx) => {
+    await withExistingTransactionCapture(sql, async (tx, capture) => {
       await captureTimetableVersion(tx, data.yearId, data.termId, data.label?.trim() || `Published ${data.effectiveFrom}`, me.id);
       await tx`insert into timetable_state (year_id, term_id, published, effective_from, published_at, updated_at) values (${data.yearId}, ${data.termId}, true, ${data.effectiveFrom}, now(), now()) on conflict (year_id, term_id) do update set published = true, effective_from = excluded.effective_from, published_at = now(), updated_at = now()`;
+      // Publishing changes which devices may hold these lessons.
+      await appendRescopeMarker(tx, capture, me.id, "timetable_published");
     });
     return { ok: true, issues };
   });
@@ -5332,7 +5430,10 @@ export const unpublishTimetable = createServerFn({ method: "POST" })
     const me = await requireActor();
     await requireTimetableEditor(me);
     const sql = await getSql();
-    await sql`update timetable_state set published = false, updated_at = now() where year_id = ${data.yearId} and term_id = ${data.termId}`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      await tx`update timetable_state set published = false, updated_at = now() where year_id = ${data.yearId} and term_id = ${data.termId}`;
+      await appendRescopeMarker(tx, capture, me.id, "timetable_unpublished");
+    });
     return { ok: true };
   });
 
@@ -5349,7 +5450,9 @@ export const restoreTimetableVersion = createServerFn({ method: "POST" })
     let payload: { periods?: Array<Record<string, unknown>>; entries?: Array<Record<string, unknown>> };
     try { payload = JSON.parse(version[0].payload_json); } catch { throw new Error("This saved timetable version is invalid."); }
     let skippedDeletedTeacherEntries = 0;
-    await sql.transaction(async (tx) => {
+    await withExistingTransactionCapture(sql, async (tx, capture) => {
+      const periodSnapshots = await snapshotSyncRows(tx, capture, "timetable_periods", "year_id = $1 and term_id = $2", [version[0].year_id, version[0].term_id]);
+      const entrySnapshots = await snapshotSyncRows(tx, capture, "timetable_entries", "year_id = $1 and term_id = $2", [version[0].year_id, version[0].term_id]);
       await captureTimetableVersion(tx, version[0].year_id, version[0].term_id, "Before restoring a version", me.id);
       await tx`delete from timetable_entries where year_id = ${version[0].year_id} and term_id = ${version[0].term_id}`;
       for (const row of payload.periods ?? []) {
@@ -5364,6 +5467,8 @@ export const restoreTimetableVersion = createServerFn({ method: "POST" })
         if (!teacher[0]) { skippedDeletedTeacherEntries += 1; continue; }
         await tx`insert into timetable_entries (id, year_id, term_id, day_of_week, period_id, grade_id, stream_id, subject_id, teacher_user_id, room, notes, block_length, locked, created_by) values (${String(row.id)}, ${version[0].year_id}, ${version[0].term_id}, ${Number(row.day_of_week)}, ${String(row.period_id)}, ${String(row.grade_id)}, ${row.stream_id == null ? null : String(row.stream_id)}, ${String(row.subject_id)}, ${String(row.teacher_user_id)}, ${String(row.room ?? "")}, ${String(row.notes ?? "")}, ${Math.max(1, Math.min(3, Number(row.block_length) || 1))}, ${Boolean(row.locked)}, ${me.id})`;
       }
+      await captureScopeAfterWrite(tx, capture, "timetable_periods", "year_id = $1 and term_id = $2", [version[0].year_id, version[0].term_id], periodSnapshots, { actorId: me.id, origin: "web" });
+      await captureScopeAfterWrite(tx, capture, "timetable_entries", "year_id = $1 and term_id = $2", [version[0].year_id, version[0].term_id], entrySnapshots, { actorId: me.id, origin: "web" });
     });
     return { ok: true, label: version[0].label, skippedDeletedTeacherEntries };
   });
@@ -5477,14 +5582,19 @@ export const createHomeworkTask = createServerFn({ method: "POST" })
     if(data.streamId&&!stream?.[0]) throw new Error("Choose a valid class stream.");
     const allowed = isAdmin(me.role) || (data.streamId ? canAccessStream(me,assignments,data.streamId,data.subjectId) : assignments.some((a)=>a.gradeId===data.gradeId&&a.subjectId===data.subjectId&&(a.kind==="subject_teacher"||a.kind==="hod"||a.kind==="class_teacher"||a.kind==="dos")));
     if(!allowed || (stream?.[0] && stream[0].gradeId!==data.gradeId)) throw new Error("You are not assigned to teach this class and subject.");
-    const id=newId("hw"); await sql`insert into homework_tasks (id,title,instructions,subject_id,grade_id,stream_id,year_id,term_id,due_date,assigned_by) values (${id},${title},${data.instructions.trim()},${data.subjectId},${data.gradeId},${data.streamId||null},${data.yearId},${data.termId},${data.dueDate}::date,${me.id})`;
+    const id=newId("hw");
     const learners = data.streamId ? await sql<{id:string}>`select id from learners where stream_id=${data.streamId} and status='active'` : await sql<{id:string}>`select id from learners where grade_id=${data.gradeId} and status='active'`;
-    for(const learner of learners) await sql`insert into homework_progress (task_id,learner_id,status,updated_by) values (${id},${learner.id},'pending',${me.id}) on conflict do nothing`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      await tx`insert into homework_tasks (id,title,instructions,subject_id,grade_id,stream_id,year_id,term_id,due_date,assigned_by) values (${id},${title},${data.instructions.trim()},${data.subjectId},${data.gradeId},${data.streamId||null},${data.yearId},${data.termId},${data.dueDate}::date,${me.id})`;
+      for(const learner of learners) await tx`insert into homework_progress (task_id,learner_id,status,updated_by) values (${id},${learner.id},'pending',${me.id}) on conflict do nothing`;
+      await captureRowAfterWrite(tx, capture, "homework_tasks", [id], { actorId: me.id, origin: "web" });
+      await captureRowsAfterWrite(tx, capture, "homework_progress", learners.map((learner) => [id, learner.id]), { actorId: me.id, origin: "web" }, { deleteIfMissing: false });
+    });
     await writeServiceAudit(sql,me,"homework_created","homework",id,`Assigned work to ${learners.length} learner(s).`); return {id,count:learners.length};
   });
 export const setHomeworkProgress = createServerFn({ method: "POST" })
   .validator((input:{taskId:string;learnerId:string;status:"pending"|"complete"})=>input)
-  .handler(async({data})=>{ const me=await requireActor(); const sql=await getSql(); const task=await sql<{gradeId:string;streamId:string|null;subjectId:string}>`select grade_id as "gradeId",stream_id as "streamId",subject_id as "subjectId" from homework_tasks where id=${data.taskId}`; if(!task[0]) throw new Error("Homework item not found."); const links=await linkedFamilyLearnerIds(sql,me); const learner=await sql<{streamId:string;gradeId:string}>`select stream_id as "streamId",grade_id as "gradeId" from learners where id=${data.learnerId} and status='active'`; if(!learner[0]||learner[0].gradeId!==task[0].gradeId||(task[0].streamId&&learner[0].streamId!==task[0].streamId)) throw new Error("This learner is not assigned this homework."); const own=(me.role==="student"&&me.learnerId===data.learnerId)||(me.role==="parent"&&links.includes(data.learnerId)); const assignments=await serviceAssignments(sql,me); const staff=canAccessStream(me,assignments,learner[0].streamId,task[0].subjectId); if(!own&&!staff&&!isAdmin(me.role)) throw new Error("You do not have access to this homework record."); await sql`insert into homework_progress(task_id,learner_id,status,updated_by) values(${data.taskId},${data.learnerId},${data.status},${me.id}) on conflict(task_id,learner_id) do update set status=excluded.status,updated_by=excluded.updated_by,updated_at=now()`; return {ok:true}; });
+  .handler(async({data})=>{ const me=await requireActor(); const sql=await getSql(); const task=await sql<{gradeId:string;streamId:string|null;subjectId:string}>`select grade_id as "gradeId",stream_id as "streamId",subject_id as "subjectId" from homework_tasks where id=${data.taskId}`; if(!task[0]) throw new Error("Homework item not found."); const links=await linkedFamilyLearnerIds(sql,me); const learner=await sql<{streamId:string;gradeId:string}>`select stream_id as "streamId",grade_id as "gradeId" from learners where id=${data.learnerId} and status='active'`; if(!learner[0]||learner[0].gradeId!==task[0].gradeId||(task[0].streamId&&learner[0].streamId!==task[0].streamId)) throw new Error("This learner is not assigned this homework."); const own=(me.role==="student"&&me.learnerId===data.learnerId)||(me.role==="parent"&&links.includes(data.learnerId)); const assignments=await serviceAssignments(sql,me); const staff=canAccessStream(me,assignments,learner[0].streamId,task[0].subjectId); if(!own&&!staff&&!isAdmin(me.role)) throw new Error("You do not have access to this homework record."); await withSyncCapture(sql, async (tx, capture) => { await tx`insert into homework_progress(task_id,learner_id,status,updated_by) values(${data.taskId},${data.learnerId},${data.status},${me.id}) on conflict(task_id,learner_id) do update set status=excluded.status,updated_by=excluded.updated_by,updated_at=now()`; await captureRowAfterWrite(tx, capture, "homework_progress", [data.taskId, data.learnerId], { actorId: me.id, origin: "web" }); }); return {ok:true}; });
 
 export const createSchoolEvent = createServerFn({ method: "POST" })
   .validator((input: { title: string; eventDate: string; audience: "all" | "parents" | "students" | "teachers" | "staff"; venue: string; details: string }) => input)
@@ -5498,7 +5608,10 @@ export const createSchoolEvent = createServerFn({ method: "POST" })
     }
     const sql = await getSql();
     const id = newId("evt");
-    await sql`insert into school_events(id,title,event_date,audience,venue,details,created_by) values(${id},${data.title.trim()},${data.eventDate}::date,${data.audience},${data.venue.slice(0,160)},${data.details.trim()},${me.id})`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      await tx`insert into school_events(id,title,event_date,audience,venue,details,created_by) values(${id},${data.title.trim()},${data.eventDate}::date,${data.audience},${data.venue.slice(0,160)},${data.details.trim()},${me.id})`;
+      await captureRowAfterWrite(tx, capture, "school_events", [id], { actorId: me.id, origin: "web" });
+    });
     await writeServiceAudit(sql, me, "event_created", "event", id, data.title.trim());
     return { id };
   });
@@ -5507,8 +5620,8 @@ async function requireLearnerContactAccess(sql:SqlHandle,me:Me,learnerId:string)
 export const saveGuardianContact = createServerFn({method:"POST"}).validator((input:{id?:string;learnerId:string;name:string;relationship:string;phone:string;email:string;preferredChannel:"phone"|"email"|"in_person";notes:string})=>input).handler(async({data})=>{const me=await requireActor();const sql=await getSql();await requireLearnerContactAccess(sql,me,data.learnerId);if(!data.name.trim()||data.name.length>120||data.notes.length>500)throw new Error("Enter a contact name and keep notes under 500 characters.");const id=data.id||newId("gct");await withSyncCapture(sql, async (tx, capture) => {if(data.id){const own=await tx`select id from guardian_contacts where id=${data.id} and learner_id=${data.learnerId}`;if(!own[0])throw new Error("Contact not found.");await tx`update guardian_contacts set name=${data.name.trim()},relationship=${data.relationship.slice(0,80)},phone=${data.phone.slice(0,60)},email=${data.email.slice(0,160)},preferred_channel=${data.preferredChannel},notes=${data.notes.trim()},updated_at=now() where id=${id}`;}else await tx`insert into guardian_contacts(id,learner_id,name,relationship,phone,email,preferred_channel,notes,created_by) values(${id},${data.learnerId},${data.name.trim()},${data.relationship.slice(0,80)},${data.phone.slice(0,60)},${data.email.slice(0,160)},${data.preferredChannel},${data.notes.trim()},${me.id})`;await captureRowAfterWrite(tx, capture, "guardian_contacts", [id], { actorId: me.id, origin: "web" });});await writeServiceAudit(sql,me,"guardian_contact_saved","learner",data.learnerId,"Guardian contact record updated.");return{id};});
 export const logGuardianContact = createServerFn({method:"POST"}).validator((input:{learnerId:string;contactId?:string;direction:"incoming"|"outgoing";method:string;summary:string;followUpDate?:string})=>input).handler(async({data})=>{const me=await requireActor();const sql=await getSql();await requireLearnerContactAccess(sql,me,data.learnerId);if(!data.summary.trim()||data.summary.length>1000)throw new Error("Enter a concise contact outcome under 1000 characters.");const id=newId("gcl");await sql`insert into guardian_contact_log(id,learner_id,contact_id,direction,method,summary,follow_up_date,created_by) values(${id},${data.learnerId},${data.contactId||null},${data.direction},${data.method.slice(0,40)},${data.summary.trim()},${data.followUpDate||null}::date,${me.id})`;return{id};});
 
-export const createParentMeetingRequest = createServerFn({method:"POST"}).validator((input:{learnerId:string;topic:string;preferredMethod:"phone"|"email"|"in_person";preferredDate?:string})=>input).handler(async({data})=>{const me=await requireActor();const sql=await getSql();if(me.role!=="parent")throw new Error("Meeting requests are for parent accounts.");const links=await linkedFamilyLearnerIds(sql,me);if(!links.includes(data.learnerId))throw new Error("You can request a meeting only for a linked child.");if(!data.topic.trim()||data.topic.length>300)throw new Error("Choose a brief topic under 300 characters.");const id=newId("mtg");await sql`insert into parent_meeting_requests(id,learner_id,parent_user_id,topic,preferred_method,preferred_date) values(${id},${data.learnerId},${me.id},${data.topic.trim()},${data.preferredMethod},${data.preferredDate||null}::date)`;await writeServiceAudit(sql,me,"meeting_requested","learner",data.learnerId,"Parent requested a school conversation.");return{id};});
-export const respondParentMeeting = createServerFn({method:"POST"}).validator((input:{id:string;status:"accepted"|"declined"|"follow_up";response:string})=>input).handler(async({data})=>{const me=await requireActor();const sql=await getSql();const req=await sql<{learnerId:string}>`select learner_id as "learnerId" from parent_meeting_requests where id=${data.id}`;if(!req[0])throw new Error("Meeting request not found.");if(!isAdmin(me.role)){const learner=await sql<{streamId:string}>`select stream_id as "streamId" from learners where id=${req[0].learnerId}`;const assignments=await serviceAssignments(sql,me);if(me.role!=="teacher"||!learner[0]||!canAccessStream(me,assignments,learner[0].streamId,undefined,true))throw new Error("Only an administrator or the assigned class teacher can respond.");}if(data.response.length>800)throw new Error("Keep the reply under 800 characters.");await sql`update parent_meeting_requests set status=${data.status},staff_response=${data.response.trim()},handled_by=${me.id},updated_at=now() where id=${data.id}`;await writeServiceAudit(sql,me,"meeting_request_handled","meeting_request",data.id,`Request status: ${data.status}.`);return{ok:true};});
+export const createParentMeetingRequest = createServerFn({method:"POST"}).validator((input:{learnerId:string;topic:string;preferredMethod:"phone"|"email"|"in_person";preferredDate?:string})=>input).handler(async({data})=>{const me=await requireActor();const sql=await getSql();if(me.role!=="parent")throw new Error("Meeting requests are for parent accounts.");const links=await linkedFamilyLearnerIds(sql,me);if(!links.includes(data.learnerId))throw new Error("You can request a meeting only for a linked child.");if(!data.topic.trim()||data.topic.length>300)throw new Error("Choose a brief topic under 300 characters.");const id=newId("mtg");await withSyncCapture(sql, async (tx, capture) => { await tx`insert into parent_meeting_requests(id,learner_id,parent_user_id,topic,preferred_method,preferred_date) values(${id},${data.learnerId},${me.id},${data.topic.trim()},${data.preferredMethod},${data.preferredDate||null}::date)`; await captureRowAfterWrite(tx, capture, "parent_meeting_requests", [id], { actorId: me.id, origin: "web" }); });await writeServiceAudit(sql,me,"meeting_requested","learner",data.learnerId,"Parent requested a school conversation.");return{id};});
+export const respondParentMeeting = createServerFn({method:"POST"}).validator((input:{id:string;status:"accepted"|"declined"|"follow_up";response:string})=>input).handler(async({data})=>{const me=await requireActor();const sql=await getSql();const req=await sql<{learnerId:string}>`select learner_id as "learnerId" from parent_meeting_requests where id=${data.id}`;if(!req[0])throw new Error("Meeting request not found.");if(!isAdmin(me.role)){const learner=await sql<{streamId:string}>`select stream_id as "streamId" from learners where id=${req[0].learnerId}`;const assignments=await serviceAssignments(sql,me);if(me.role!=="teacher"||!learner[0]||!canAccessStream(me,assignments,learner[0].streamId,undefined,true))throw new Error("Only an administrator or the assigned class teacher can respond.");}if(data.response.length>800)throw new Error("Keep the reply under 800 characters.");await withSyncCapture(sql, async (tx, capture) => { await tx`update parent_meeting_requests set status=${data.status},staff_response=${data.response.trim()},handled_by=${me.id},updated_at=now() where id=${data.id}`; await captureRowAfterWrite(tx, capture, "parent_meeting_requests", [data.id], { actorId: me.id, origin: "web" }, { deleteIfMissing: false }); });await writeServiceAudit(sql,me,"meeting_request_handled","meeting_request",data.id,`Request status: ${data.status}.`);return{ok:true};});
 
 export const createStaffAbsenceRequest = createServerFn({method:"POST"}).validator((input:{startDate:string;endDate:string;category:string;note:string})=>input).handler(async({data})=>{const me=await requireActor();if(!["teacher","admin","super_admin"].includes(me.role))throw new Error("Only staff accounts can submit absence requests.");if(!/^\d{4}-\d{2}-\d{2}$/.test(data.startDate)||!/^\d{4}-\d{2}-\d{2}$/.test(data.endDate)||data.endDate<data.startDate||!data.category.trim()||data.note.length>500)throw new Error("Enter valid absence dates and category.");const sql=await getSql();const id=newId("abs");await sql`insert into staff_absence_requests(id,requester_id,start_date,end_date,category,note) values(${id},${me.id},${data.startDate}::date,${data.endDate}::date,${data.category.slice(0,80)},${data.note.trim()})`;await writeServiceAudit(sql,me,"absence_requested","staff_absence",id,"Staff absence request submitted.");return{id};});
 export const reviewStaffAbsenceRequest = createServerFn({method:"POST"}).validator((input:{id:string;status:"approved"|"declined"|"withdrawn";note:string})=>input).handler(async({data})=>{const me=await requireActor();const sql=await getSql();const row=await sql<{requesterId:string;status:string}>`select requester_id as "requesterId",status from staff_absence_requests where id=${data.id}`;if(!row[0])throw new Error("Absence request not found.");if(data.status==="withdrawn"){if(row[0].requesterId!==me.id||row[0].status!=="pending")throw new Error("Only the requester can withdraw a pending request.");await sql`update staff_absence_requests set status='withdrawn',updated_at=now() where id=${data.id}`;}else{requirePowerful(me,"review staff leave requests");if(row[0].status!=="pending")throw new Error("Only pending requests can be reviewed.");await sql`update staff_absence_requests set status=${data.status},reviewer_id=${me.id},review_note=${data.note.slice(0,500)},updated_at=now() where id=${data.id}`;await writeServiceAudit(sql,me,"staff_absence_reviewed","absence_request",data.id,data.status);}return{ok:true};});
@@ -5699,7 +5812,7 @@ export const createTextbookAssignment = createServerFn({ method: "POST" })
       if (!subject[0]) throw new Error("Choose a valid subject.");
     }
     const assignmentGroupId = newId("tbg");
-    const ids = await sql.transaction(async (tx) => {
+    const ids = await withExistingTransactionCapture(sql, async (tx, capture) => {
       const created: string[] = [];
       for (const learnerId of learnerIds) {
         const id = newId("tbk");
@@ -5709,6 +5822,7 @@ export const createTextbookAssignment = createServerFn({ method: "POST" })
           values (${id}, ${learnerId}, ${assignmentGroupId}, ${title}, ${author}, ${subjectId || null}, ${dueDate || null}::date, ${notes}, ${me.id})`;
         created.push(id);
       }
+      await captureRowsAfterWrite(tx, capture, "textbook_assignments", created.map((id) => [id]), { actorId: me.id, origin: "web" });
       return created;
     });
     return { ok: true, ids, count: ids.length, assignmentGroupId };
@@ -5738,13 +5852,85 @@ export const deleteTextbookAssignment = createServerFn({ method: "POST" })
       throw new Error("You can only remove textbook assignments you created.");
     }
     if (data.wholeGroup && record.assignmentGroupId) {
-      const removed = await sql<{ id: string }>`
-        delete from learner_textbook_assignments
-        where assignment_group_id = ${record.assignmentGroupId}
-          and (${me.role !== "teacher"} or assigned_by = ${me.id})
-        returning id`;
+      const removed = await withSyncCapture(sql, async (tx, capture) => {
+        const snapshots = await snapshotSyncRows(tx, capture, "textbook_assignments", "assignment_group_id = $1", [record.assignmentGroupId]);
+        const rows = await tx<{ id: string }>`
+          delete from learner_textbook_assignments
+          where assignment_group_id = ${record.assignmentGroupId}
+            and (${me.role !== "teacher"} or assigned_by = ${me.id})
+          returning id`;
+        const removedIds = new Set(rows.map((row) => row.id));
+        await captureSnapshottedRows(
+          tx,
+          capture,
+          "textbook_assignments",
+          snapshots.filter((snapshot) => removedIds.has(String(snapshot.id))),
+          { actorId: me.id, origin: "web" },
+        );
+        return rows;
+      });
       return { ok: true, count: removed.length };
     }
-    await sql`delete from learner_textbook_assignments where id = ${record.id}`;
+    await withSyncCapture(sql, async (tx, capture) => {
+      const snapshots = await snapshotSyncRows(tx, capture, "textbook_assignments", "id = $1", [record.id]);
+      await tx`delete from learner_textbook_assignments where id = ${record.id}`;
+      await captureSnapshottedRows(tx, capture, "textbook_assignments", snapshots, { actorId: me.id, origin: "web" });
+    });
     return { ok: true, count: 1 };
+  });
+
+
+// --- School documents (tranche C) ---
+// Metadata syncs to native devices as the `documents` registry entity;
+// content bytes are stored separately and fetched on demand. Web upload
+// sends base64 (same pattern as report PDF email attachments); the
+// service validates type by magic bytes, never by client MIME.
+export const listSchoolDocuments = createServerFn({ method: "GET" }).handler(async () => {
+  const me = await requireActor();
+  const sql = await getSql();
+  return { documents: await listSchoolDocumentRecords(sql, me) };
+});
+
+export const uploadSchoolDocument = createServerFn({ method: "POST" })
+  .validator((input: { id?: string; title: string; filename: string; visibility: DocumentVisibility; learnerId?: string | null; contentBase64: string }) => input)
+  .handler(async ({ data }) => {
+    const me = await requireActor();
+    if (typeof data.contentBase64 !== "string" || !data.contentBase64 || data.contentBase64.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(data.contentBase64)) {
+      throw new Error("Document content must be base64.");
+    }
+    const bytes = Buffer.from(data.contentBase64, "base64");
+    if (!bytes.length || bytes.toString("base64") !== data.contentBase64) {
+      throw new Error("Document content must be base64.");
+    }
+    if (bytes.length > DOCUMENT_MAX_BYTES) {
+      throw new Error(`Documents must be ${Math.round(DOCUMENT_MAX_BYTES / (1024 * 1024))} MB or smaller.`);
+    }
+    const sql = await getSql();
+    const document = await uploadSchoolDocumentRecord(sql, me, {
+      id: data.id,
+      title: data.title,
+      filename: data.filename,
+      visibility: data.visibility,
+      learnerId: data.learnerId ?? null,
+      bytes,
+      origin: "web",
+    });
+    return { document };
+  });
+
+export const downloadSchoolDocument = createServerFn({ method: "GET" })
+  .validator((input: { id: string }) => input)
+  .handler(async ({ data }) => {
+    const me = await requireActor();
+    const sql = await getSql();
+    const { document, bytes } = await downloadSchoolDocumentRecord(sql, me, String(data.id ?? ""));
+    return { document, contentBase64: Buffer.from(bytes).toString("base64") };
+  });
+
+export const deleteSchoolDocument = createServerFn({ method: "POST" })
+  .validator((input: { id: string }) => input)
+  .handler(async ({ data }) => {
+    const me = await requireActor();
+    const sql = await getSql();
+    return deleteSchoolDocumentRecord(sql, me, String(data.id ?? ""), { origin: "web" });
   });

@@ -1,4 +1,5 @@
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { spreadsheetCsvCell } from "@/lib/school/csv";
 import { BookOpen, ArrowRight } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { SchoolIntelligenceCenter } from "@/components/school/school-intelligence-center";
@@ -341,7 +342,7 @@ export function DashboardView({ ws: sourceWs, refresh, flash, beginActivity, unr
 
   function exportFocusCsv() {
     const rows = focusRows.map((row) => [row.learner.fullName, row.learner.admissionNumber || "", ws.grades.find((grade) => grade.id === row.learner.gradeId)?.name || "", ws.streams.find((stream) => stream.id === row.learner.streamId)?.name || "", row.avgMean == null ? "" : row.avgMean.toFixed(1)]);
-    const csv = [["Learner", "Admission number", "Grade", "Stream", "Mean"], ...rows].map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(",")).join("\n");
+    const csv = [["Learner", "Admission number", "Grade", "Stream", "Mean"], ...rows].map((row) => row.map(spreadsheetCsvCell).join(",")).join("\n");
     const link = document.createElement("a");
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     link.href = url;

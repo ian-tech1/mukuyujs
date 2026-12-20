@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { spreadsheetCsvCell } from "@/lib/school/csv";
 import type { Gate } from "@/components/school/gate";
 import { btnClass, btnGhost, inputClass } from "@/components/school/gate";
 import { errText } from "@/components/school/error-text";
@@ -257,7 +258,7 @@ export function TimetableOperations({ ws, refresh, flash, yearId, termId, period
   }
   function exportAuditCsv() {
     if (!validation?.issues.length) { flash("There are no timetable findings to export.", true); return; }
-    const quote = (value: string) => `"${value.replace(/"/g, '""')}"`;
+    const quote = spreadsheetCsvCell;
     const csv = ["Severity,Finding", ...validation.issues.map((issue) => `${quote(issue.severity)},${quote(issue.message)}`)].join("\r\n");
     const url = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");

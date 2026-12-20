@@ -1,5 +1,9 @@
 import type { Sql } from "../db.ts";
-import { learnerScopeMap, readAllSyncRows } from "../school/domain/capture.ts";
+import {
+  LEARNER_SCOPED_ENTITIES,
+  learnerScopeMap,
+  readAllSyncRows,
+} from "../school/domain/capture.ts";
 import {
   SYNC_ENTITY_NAMES,
   appendChange,
@@ -93,9 +97,9 @@ export async function seedNativeSyncRowState(
   let alreadyPresent = 0;
   for (const entity of entityNames(options)) {
     const rows = await readAllSyncRows(sql, entity);
-    // guardian_contacts scope columns come from the learner row.
+    // Learner-scoped entities' grade/stream scope comes from the learner.
     const guardianScopes =
-      entity === "guardian_contacts"
+      LEARNER_SCOPED_ENTITIES.has(entity)
         ? await learnerScopeMap(sql, rows.map((row) => String(row.learnerId ?? "")))
         : null;
     // Batched multi-row inserts: seeding runs inside the super admin's
@@ -251,7 +255,7 @@ export async function reconcileNativeSyncRowState(
     if (repair && (upserts.length > 0 || orphanDeletes.length > 0)) {
       await sql.transaction(async (tx) => {
         const guardianScopes =
-          entity === "guardian_contacts"
+          LEARNER_SCOPED_ENTITIES.has(entity)
             ? await learnerScopeMap(tx, upserts.map((row) => String(row.learnerId ?? "")))
             : null;
         for (const row of upserts) {

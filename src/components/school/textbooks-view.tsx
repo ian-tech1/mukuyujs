@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { spreadsheetCsvCell } from "@/lib/school/csv";
 import {
   BookOpen,
   CalendarDays,
@@ -248,7 +249,7 @@ export function TextbooksView({ ws, flash }: Gate) {
       "Shared with learners",
       "Learner note",
     ];
-    const cell = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+    const cell = spreadsheetCsvCell;
     const rows = filteredAssignments.map((book) => [
       book.title,
       book.author,

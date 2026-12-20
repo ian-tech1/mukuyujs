@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { spreadsheetCsvCell } from "@/lib/school/csv";
 import type { Gate } from "@/components/school/gate";
 import { btnClass, btnGhost, inputClass } from "@/components/school/gate";
 import { errText } from "@/components/school/error-text";
@@ -160,7 +161,7 @@ export function SchoolServicesView({ ws, refresh, flash, beginActivity }: Gate) 
     if (!learner) { flash("Choose a learner first.", true); finish?.("Choose a learner first."); return; }
     const csv = buildLongitudinalProgressCsv({ learner, marks: ws.marks, years: ws.years, terms: ws.terms, subjects: ws.subjects, grades: ws.grades, streams: ws.streams, placements: ws.placements });
     if (csv.length === 1) { flash("There are no recorded marks for this learner yet.", true); finish?.("No recorded marks were found."); return; }
-    const content = csv.map((row) => row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(",")).join("\r\n");
+    const content = csv.map((row) => row.map(spreadsheetCsvCell).join(",")).join("\r\n");
     const url = URL.createObjectURL(new Blob([content], { type: "text/csv;charset=utf-8" }));
     const anchor = document.createElement("a"); anchor.href = url; anchor.download = `mukuyu-progress-${learner.fullName.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.csv`; anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 0);

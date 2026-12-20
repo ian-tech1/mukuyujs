@@ -238,7 +238,6 @@ export type TimetableEntry = {
   teacherUserId: string;
   teacherName: string;
   teacherInitials?: string;
-  teacherEmail: string;
   room: string;
   notes: string;
   blockLength: number;

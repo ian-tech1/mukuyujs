@@ -28,7 +28,20 @@ import type { Sql } from "@/lib/db";
  */
 
 export const NATIVE_SYNC_PROTOCOL_VERSION = 1;
-export const NATIVE_SYNC_REGISTRY_VERSION = 1;
+/**
+ * Registry v2 (rebuild tranche C) adds the remaining portal modules:
+ * timetable periods/entries, homework tasks/progress, school events,
+ * textbook assignments, notifications + recipients (mail inbox and
+ * newsletters), parent meeting requests, QR parent feedback and document
+ * metadata. A client declares the registry version it can store in its
+ * bootstrap/pull request; an absent declaration means v1, so devices on
+ * the previous app release keep receiving exactly the 20 v1 entities and
+ * never hit a partial-scope bootstrap failure. Capture records v2
+ * changes immediately (the change log is version-agnostic); a device
+ * that upgrades must re-bootstrap once to baseline the new entities,
+ * because pre-upgrade rows have row-state but no change-log entries.
+ */
+export const NATIVE_SYNC_REGISTRY_VERSION = 2;
 export const NATIVE_SYNC_HASH_VERSION = 1;
 
 export type SyncFieldType = "string" | "number" | "boolean" | "date" | "timestamp" | "json";
@@ -76,6 +89,11 @@ export interface SyncEntityDef {
   /** Bootstrap/push ordering rank; lower syncs first. */
   dependencyRank: number;
   hashVersion: number;
+  /**
+   * First registry version whose clients may receive this entity.
+   * Bootstrap/pull filter on the client-declared version (absent = 1).
+   */
+  sinceRegistryVersion: number;
 }
 
 function field(
@@ -88,8 +106,15 @@ function field(
   return { name, column, type, nullable, maxLength };
 }
 
-function entity(def: Omit<SyncEntityDef, "hashVersion">): SyncEntityDef {
-  return { ...def, hashVersion: NATIVE_SYNC_HASH_VERSION };
+function entity(
+  def: Omit<SyncEntityDef, "hashVersion" | "sinceRegistryVersion"> &
+    Partial<Pick<SyncEntityDef, "sinceRegistryVersion">>,
+): SyncEntityDef {
+  return {
+    ...def,
+    hashVersion: NATIVE_SYNC_HASH_VERSION,
+    sinceRegistryVersion: def.sinceRegistryVersion ?? 1,
+  };
 }
 
 const SCHOOL_SCOPE: SyncScopeDef = { audience: "school" };
@@ -527,9 +552,322 @@ export const SYNC_REGISTRY: Readonly<Record<string, SyncEntityDef>> = {
     sensitivity: "sensitive",
     dependencyRank: 21,
   }),
+
+  // --- Registry v2 (tranche C): remaining portal modules. ---
+  // Timetable lesson times + entries. Web visibility: timetable managers
+  // (super admin / deputy, or admins when timetable_admin_permissions
+  // allows) see drafts; everyone else sees published year/term scopes
+  // only, and teachers are further filtered to their own lessons and
+  // assigned classes. scope.ts mirrors that exactly. Offline writes stay
+  // online-only this tranche: entry editing has conflict/published-state
+  // rules that need their own push design, so devices read the bell and
+  // lessons offline but cannot change them.
+  timetable_periods: entity({
+    entity: "timetable_periods",
+    table: "timetable_periods",
+    keyFields: ["id"],
+    fields: [
+      field("id", "id", "string", false, 120),
+      field("yearId", "year_id", "string", false, 120),
+      field("termId", "term_id", "string", false, 120),
+      field("label", "label", "string", false, 80),
+      field("startTime", "start_time", "string", false, 20),
+      field("endTime", "end_time", "string", false, 20),
+      field("sort", "sort", "number"),
+      field("isBreak", "is_break", "boolean"),
+    ],
+    scope: SCHOOL_SCOPE,
+    conflictPolicy: "explicit",
+    offlineWritePhase: 4,
+    sensitivity: "normal",
+    dependencyRank: 14,
+    sinceRegistryVersion: 2,
+  }),
+  timetable_entries: entity({
+    entity: "timetable_entries",
+    table: "timetable_entries",
+    keyFields: ["id"],
+    // `created_by`/timestamps are not allow-listed (minimisation; a
+    // re-save with identical lesson details must hash as unchanged).
+    fields: [
+      field("id", "id", "string", false, 120),
+      field("yearId", "year_id", "string", false, 120),
+      field("termId", "term_id", "string", false, 120),
+      field("dayOfWeek", "day_of_week", "number"),
+      field("periodId", "period_id", "string", false, 120),
+      field("gradeId", "grade_id", "string", false, 120),
+      field("streamId", "stream_id", "string", true, 120),
+      field("subjectId", "subject_id", "string", false, 120),
+      field("teacherUserId", "teacher_user_id", "string", false, 120),
+      field("room", "room", "string", false, 120),
+      field("notes", "notes", "string", false, 300),
+      field("blockLength", "block_length", "number"),
+      field("locked", "locked", "boolean"),
+    ],
+    scope: {
+      audience: "school",
+      gradeIdField: "gradeId",
+      streamIdField: "streamId",
+      subjectIdField: "subjectId",
+      ownerUserIdField: "teacherUserId",
+    },
+    conflictPolicy: "explicit",
+    offlineWritePhase: 4,
+    sensitivity: "normal",
+    dependencyRank: 15,
+    sinceRegistryVersion: 2,
+  }),
+  homework_tasks: entity({
+    entity: "homework_tasks",
+    table: "homework_tasks",
+    keyFields: ["id"],
+    fields: [
+      field("id", "id", "string", false, 120),
+      field("title", "title", "string", false, 140),
+      field("instructions", "instructions", "string", false, 3000),
+      field("subjectId", "subject_id", "string", false, 120),
+      field("gradeId", "grade_id", "string", false, 120),
+      field("streamId", "stream_id", "string", true, 120),
+      field("yearId", "year_id", "string", false, 120),
+      field("termId", "term_id", "string", false, 120),
+      field("dueDate", "due_date", "date"),
+      field("assignedBy", "assigned_by", "string", true, 120),
+    ],
+    scope: {
+      audience: "school",
+      gradeIdField: "gradeId",
+      streamIdField: "streamId",
+      subjectIdField: "subjectId",
+      ownerUserIdField: "assignedBy",
+    },
+    conflictPolicy: "explicit",
+    offlineWritePhase: 3,
+    sensitivity: "normal",
+    dependencyRank: 32,
+    sinceRegistryVersion: 2,
+  }),
+  homework_progress: entity({
+    entity: "homework_progress",
+    table: "homework_progress",
+    keyFields: ["taskId", "learnerId"],
+    // Grade/stream scope columns are populated from the learner row at
+    // capture/push/seed time (the progress row carries neither), the
+    // same pattern as guardian_contacts.
+    fields: [
+      field("taskId", "task_id", "string", false, 120),
+      field("learnerId", "learner_id", "string", false, 120),
+      field("status", "status", "string", false, 20),
+    ],
+    scope: { audience: "school", learnerIdField: "learnerId" },
+    conflictPolicy: "explicit",
+    offlineWritePhase: 3,
+    sensitivity: "normal",
+    dependencyRank: 33,
+    sinceRegistryVersion: 2,
+  }),
+  school_events: entity({
+    entity: "school_events",
+    table: "school_events",
+    keyFields: ["id"],
+    fields: [
+      field("id", "id", "string", false, 120),
+      field("title", "title", "string", false, 140),
+      field("eventDate", "event_date", "date"),
+      field("audience", "audience", "string", false, 20),
+      field("venue", "venue", "string", false, 160),
+      field("details", "details", "string", false, 2000),
+    ],
+    scope: SCHOOL_SCOPE,
+    conflictPolicy: "explicit",
+    offlineWritePhase: 3,
+    sensitivity: "normal",
+    dependencyRank: 17,
+    sinceRegistryVersion: 2,
+  }),
+  textbook_assignments: entity({
+    entity: "textbook_assignments",
+    table: "learner_textbook_assignments",
+    keyFields: ["id"],
+    fields: [
+      field("id", "id", "string", false, 120),
+      field("learnerId", "learner_id", "string", false, 120),
+      field("title", "title", "string", false, 160),
+      field("author", "author", "string", false, 120),
+      field("subjectId", "subject_id", "string", true, 120),
+      field("dueDate", "due_date", "date", true),
+      field("notes", "notes", "string", false, 500),
+      field("assignedBy", "assigned_by", "string", true, 120),
+      field("assignmentGroupId", "assignment_group_id", "string", true, 120),
+    ],
+    // Grade/stream scope comes from the learner row (see
+    // homework_progress note); subject scope is on the row itself.
+    scope: {
+      audience: "school",
+      learnerIdField: "learnerId",
+      subjectIdField: "subjectId",
+      ownerUserIdField: "assignedBy",
+    },
+    conflictPolicy: "explicit",
+    offlineWritePhase: 3,
+    sensitivity: "normal",
+    dependencyRank: 34,
+    sinceRegistryVersion: 2,
+  }),
+  // Portal mail inbox + newsletters. A notification reaches a device
+  // only when the actor is a recipient or the sender (scope.ts checks
+  // notification_recipients; the single owner scope column cannot
+  // represent fan-out, so it carries the sender). Recipients sync as
+  // their own owner-scoped entity so read state converges per device.
+  // Deleting a notification captures recipient tombstones first, so a
+  // former recipient's device drops the inbox row even though the
+  // notification tombstone itself is no longer recipient-visible.
+  notifications: entity({
+    entity: "notifications",
+    table: "notifications",
+    keyFields: ["id"],
+    fields: [
+      field("id", "id", "string", false, 120),
+      field("fromUser", "from_user", "string", false, 120),
+      field("toRole", "to_role", "string", true, 40),
+      field("toUser", "to_user", "string", true, 120),
+      field("title", "title", "string", false, 200),
+      field("body", "body", "string", false, 8000),
+      field("kind", "kind", "string", false, 30),
+      field("scopeLabel", "scope_label", "string", false, 200),
+      field("createdAt", "created_at", "timestamp"),
+    ],
+    scope: { audience: "school", ownerUserIdField: "fromUser" },
+    conflictPolicy: "explicit",
+    offlineWritePhase: 3,
+    sensitivity: "sensitive",
+    dependencyRank: 35,
+    sinceRegistryVersion: 2,
+  }),
+  notification_recipients: entity({
+    entity: "notification_recipients",
+    table: "notification_recipients",
+    keyFields: ["notificationId", "userId"],
+    fields: [
+      field("notificationId", "notification_id", "string", false, 120),
+      field("userId", "user_id", "string", false, 120),
+      field("readAt", "read_at", "timestamp", true),
+    ],
+    scope: { audience: "school", ownerUserIdField: "userId" },
+    conflictPolicy: "field_merge",
+    offlineWritePhase: 3,
+    sensitivity: "normal",
+    dependencyRank: 36,
+    sinceRegistryVersion: 2,
+  }),
+  parent_meeting_requests: entity({
+    entity: "parent_meeting_requests",
+    table: "parent_meeting_requests",
+    keyFields: ["id"],
+    fields: [
+      field("id", "id", "string", false, 120),
+      field("learnerId", "learner_id", "string", false, 120),
+      field("parentUserId", "parent_user_id", "string", false, 120),
+      field("topic", "topic", "string", false, 300),
+      field("preferredMethod", "preferred_method", "string", false, 20),
+      field("preferredDate", "preferred_date", "date", true),
+      field("status", "status", "string", false, 20),
+      field("staffResponse", "staff_response", "string", false, 800),
+      field("createdAt", "created_at", "timestamp"),
+    ],
+    // Grade/stream scope from the learner row, as above.
+    scope: {
+      audience: "school",
+      learnerIdField: "learnerId",
+      ownerUserIdField: "parentUserId",
+    },
+    conflictPolicy: "explicit",
+    offlineWritePhase: 3,
+    sensitivity: "sensitive",
+    dependencyRank: 37,
+    sinceRegistryVersion: 2,
+  }),
+  // QR parent feedback: staff-only. `parent_email` is deliberately NOT
+  // allow-listed (minimisation; replies go through the web flow which
+  // reads it server-side), and the denormalised learner/grade/stream
+  // names are excluded because the device already holds the learner.
+  qr_parent_feedback: entity({
+    entity: "qr_parent_feedback",
+    table: "qr_parent_feedback",
+    keyFields: ["id"],
+    fields: [
+      field("id", "id", "string", false, 120),
+      field("learnerId", "learner_id", "string", false, 120),
+      field("parentName", "parent_name", "string", false, 120),
+      field("teacherUserId", "teacher_user_id", "string", true, 120),
+      field("teacherUserIds", "teacher_user_ids", "json"),
+      field("recipientScope", "recipient_scope", "string", false, 30),
+      field("message", "message", "string", false, 1500),
+      field("status", "status", "string", false, 20),
+      field("staffReply", "staff_reply", "string", false, 1200),
+      field("createdAt", "created_at", "timestamp"),
+    ],
+    scope: { audience: "staff", learnerIdField: "learnerId" },
+    conflictPolicy: "explicit",
+    offlineWritePhase: 3,
+    sensitivity: "sensitive",
+    dependencyRank: 38,
+    sinceRegistryVersion: 2,
+  }),
+  // Document metadata only. Content bytes live in
+  // school_document_contents (never sync) and are fetched on demand via
+  // the authenticated native document endpoint, then cached on device;
+  // contentHash lets the device verify its cached copy.
+  documents: entity({
+    entity: "documents",
+    table: "school_documents",
+    keyFields: ["id"],
+    fields: [
+      field("id", "id", "string", false, 120),
+      field("title", "title", "string", false, 200),
+      field("filename", "filename", "string", false, 200),
+      field("kind", "kind", "string", false, 20),
+      field("mimeType", "mime_type", "string", false, 160),
+      field("sizeBytes", "size_bytes", "number"),
+      field("contentHash", "content_hash", "string", false, 80),
+      field("visibility", "visibility", "string", false, 20),
+      field("learnerId", "learner_id", "string", true, 120),
+      field("uploadedBy", "uploaded_by", "string", true, 120),
+      field("createdAt", "created_at", "timestamp"),
+    ],
+    scope: {
+      audience: "school",
+      learnerIdField: "learnerId",
+      ownerUserIdField: "uploadedBy",
+    },
+    conflictPolicy: "explicit",
+    offlineWritePhase: 3,
+    sensitivity: "sensitive",
+    dependencyRank: 39,
+    sinceRegistryVersion: 2,
+  }),
 };
 
 export const SYNC_ENTITY_NAMES: readonly string[] = Object.keys(SYNC_REGISTRY);
+
+/**
+ * Entities a client declaring `registryVersion` may receive. An absent
+ * or invalid declaration is treated as v1 (the previous app release),
+ * never as "everything": sending unknown entities to an old client
+ * breaks its bootstrap completeness check.
+ */
+export function syncEntitiesForRegistryVersion(
+  registryVersion: number | undefined | null,
+): string[] {
+  const version =
+    typeof registryVersion === "number" &&
+    Number.isInteger(registryVersion) &&
+    registryVersion >= 1
+      ? Math.min(registryVersion, NATIVE_SYNC_REGISTRY_VERSION)
+      : 1;
+  return SYNC_ENTITY_NAMES.filter(
+    (name) => SYNC_REGISTRY[name].sinceRegistryVersion <= version,
+  );
+}
 
 /**
  * Entities that must never sync (design §3.1): user credentials, backups,
@@ -565,6 +903,8 @@ export const NEVER_SYNC_TABLES: readonly string[] = [
   "native_sync_change_log",
   "native_sync_row_state",
   "local_first_operation_ledger",
+  // Document bytes are fetched on demand, never bulk-synced.
+  "school_document_contents",
 ];
 
 export const NEVER_SYNC_FIELD_NAMES: readonly string[] = [
@@ -645,6 +985,13 @@ export function validateSyncRegistry(
       if (!fieldNames.has(keyField)) {
         problems.push(`${name}: key field ${keyField} is not allow-listed`);
       }
+    }
+    if (
+      !Number.isInteger(def.sinceRegistryVersion) ||
+      def.sinceRegistryVersion < 1 ||
+      def.sinceRegistryVersion > NATIVE_SYNC_REGISTRY_VERSION
+    ) {
+      problems.push(`${name}: sinceRegistryVersion out of range`);
     }
     for (const scopeField of [
       def.scope.learnerIdField,

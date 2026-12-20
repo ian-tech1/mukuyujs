@@ -26,6 +26,7 @@ import {
   parseEntityKey,
   SYNC_ENTITY_NAMES,
   SYNC_REGISTRY,
+  syncEntitiesForRegistryVersion,
   validateSyncRegistry,
 } from "./sync-registry.ts";
 
@@ -49,14 +50,22 @@ test("registry covers the Phase 1/2 entities with complete definitions", () => {
     "admission_number_settings",
     "assignments",
     "daily_attendance",
+    "documents",
     "exams",
     "grades",
     "grading_bands",
     "guardian_contacts",
+    "homework_progress",
+    "homework_tasks",
     "learners",
     "mark_controls",
     "marks",
+    "notification_recipients",
+    "notifications",
+    "parent_meeting_requests",
+    "qr_parent_feedback",
     "role_access_policy",
+    "school_events",
     "school_profile",
     "staff_directory",
     "streams",
@@ -65,7 +74,26 @@ test("registry covers the Phase 1/2 entities with complete definitions", () => {
     "term_dates",
     "term_notes",
     "terms",
+    "textbook_assignments",
+    "timetable_entries",
+    "timetable_periods",
   ]);
+  // Registry-version gating: an old (v1 / undeclared) client receives
+  // exactly the original 20 entities; v2 adds the 11 tranche-C modules.
+  assert.equal(syncEntitiesForRegistryVersion(undefined).length, 20);
+  assert.equal(syncEntitiesForRegistryVersion(1).length, 20);
+  assert.equal(syncEntitiesForRegistryVersion(2).length, 31);
+  assert.equal(syncEntitiesForRegistryVersion(99).length, 31);
+  assert.ok(!syncEntitiesForRegistryVersion(1).includes("documents"));
+  assert.ok(syncEntitiesForRegistryVersion(2).includes("documents"));
+  // Minimisation: feedback parent email and document bytes never sync;
+  // the mail log stays never-sync (recipient emails, credential events).
+  assert.ok(!getSyncEntity("qr_parent_feedback").fields.some((f) => f.name === "parentEmail" || f.column === "parent_email"));
+  assert.ok(!getSyncEntity("documents").fields.some((f) => f.name === "content"));
+  assert.ok(NEVER_SYNC_TABLES.includes("school_document_contents"));
+  assert.ok(NEVER_SYNC_TABLES.includes("mail_outbox"));
+  assert.equal(getSyncEntity("timetable_entries").offlineWritePhase, 4);
+  assert.equal(getSyncEntity("timetable_periods").offlineWritePhase, 4);
   assert.deepEqual(validateSyncRegistry(), []);
   for (const def of Object.values(SYNC_REGISTRY)) {
     assert.ok(def.table.length > 0, def.entity);
@@ -185,8 +213,8 @@ test("contract fixture matches the frozen protocol/registry shape", () => {
   );
   assert.deepEqual(fixture, {
     protocolVersion: 1,
-    registryVersion: 1,
-    entities: ["learners", "marks", "daily_attendance"],
+    registryVersion: 2,
+    entities: ["learners", "marks", "daily_attendance", "homework_tasks", "documents"],
     operationExample: {
       operationId: "00000000-0000-4000-8000-000000000001",
       entity: "marks",
@@ -338,7 +366,7 @@ function stripCaptureSpans(content: string, writePattern: RegExp): string {
     const span = content.slice(start, end);
     if (writePattern.test(span)) {
       assert.ok(
-        /capture(?:Row|Rows|SnapshottedRows)AfterWrite|captureSnapshottedRows|bumpSyncEpochAfterRestore/.test(span),
+        /capture(?:Row|Rows|Scope)AfterWrite|captureSnapshottedRows|bumpSyncEpochAfterRestore/.test(span),
         "capture span writes a registered table without a capture call",
       );
     }
