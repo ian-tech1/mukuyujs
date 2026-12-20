@@ -178,6 +178,7 @@ export const LEARNER_SCOPED_ENTITIES: ReadonlySet<string> = new Set([
   "parent_meeting_requests",
   "qr_parent_feedback",
   "documents",
+  "pathway_scores",
 ]);
 
 /**

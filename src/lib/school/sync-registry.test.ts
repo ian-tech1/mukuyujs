@@ -63,6 +63,7 @@ test("registry covers the Phase 1/2 entities with complete definitions", () => {
     "notification_recipients",
     "notifications",
     "parent_meeting_requests",
+    "pathway_scores",
     "qr_parent_feedback",
     "role_access_policy",
     "school_events",
@@ -83,9 +84,37 @@ test("registry covers the Phase 1/2 entities with complete definitions", () => {
   assert.equal(syncEntitiesForRegistryVersion(undefined).length, 20);
   assert.equal(syncEntitiesForRegistryVersion(1).length, 20);
   assert.equal(syncEntitiesForRegistryVersion(2).length, 31);
-  assert.equal(syncEntitiesForRegistryVersion(99).length, 31);
+  assert.equal(syncEntitiesForRegistryVersion(3).length, 32);
+  assert.equal(syncEntitiesForRegistryVersion(99).length, 32);
   assert.ok(!syncEntitiesForRegistryVersion(1).includes("documents"));
   assert.ok(syncEntitiesForRegistryVersion(2).includes("documents"));
+  // Registry v3: KJSEA pathway only reaches clients that declare v3.
+  assert.ok(!syncEntitiesForRegistryVersion(2).includes("pathway_scores"));
+  assert.ok(syncEntitiesForRegistryVersion(3).includes("pathway_scores"));
+  assert.deepEqual(
+    getSyncEntity("pathway_scores").fields.map((f) => f.name),
+    ["learnerId", "yearId", "termId", "artsSports", "socialSciences", "stem"],
+  );
+  // Report-card parity fields ride existing entities (all versions):
+  // logo/vision/mission, display flags and colours on school_profile;
+  // term-scoped CAT note/greeting; band points + head/class remarks;
+  // class-teacher label on streams.
+  const profileFields = getSyncEntity("school_profile").fields.map((f) => f.name);
+  for (const name of [
+    "logoData", "vision", "mission", "showQr", "showChart", "reportExamCount",
+    "showTeacherInitials", "showSubjectTeacherInitials", "showSubjectRank",
+    "showMarkLevels", "showMarkPoints", "showSubjectSpotlight",
+    "showPreviousTerm", "showAttendance", "showCustomRemarks",
+    "term1Color", "term2Color", "term3Color", "reportMarksColor",
+    "reportTotalMarksColor", "reportPointsColor", "reportLevelsColor",
+    "reportPositionColor", "reportCatPositionColor", "reportLevelColors",
+    "reportPrimaryDomain", "reportBackupDomain", "showReportLinksOnCard",
+  ]) assert.ok(profileFields.includes(name), `school_profile.${name}`);
+  const termDateFields = getSyncEntity("term_dates").fields.map((f) => f.name);
+  assert.ok(termDateFields.includes("catNote") && termDateFields.includes("greeting"));
+  const bandFields = getSyncEntity("grading_bands").fields.map((f) => f.name);
+  assert.ok(bandFields.includes("points") && bandFields.includes("headRemark") && bandFields.includes("classRemark"));
+  assert.ok(getSyncEntity("streams").fields.some((f) => f.name === "classTeacherLabel"));
   // Minimisation: feedback parent email and document bytes never sync;
   // the mail log stays never-sync (recipient emails, credential events).
   assert.ok(!getSyncEntity("qr_parent_feedback").fields.some((f) => f.name === "parentEmail" || f.column === "parent_email"));
@@ -213,8 +242,8 @@ test("contract fixture matches the frozen protocol/registry shape", () => {
   );
   assert.deepEqual(fixture, {
     protocolVersion: 1,
-    registryVersion: 2,
-    entities: ["learners", "marks", "daily_attendance", "homework_tasks", "documents"],
+    registryVersion: 3,
+    entities: ["learners", "marks", "daily_attendance", "homework_tasks", "documents", "pathway_scores"],
     operationExample: {
       operationId: "00000000-0000-4000-8000-000000000001",
       entity: "marks",

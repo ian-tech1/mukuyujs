@@ -53,15 +53,12 @@ async function setup(syncEnabled = true) {
     create table streams (id text primary key, grade_id text, name text, class_teacher_label text, sort int);
     create table grading_bands (min_score numeric primary key, code text, points numeric,
       subject_remark text, head_remark text, class_remark text);
-    create table school_profile (id int primary key, name text, po_box text, mission text,
-      vision text, motto text, head_teacher text, dos text, location text, contact text,
-      email text, academic_year text, term_name text, report_title text, closing_date text,
-      resumption_date text, cat_note text, active_year_id text, active_term_id text,
-      show_remarks boolean, show_positions boolean, logo_data text);
+    create table school_profile (id int primary key, name text, po_box text, mission text, vision text, motto text, head_teacher text, dos text, location text, contact text, email text, academic_year text, term_name text, report_title text, closing_date text, resumption_date text, cat_note text, active_year_id text, active_term_id text, show_remarks boolean, show_positions boolean, requirements text, greeting text, home_note text, public_base_url text, logo_data text, show_qr boolean, show_chart boolean, report_exam_count numeric, show_teacher_initials boolean, show_subject_teacher_initials boolean, show_subject_rank boolean, show_mark_levels boolean, show_mark_points boolean, show_subject_spotlight boolean, show_previous_term boolean, show_attendance boolean, show_custom_remarks boolean, color_t1 text, color_t2 text, color_t3 text, report_marks_color text, report_total_marks_color text, report_points_color text, report_levels_color text, report_position_color text, report_cat_position_color text, underline_cat_positions boolean, cat_position_line_style text, report_level_colors jsonb, report_primary_domain text, report_backup_domain text, show_report_links_on_card boolean, show_report_primary_link boolean, show_report_backup_link boolean);
     insert into school_profile (id, name, show_remarks, show_positions, logo_data)
       values (1, 'Test School', true, true, 'data:image/png;base64,SECRETLOGO');
     create table term_dates (year_id text, term_id text, closing_date text, opening_date text,
-      report_title text, requirements text, primary key (year_id, term_id));
+      report_title text, requirements text, cat_note text, greeting text,
+      primary key (year_id, term_id));
     create table learner_term_notes (learner_id text, year_id text, term_id text,
       days_present int, days_expected int, conduct text, comment text,
       primary key (learner_id, year_id, term_id));
@@ -175,8 +172,9 @@ test("structure/settings/notes/remarks/staff writes capture allow-listed payload
     ]);
     const profile = rows.find((row) => row.entity_type === "school_profile");
     assert.equal(profile?.payload?.name, "Renamed Test School");
-    assert.equal(JSON.stringify(profile?.payload).includes("SECRETLOGO"), false,
-      "logo data URL is not allow-listed");
+    // Report-card parity: the logo data URL IS allow-listed now so
+    // offline report cards carry the school logo (registry report fields).
+    assert.equal(profile?.payload?.logoData, "data:image/png;base64,SECRETLOGO");
     const staff = rows.find((row) => row.entity_type === "staff_directory");
     assert.deepEqual(Object.keys(staff?.payload ?? {}).sort(),
       ["active", "fullName", "id", "initials", "isDeputy", "role"]);

@@ -40,8 +40,15 @@ export const NATIVE_SYNC_PROTOCOL_VERSION = 1;
  * changes immediately (the change log is version-agnostic); a device
  * that upgrades must re-bootstrap once to baseline the new entities,
  * because pre-upgrade rows have row-state but no change-log entries.
+ *
+ * Registry v3 adds `pathway_scores` (KJSEA pathway outputs) so offline
+ * report cards match the portal; v1/v2 clients keep their exact entity
+ * sets. Report-card profile fields (logo, display flags, colours) and
+ * term_dates catNote/greeting are additive fields on existing entities:
+ * older clients ignore unknown fields, and the changed row hash makes
+ * the next capture/reconcile emit the full row to every device.
  */
-export const NATIVE_SYNC_REGISTRY_VERSION = 2;
+export const NATIVE_SYNC_REGISTRY_VERSION = 3;
 export const NATIVE_SYNC_HASH_VERSION = 1;
 
 export type SyncFieldType = "string" | "number" | "boolean" | "date" | "timestamp" | "json";
@@ -228,6 +235,10 @@ export const SYNC_REGISTRY: Readonly<Record<string, SyncEntityDef>> = {
       field("openingDate", "opening_date", "string", false, 100),
       field("reportTitle", "report_title", "string", false, 200),
       field("requirements", "requirements", "string", false, 800),
+      // Term-scoped report text (migrations 0058/0059): the CAT note and
+      // greeting printed on this term's report cards.
+      field("catNote", "cat_note", "string", false, 600),
+      field("greeting", "greeting", "string", false, 600),
     ],
     scope: SCHOOL_SCOPE,
     conflictPolicy: "explicit",
@@ -418,8 +429,14 @@ export const SYNC_REGISTRY: Readonly<Record<string, SyncEntityDef>> = {
     entity: "school_profile",
     table: "school_profile",
     keyFields: ["id"],
-    // Minimised subset: logo/app-icon data URLs and presentation-only
-    // columns are excluded so bootstrap payloads stay small.
+    // Report-card completeness: logo, vision/mission, every report
+    // display flag and colour the portal report uses, so an offline
+    // report card is identical to the online one. Still excluded:
+    // app-icon/welcome presentation columns and the WhatsApp invite
+    // (not report data; the invite URL is not needed on devices).
+    // logoData is a data URL capped at upload (~1 MB image); it rides
+    // this singleton row once per bootstrap/pull change, and the
+    // bootstrap byte cap always delivers a single oversized row.
     fields: [
       field("id", "id", "number"),
       field("name", "name", "string", false, 200),
@@ -442,6 +459,40 @@ export const SYNC_REGISTRY: Readonly<Record<string, SyncEntityDef>> = {
       field("activeTermId", "active_term_id", "string", false, 120),
       field("showRemarks", "show_remarks", "boolean"),
       field("showPositions", "show_positions", "boolean"),
+      field("requirements", "requirements", "string", false, 800),
+      field("greeting", "greeting", "string", false, 600),
+      field("homeNote", "home_note", "string", false, 1200),
+      field("publicBaseUrl", "public_base_url", "string", false, 300),
+      field("logoData", "logo_data", "string", false, 1500000),
+      field("showQr", "show_qr", "boolean"),
+      field("showChart", "show_chart", "boolean"),
+      field("reportExamCount", "report_exam_count", "number"),
+      field("showTeacherInitials", "show_teacher_initials", "boolean"),
+      field("showSubjectTeacherInitials", "show_subject_teacher_initials", "boolean"),
+      field("showSubjectRank", "show_subject_rank", "boolean"),
+      field("showMarkLevels", "show_mark_levels", "boolean"),
+      field("showMarkPoints", "show_mark_points", "boolean"),
+      field("showSubjectSpotlight", "show_subject_spotlight", "boolean"),
+      field("showPreviousTerm", "show_previous_term", "boolean"),
+      field("showAttendance", "show_attendance", "boolean"),
+      field("showCustomRemarks", "show_custom_remarks", "boolean"),
+      field("term1Color", "color_t1", "string", false, 32),
+      field("term2Color", "color_t2", "string", false, 32),
+      field("term3Color", "color_t3", "string", false, 32),
+      field("reportMarksColor", "report_marks_color", "string", false, 32),
+      field("reportTotalMarksColor", "report_total_marks_color", "string", false, 32),
+      field("reportPointsColor", "report_points_color", "string", false, 32),
+      field("reportLevelsColor", "report_levels_color", "string", false, 32),
+      field("reportPositionColor", "report_position_color", "string", false, 32),
+      field("reportCatPositionColor", "report_cat_position_color", "string", false, 32),
+      field("underlineCatPositions", "underline_cat_positions", "boolean"),
+      field("catPositionLineStyle", "cat_position_line_style", "string", false, 16),
+      field("reportLevelColors", "report_level_colors", "json"),
+      field("reportPrimaryDomain", "report_primary_domain", "string", false, 300),
+      field("reportBackupDomain", "report_backup_domain", "string", false, 300),
+      field("showReportLinksOnCard", "show_report_links_on_card", "boolean"),
+      field("showReportPrimaryLink", "show_report_primary_link", "boolean"),
+      field("showReportBackupLink", "show_report_backup_link", "boolean"),
     ],
     scope: SCHOOL_SCOPE,
     conflictPolicy: "explicit",
@@ -844,6 +895,31 @@ export const SYNC_REGISTRY: Readonly<Record<string, SyncEntityDef>> = {
     sensitivity: "sensitive",
     dependencyRank: 39,
     sinceRegistryVersion: 2,
+  }),
+  // --- Registry v3: KJSEA pathway outputs for report-card parity. ---
+  pathway_scores: entity({
+    entity: "pathway_scores",
+    table: "learner_pathway_scores",
+    keyFields: ["learnerId", "yearId", "termId"],
+    // Official KJSEA pathway outputs entered by authorised admins on the
+    // web (savePathwayScores); numeric(7,4) columns sync as numbers,
+    // each nullable (a pathway may be unrecorded). Read-only on devices
+    // this tranche: offline editing of official outputs needs its own
+    // permission/conflict design, so push rejects it as not-yet-syncable.
+    fields: [
+      field("learnerId", "learner_id", "string", false, 120),
+      field("yearId", "year_id", "string", false, 120),
+      field("termId", "term_id", "string", false, 120),
+      field("artsSports", "arts_sports", "number", true),
+      field("socialSciences", "social_sciences", "number", true),
+      field("stem", "stem", "number", true),
+    ],
+    scope: { audience: "school", learnerIdField: "learnerId" },
+    conflictPolicy: "explicit",
+    offlineWritePhase: 4,
+    sensitivity: "sensitive",
+    dependencyRank: 34,
+    sinceRegistryVersion: 3,
   }),
 };
 

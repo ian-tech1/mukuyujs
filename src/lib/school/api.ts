@@ -2957,13 +2957,20 @@ export const savePathwayScores = createServerFn({ method: "POST" })
     const artsSports = pathwayValue(data.artsSports, "Arts & Sports Pathway");
     const socialSciences = pathwayValue(data.socialSciences, "Social Sciences Pathway");
     const stem = pathwayValue(data.stem, "STEM Pathway");
-    if (artsSports == null && socialSciences == null && stem == null) {
-      await sql`delete from learner_pathway_scores where learner_id = ${data.learnerId} and year_id = ${data.yearId} and term_id = ${data.termId}`;
-      return { ok: true };
-    }
-    await sql`insert into learner_pathway_scores (learner_id, year_id, term_id, arts_sports, social_sciences, stem)
-      values (${data.learnerId}, ${data.yearId}, ${data.termId}, ${artsSports}, ${socialSciences}, ${stem})
-      on conflict (learner_id, year_id, term_id) do update set arts_sports = ${artsSports}, social_sciences = ${socialSciences}, stem = ${stem}`;
+    // Capture into the native change log (registry v3 pathway_scores)
+    // in the same transaction, like every other registry entity.
+    await withSyncCapture(sql, async (tx, capture) => {
+      if (artsSports == null && socialSciences == null && stem == null) {
+        const snapshots = await snapshotSyncRows(tx, capture, "pathway_scores", "learner_id = $1 and year_id = $2 and term_id = $3", [data.learnerId, data.yearId, data.termId]);
+        await tx`delete from learner_pathway_scores where learner_id = ${data.learnerId} and year_id = ${data.yearId} and term_id = ${data.termId}`;
+        await captureSnapshottedRows(tx, capture, "pathway_scores", snapshots, { actorId: me.id, origin: "web" });
+        return;
+      }
+      await tx`insert into learner_pathway_scores (learner_id, year_id, term_id, arts_sports, social_sciences, stem)
+        values (${data.learnerId}, ${data.yearId}, ${data.termId}, ${artsSports}, ${socialSciences}, ${stem})
+        on conflict (learner_id, year_id, term_id) do update set arts_sports = ${artsSports}, social_sciences = ${socialSciences}, stem = ${stem}`;
+      await captureRowAfterWrite(tx, capture, "pathway_scores", [data.learnerId, data.yearId, data.termId], { actorId: me.id, origin: "web" });
+    });
     return { ok: true };
   });
 

@@ -66,7 +66,11 @@ async function setup() {
   for (const def of Object.values(SYNC_REGISTRY)) {
     if (def.table === "users") continue;
     const columns = def.fields
-      .map((f) => `${f.column} ${TYPE_SQL[f.type]}`)
+      .map((f) =>
+        def.entity === "qr_parent_feedback" && f.column === "teacher_user_ids"
+          ? `${f.column} text[] not null default '{}'`
+          : `${f.column} ${TYPE_SQL[f.type]}`,
+      )
       .join(", ");
     ddl.push(`create table ${def.table} (${columns});`);
   }
@@ -142,6 +146,10 @@ async function setup() {
       request_count int not null default 0, expires_at timestamptz,
       updated_at timestamptz not null default now(),
       primary key (bucket_key_hash, window_start));
+    create table timetable_state (
+      year_id text, term_id text, published boolean not null default false);
+    create table timetable_admin_permissions (
+      id smallint primary key, admins_can_edit boolean not null default false);
     ${ddl.join("\n")}
   `);
   const sql = pgliteSql(pg);
@@ -339,21 +347,17 @@ test("bootstrap scope: student self only; teacher assigned scope only", async ()
 });
 
 test("bootstrap scope: admin whole school, marks gated by view flag; SA ungated", async () => {
-  const { pg, sql, insert, tokens } = await setup();
+  const { pg, sql, tokens } = await setup();
   try {
     const admin = await bootstrapAll(sql, tokens.admin);
     assert.deepEqual(keysOf(admin.rows, "learners"), ["lrn_a", "lrn_b", "lrn_c"]);
     assert.equal(keysOf(admin.rows, "marks").length, 3);
 
-    await insert("mark_controls", {
-      yearId: "yr_1", termId: "trm_1", examId: "exm_1",
-      entryAllowed: true, editAllowed: true, reason: "", deadlineAt: null,
-      adminsCanEnter: true, subjectTeachersCanEnter: true, classTeachersCanEnter: true,
-      classTeachersAllSubjects: true, adminsCanViewMarks: false,
-      subjectTeachersCanViewMarks: true, classTeachersCanViewMarks: true,
-      adminsCanEditLocked: false, subjectTeachersCanEditLocked: false,
-      classTeachersCanEditLocked: false,
-    });
+    // Bootstrap materialised the default (open) control row; restrict
+    // it in place, as a saved admin control would.
+    await sql.query(
+      "update mark_controls set admins_can_view_marks = false where year_id = 'yr_1' and term_id = 'trm_1' and exam_id = 'exm_1'",
+    );
     const adminAfter = await bootstrapAll(sql, tokens.admin);
     // Restrictive mark-control view flags are part of the data scope.
     const versionBefore = (await nativeBootstrap(sql, tokens.sa, { pageSize: 1 }, { env: ENV_ON })).dataScopeVersion;
@@ -449,7 +453,13 @@ test("delta pull scope, tombstones, paging and nextSeq", async () => {
     const parent = await nativePull(sql, tokens.parent, { sinceSeq: 0 }, { env: ENV_ON });
     assert.deepEqual(
       parent.changes.map((c) => `${c.entity}:${c.key}`),
-      ["grades:grd_1", "marks:lrn_a|sub_1|exm_1|yr_1|trm_1"],
+      [
+        "grades:grd_1",
+        "marks:lrn_a|sub_1|exm_1|yr_1|trm_1",
+        // Default mark-entry settings row, materialised+captured by the
+        // pull self-heal (structure scope reaches parents too).
+        "mark_controls:yr_1|trm_1|exm_1",
+      ],
     );
     assert.equal(parent.hasMore, false);
     assert.equal(parent.nextSeq, parent.highWaterSeq);
@@ -464,7 +474,7 @@ test("delta pull scope, tombstones, paging and nextSeq", async () => {
     assert.ok(tombstone);
     assert.equal(tombstone.data, null);
     assert.equal(tombstone.hash, null);
-    assert.equal(admin.changes.length, 6);
+    assert.equal(admin.changes.length, 7);
 
     // Paging: limit 2 walks the log without repeats.
     const seen: number[] = [];
@@ -477,7 +487,7 @@ test("delta pull scope, tombstones, paging and nextSeq", async () => {
       since = result.nextSeq;
       if (!result.hasMore) break;
     }
-    assert.deepEqual(seen, [1, 2, 3, 4, 5, 6]);
+    assert.deepEqual(seen, [1, 2, 3, 4, 5, 6, 7]);
     assert.match(admin.pageHash, /^[a-f0-9]{64}$/);
   } finally {
     await pg.close();
@@ -839,4 +849,189 @@ test("bootstrap over 7618 rows: SA counts exact, nothing skipped or repeated", a
 test("bootstrap-start rate limit leaves room for restart retries", () => {
   assert.equal(NATIVE_RATE_LIMITS.bootstrap.limit, 30);
   assert.equal(NATIVE_RATE_LIMITS.bootstrap.windowMs, 60 * 60 * 1000);
+});
+
+test("registry v3 pathway scores and report profile fields and cohort flag", async () => {
+  const { pg, sql, insert, tokens } = await setup();
+  try {
+    await insert("school_profile", {
+      id: 1, name: "Test School", poBox: "", mission: "Mission text",
+      vision: "Vision text", motto: "", headTeacher: "", dos: "", location: "",
+      contact: "", email: "", academicYear: "2026", termName: "Term 1",
+      reportTitle: "Report", closingDate: "", resumptionDate: "", catNote: "",
+      activeYearId: "yr_1", activeTermId: "trm_1", showRemarks: true,
+      showPositions: true, requirements: "", greeting: "", homeNote: "",
+      publicBaseUrl: "", logoData: "data:image/png;base64,LOGO",
+      showQr: true, showChart: true, reportExamCount: 2,
+      showTeacherInitials: true, showSubjectTeacherInitials: false,
+      showSubjectRank: true, showMarkLevels: true, showMarkPoints: false,
+      showSubjectSpotlight: false, showPreviousTerm: true,
+      showAttendance: true, showCustomRemarks: true,
+      term1Color: "#111111", term2Color: "#222222", term3Color: "#333333",
+      reportMarksColor: "#444444", reportTotalMarksColor: "#555555",
+      reportPointsColor: "#666666", reportLevelsColor: "#777777",
+      reportPositionColor: "#888888", reportCatPositionColor: "#999999",
+      underlineCatPositions: true, catPositionLineStyle: "solid",
+      reportLevelColors: { EE1: "#00aa00" },
+      reportPrimaryDomain: "https://example.test",
+      reportBackupDomain: "https://backup.example.test",
+      showReportLinksOnCard: true, showReportPrimaryLink: true,
+      showReportBackupLink: false,
+    });
+    await insert("term_dates", {
+      yearId: "yr_1", termId: "trm_1", closingDate: "", openingDate: "",
+      reportTitle: "Report", requirements: "Calculator",
+      catNote: "CAT note", greeting: "Happy holiday",
+    });
+    await insert("pathway_scores", {
+      learnerId: "lrn_a", yearId: "yr_1", termId: "trm_1",
+      artsSports: 41.5, socialSciences: null, stem: 62.25,
+    });
+    await insert("pathway_scores", {
+      learnerId: "lrn_b", yearId: "yr_1", termId: "trm_1",
+      artsSports: 30, socialSciences: 35, stem: 40,
+    });
+
+    const sa = await nativeBootstrap(
+      sql, tokens.sa, { pageSize: 500, registryVersion: 3 }, { env: ENV_ON },
+    );
+    assert.equal(sa.complete, true);
+    assert.equal(sa.reportCohortComplete, true);
+    assert.deepEqual(keysOf(sa.rows, "pathway_scores"), [
+      "lrn_a|yr_1|trm_1",
+      "lrn_b|yr_1|trm_1",
+    ]);
+    const pathway = sa.rows.find(
+      (row) => row.entity === "pathway_scores" && row.key.startsWith("lrn_a"),
+    );
+    assert.equal(pathway?.data.artsSports, 41.5);
+    assert.equal(pathway?.data.socialSciences, null);
+    assert.equal(pathway?.data.stem, 62.25);
+    const profile = sa.rows.find((row) => row.entity === "school_profile");
+    assert.equal(profile?.data.logoData, "data:image/png;base64,LOGO");
+    assert.equal(profile?.data.vision, "Vision text");
+    assert.equal(profile?.data.mission, "Mission text");
+    assert.equal(profile?.data.showQr, true);
+    assert.equal(profile?.data.term1Color, "#111111");
+    assert.deepEqual(profile?.data.reportLevelColors, { EE1: "#00aa00" });
+    const termDates = sa.rows.find((row) => row.entity === "term_dates");
+    assert.equal(termDates?.data.catNote, "CAT note");
+    assert.equal(termDates?.data.greeting, "Happy holiday");
+
+    // A v2 client never receives the v3 entity (exact v2 entity set).
+    const v2 = await nativeBootstrap(
+      sql, tokens.sa, { pageSize: 500, registryVersion: 2 }, { env: ENV_ON },
+    );
+    assert.equal(v2.counts.pathway_scores, undefined);
+    assert.deepEqual(keysOf(v2.rows, "pathway_scores"), []);
+
+    // Family scope: parent sees only the linked child's pathway row and
+    // a partial-cohort flag (positions must not be computed offline).
+    const parent = await nativeBootstrap(
+      sql, tokens.parent, { pageSize: 500, registryVersion: 3 }, { env: ENV_ON },
+    );
+    assert.deepEqual(keysOf(parent.rows, "pathway_scores"), ["lrn_a|yr_1|trm_1"]);
+    assert.equal(parent.reportCohortComplete, false);
+
+    // Teacher: subject-teacher assignment alone gets no pathway rows;
+    // class-teacher of the stream gets that stream's rows. Cohort partial.
+    const teacherBefore = await nativeBootstrap(
+      sql, tokens.teacher, { pageSize: 500, registryVersion: 3 }, { env: ENV_ON },
+    );
+    assert.deepEqual(keysOf(teacherBefore.rows, "pathway_scores"), []);
+    assert.equal(teacherBefore.reportCohortComplete, false);
+    await insert("assignments", {
+      id: "asg_ct", userId: "usr_teacher", kind: "class_teacher",
+      gradeId: "grd_1", streamId: "str_1", subjectId: null,
+    });
+    const teacherAfter = await nativeBootstrap(
+      sql, tokens.teacher, { pageSize: 500, registryVersion: 3 }, { env: ENV_ON },
+    );
+    assert.deepEqual(keysOf(teacherAfter.rows, "pathway_scores"), ["lrn_a|yr_1|trm_1"]);
+
+    // Admin cohort is complete until a mark control hides marks from admins.
+    const admin = await nativeBootstrap(
+      sql, tokens.admin, { pageSize: 500, registryVersion: 3 }, { env: ENV_ON },
+    );
+    assert.equal(admin.reportCohortComplete, true);
+    // The default row was materialised by the earlier bootstraps;
+    // restrict it in place (as a saved admin control would).
+    await sql.query(
+      "update mark_controls set admins_can_view_marks = false where year_id = 'yr_1' and term_id = 'trm_1' and exam_id = 'exm_1'",
+    );
+    const adminRestricted = await nativeBootstrap(
+      sql, tokens.admin, { pageSize: 500, registryVersion: 3 }, { env: ENV_ON },
+    );
+    assert.equal(adminRestricted.reportCohortComplete, false);
+    const pull = await nativePull(
+      sql, tokens.admin,
+      { sinceSeq: 0, epoch: 1, registryVersion: 3 },
+      { env: ENV_ON },
+    );
+    assert.equal(pull.reportCohortComplete, false);
+  } finally {
+    await pg.close();
+  }
+});
+
+test("mark-entry settings: default row bootstraps to all roles; READY device self-heals via pull", async () => {
+  const { pg, sql, tokens } = await setup();
+  try {
+    // No mark_controls row was saved in the fixture: online that means
+    // entry is OPEN. Bootstrap must deliver an explicit default row
+    // (structure scope: every role) plus the explicit default payload.
+    for (const [role, token] of Object.entries(tokens)) {
+      const page = await nativeBootstrap(
+        sql, token, { pageSize: 500, registryVersion: 3 }, { env: ENV_ON },
+      );
+      assert.deepEqual(
+        keysOf(page.rows, "mark_controls"),
+        ["yr_1|trm_1|exm_1"],
+        `${role} receives the default mark-entry settings row`,
+      );
+      const control = page.rows.find((row) => row.entity === "mark_controls");
+      assert.equal(control?.data.entryAllowed, true);
+      assert.equal(control?.data.editAllowed, true);
+      assert.equal(control?.data.deadlineAt, null);
+      assert.equal(control?.data.subjectTeachersCanEnter, true);
+      assert.equal(control?.data.classTeachersCanEnter, true);
+      assert.equal(page.markControlDefault.entryAllowed, true);
+      assert.equal(page.markControlDefault.editAllowed, true);
+    }
+
+    // Simulate an already-READY device from before the fix: the row and
+    // its capture vanish server-side, the device pulls from its cursor,
+    // and the default row must arrive in that same pull (no rebootstrap).
+    const before = await nativePull(
+      sql, tokens.teacher, { sinceSeq: 0, epoch: 1, registryVersion: 3 },
+      { env: ENV_ON },
+    );
+    const cursor = before.highWaterSeq;
+    await sql.query("delete from mark_controls");
+    await sql.query(
+      "delete from native_sync_row_state where entity_type = 'mark_controls'",
+    );
+    const healed = await nativePull(
+      sql, tokens.teacher, { sinceSeq: cursor, epoch: 1, registryVersion: 3 },
+      { env: ENV_ON },
+    );
+    const change = healed.changes.find((row) => row.entity === "mark_controls");
+    assert.ok(change, "default mark_controls row arrives via delta pull");
+    assert.equal(change?.key, "yr_1|trm_1|exm_1");
+    assert.equal(change?.op, "upsert");
+    assert.equal(change?.data?.entryAllowed, true);
+    assert.equal(healed.markControlDefault.entryAllowed, true);
+    // Idempotent: the next pull does not re-emit it.
+    const again = await nativePull(
+      sql, tokens.teacher,
+      { sinceSeq: healed.nextSeq, epoch: 1, registryVersion: 3 },
+      { env: ENV_ON },
+    );
+    assert.deepEqual(
+      again.changes.filter((row) => row.entity === "mark_controls"),
+      [],
+    );
+  } finally {
+    await pg.close();
+  }
 });
