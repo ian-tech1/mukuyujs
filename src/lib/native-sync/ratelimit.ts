@@ -86,8 +86,11 @@ export async function checkNativeRateLimit(
     );
     count = Number(rows[0]?.request_count ?? 1);
     // Opportunistic prune of long-expired buckets (bounded, indexed).
+    // Prune relative to nowMs, not the database clock: a caller-supplied
+    // clock behind real time must not delete the bucket just incremented.
     await sql.query(
-      "delete from native_sync_rate_limits where expires_at is not null and expires_at < now() - interval '1 day'",
+      "delete from native_sync_rate_limits where expires_at is not null and expires_at < $1",
+      [new Date(nowMs - 24 * 60 * 60 * 1000).toISOString()],
     );
   } catch (error) {
     if (error instanceof NativeSyncError) throw error;
