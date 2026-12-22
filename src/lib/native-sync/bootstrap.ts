@@ -4,10 +4,10 @@ import {
   NATIVE_SYNC_REGISTRY_VERSION,
   SYNC_REGISTRY,
   canonicalJson,
-  canonicalRowData,
   entityKeyFor,
   getSyncEntity,
-  nativeSyncRowHash,
+  projectRowForRegistryVersion,
+  projectedRowHash,
   parseEntityKey,
   syncEntitiesForRegistryVersion,
 } from "../school/sync-registry.ts";
@@ -588,12 +588,15 @@ export async function nativeBootstrap(
     for (const raw of pageRows) {
       let row: BootstrapRow;
       try {
-        const data = canonicalRowData(entity, raw);
+        // Project to the client's declared registry version and hash
+        // exactly what is sent: a v1/v2 client must never receive (or
+        // be asked to verify) v3+ fields it cannot store.
+        const data = projectRowForRegistryVersion(entity, raw, clientRegistryVersion);
         row = {
           entity,
           key: entityKeyFor(entity, data),
           version: 0,
-          hash: nativeSyncRowHash(entity, data),
+          hash: projectedRowHash(data),
           data,
         };
       } catch (error) {

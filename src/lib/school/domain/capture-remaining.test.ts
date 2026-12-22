@@ -59,6 +59,9 @@ async function setup(syncEnabled = true) {
     create table term_dates (year_id text, term_id text, closing_date text, opening_date text,
       report_title text, requirements text, cat_note text, greeting text,
       primary key (year_id, term_id));
+    -- Learner row for term_notes/subject_remarks pull-scope columns.
+    create table learners (id text primary key, grade_id text, stream_id text);
+    insert into learners (id, grade_id, stream_id) values ('lrn_1', 'grd_1', 'str_1');
     create table learner_term_notes (learner_id text, year_id text, term_id text,
       days_present int, days_expected int, conduct text, comment text,
       primary key (learner_id, year_id, term_id));

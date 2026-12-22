@@ -57,6 +57,7 @@ test("registry covers the Phase 1/2 entities with complete definitions", () => {
     "guardian_contacts",
     "homework_progress",
     "homework_tasks",
+    "learner_year_placements",
     "learners",
     "mark_controls",
     "marks",
@@ -72,6 +73,7 @@ test("registry covers the Phase 1/2 entities with complete definitions", () => {
     "streams",
     "subject_remarks",
     "subjects",
+    "term_assessments",
     "term_dates",
     "term_notes",
     "terms",
@@ -80,12 +82,48 @@ test("registry covers the Phase 1/2 entities with complete definitions", () => {
     "timetable_periods",
   ]);
   // Registry-version gating: an old (v1 / undeclared) client receives
-  // exactly the original 20 entities; v2 adds the 11 tranche-C modules.
+  // exactly the original 20 entities; v2 adds the 11 tranche-C modules,
+  // v3 pathway_scores, v4 term_assessments + learner_year_placements.
   assert.equal(syncEntitiesForRegistryVersion(undefined).length, 20);
   assert.equal(syncEntitiesForRegistryVersion(1).length, 20);
   assert.equal(syncEntitiesForRegistryVersion(2).length, 31);
   assert.equal(syncEntitiesForRegistryVersion(3).length, 32);
-  assert.equal(syncEntitiesForRegistryVersion(99).length, 32);
+  assert.equal(syncEntitiesForRegistryVersion(4).length, 34);
+  assert.equal(syncEntitiesForRegistryVersion(99).length, 34);
+  assert.ok(!syncEntitiesForRegistryVersion(3).includes("term_assessments"));
+  assert.ok(!syncEntitiesForRegistryVersion(3).includes("learner_year_placements"));
+  assert.ok(syncEntitiesForRegistryVersion(4).includes("term_assessments"));
+  assert.ok(syncEntitiesForRegistryVersion(4).includes("learner_year_placements"));
+  assert.deepEqual(
+    getSyncEntity("term_assessments").fields.map((f) => f.name),
+    ["yearId", "termId", "examId", "active"],
+  );
+  assert.deepEqual(
+    getSyncEntity("learner_year_placements").fields.map((f) => f.name),
+    ["learnerId", "yearId", "gradeId", "streamId"],
+  );
+  assert.equal(getSyncEntity("term_assessments").conflictPolicy, "read_only");
+  assert.equal(getSyncEntity("learner_year_placements").offlineWritePhase, "never");
+  // Field-level gating: exactly 21 school_profile fields and the two
+  // term_dates report fields are v3-only (projected out for v1/v2).
+  const v3ProfileFields = getSyncEntity("school_profile").fields
+    .filter((f) => (f.sinceRegistryVersion ?? 1) === 3)
+    .map((f) => f.name);
+  assert.deepEqual(v3ProfileFields, [
+    "requirements", "greeting", "homeNote", "publicBaseUrl", "logoData",
+    "showQr", "showSubjectSpotlight", "showPreviousTerm", "showAttendance",
+    "showCustomRemarks", "term1Color", "term2Color", "term3Color",
+    "underlineCatPositions", "catPositionLineStyle", "reportLevelColors",
+    "reportPrimaryDomain", "reportBackupDomain", "showReportLinksOnCard",
+    "showReportPrimaryLink", "showReportBackupLink",
+  ]);
+  assert.equal(getSyncEntity("school_profile").fields.length, 55);
+  assert.deepEqual(
+    getSyncEntity("term_dates").fields
+      .filter((f) => (f.sinceRegistryVersion ?? 1) === 3)
+      .map((f) => f.name),
+    ["catNote", "greeting"],
+  );
   assert.ok(!syncEntitiesForRegistryVersion(1).includes("documents"));
   assert.ok(syncEntitiesForRegistryVersion(2).includes("documents"));
   // Registry v3: KJSEA pathway only reaches clients that declare v3.
@@ -95,7 +133,7 @@ test("registry covers the Phase 1/2 entities with complete definitions", () => {
     getSyncEntity("pathway_scores").fields.map((f) => f.name),
     ["learnerId", "yearId", "termId", "artsSports", "socialSciences", "stem"],
   );
-  // Report-card parity fields ride existing entities (all versions):
+  // Report-card parity fields ride existing entities (v3+ projection):
   // logo/vision/mission, display flags and colours on school_profile;
   // term-scoped CAT note/greeting; band points + head/class remarks;
   // class-teacher label on streams.
@@ -240,34 +278,54 @@ test("contract fixture matches the frozen protocol/registry shape", () => {
   const fixture = JSON.parse(
     readFileSync(join(here, "__fixtures__", "native-sync-contract.json"), "utf8"),
   );
-  assert.deepEqual(fixture, {
-    protocolVersion: 1,
-    registryVersion: 3,
-    entities: ["learners", "marks", "daily_attendance", "homework_tasks", "documents", "pathway_scores"],
-    operationExample: {
-      operationId: "00000000-0000-4000-8000-000000000001",
-      entity: "marks",
-      kind: "upsert",
-      key: "lrn_example|sub_example|exm_example|yr_example|trm_example",
-      baseVersion: 1,
-      baseHash: null,
-      data: {
-        learnerId: "lrn_example",
-        subjectId: "sub_example",
-        examId: "exm_example",
-        yearId: "yr_example",
-        termId: "trm_example",
-        score: 74,
-        status: "recorded",
-      },
-      dependsOn: [],
-      clientCreatedAt: "2026-12-18T00:00:00.000Z",
-    },
-    statuses: ["applied", "duplicate", "conflict", "rejected", "deferred"],
-  });
   assert.equal(fixture.protocolVersion, NATIVE_SYNC_PROTOCOL_VERSION);
+  assert.equal(fixture.registryVersion, 4);
   assert.equal(fixture.registryVersion, NATIVE_SYNC_REGISTRY_VERSION);
+  assert.deepEqual(fixture.entities, [
+    "learners", "marks", "daily_attendance", "term_notes", "subject_remarks",
+    "homework_tasks", "documents", "pathway_scores", "term_assessments",
+    "learner_year_placements",
+  ]);
   for (const name of fixture.entities) assert.ok(SYNC_REGISTRY[name], name);
+  // Entity + field lists are pinned so the Android registry/fixture can
+  // be diffed against exactly this shape at registry v4.
+  for (const [entity, fields] of Object.entries(fixture.entityFields)) {
+    assert.deepEqual(
+      getSyncEntity(entity).fields.map((f) => f.name),
+      fields,
+      `${entity} field list`,
+    );
+  }
+  for (const [entity, since] of Object.entries(fixture.fieldSinceRegistryVersion)) {
+    const actual = Object.fromEntries(
+      getSyncEntity(entity)
+        .fields.filter((f) => f.sinceRegistryVersion)
+        .map((f) => [f.name, f.sinceRegistryVersion]),
+    );
+    assert.deepEqual(actual, since, `${entity} field versions`);
+  }
+  assert.deepEqual(fixture.operationExample, {
+    operationId: "00000000-0000-4000-8000-000000000001",
+    entity: "marks",
+    kind: "upsert",
+    key: "lrn_example|sub_example|exm_example|yr_example|trm_example",
+    baseVersion: 1,
+    baseHash: null,
+    data: {
+      learnerId: "lrn_example",
+      subjectId: "sub_example",
+      examId: "exm_example",
+      yearId: "yr_example",
+      termId: "trm_example",
+      score: 74,
+      status: "recorded",
+    },
+    dependsOn: [],
+    clientCreatedAt: "2026-12-18T00:00:00.000Z",
+  });
+  assert.deepEqual(fixture.statuses, [
+    "applied", "duplicate", "conflict", "rejected", "deferred",
+  ]);
   assert.equal(
     entityKeyFor(fixture.operationExample.entity, fixture.operationExample.data),
     fixture.operationExample.key,

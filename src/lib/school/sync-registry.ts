@@ -43,12 +43,20 @@ export const NATIVE_SYNC_PROTOCOL_VERSION = 1;
  *
  * Registry v3 adds `pathway_scores` (KJSEA pathway outputs) so offline
  * report cards match the portal; v1/v2 clients keep their exact entity
- * sets. Report-card profile fields (logo, display flags, colours) and
- * term_dates catNote/greeting are additive fields on existing entities:
- * older clients ignore unknown fields, and the changed row hash makes
- * the next capture/reconcile emit the full row to every device.
+ * sets. It also adds 21 report-card fields to `school_profile` and
+ * `catNote`/`greeting` to `term_dates`. Installed v1/v2 clients reject
+ * unknown fields during integrity checks, so those fields are NOT sent
+ * to them: bootstrap and pull project every row to the client's
+ * declared registry version (`projectRowForRegistryVersion`) and hash
+ * the projected row. The change log / row state always store the full
+ * current-registry row and hash.
+ *
+ * Registry v4 adds `term_assessments` (which CATs are active per
+ * year/term) and `learner_year_placements` (the class a learner was in
+ * each year), both read-only on devices. v1-v3 clients keep their
+ * exact entity sets and field projections.
  */
-export const NATIVE_SYNC_REGISTRY_VERSION = 3;
+export const NATIVE_SYNC_REGISTRY_VERSION = 4;
 export const NATIVE_SYNC_HASH_VERSION = 1;
 
 export type SyncFieldType = "string" | "number" | "boolean" | "date" | "timestamp" | "json";
@@ -61,6 +69,13 @@ export interface SyncFieldDef {
   type: SyncFieldType;
   nullable: boolean;
   maxLength?: number;
+  /**
+   * First registry version whose clients may receive this field.
+   * Bootstrap/pull project rows to the client-declared version, so a
+   * field added in v3 never reaches (and never breaks) a v1/v2 client.
+   * Absent means v1.
+   */
+  sinceRegistryVersion?: number;
 }
 
 export interface SyncScopeDef {
@@ -109,8 +124,9 @@ function field(
   type: SyncFieldType = "string",
   nullable = false,
   maxLength?: number,
+  sinceRegistryVersion?: number,
 ): SyncFieldDef {
-  return { name, column, type, nullable, maxLength };
+  return { name, column, type, nullable, maxLength, sinceRegistryVersion };
 }
 
 function entity(
@@ -237,8 +253,8 @@ export const SYNC_REGISTRY: Readonly<Record<string, SyncEntityDef>> = {
       field("requirements", "requirements", "string", false, 800),
       // Term-scoped report text (migrations 0058/0059): the CAT note and
       // greeting printed on this term's report cards.
-      field("catNote", "cat_note", "string", false, 600),
-      field("greeting", "greeting", "string", false, 600),
+      field("catNote", "cat_note", "string", false, 600, 3),
+      field("greeting", "greeting", "string", false, 600, 3),
     ],
     scope: SCHOOL_SCOPE,
     conflictPolicy: "explicit",
@@ -459,12 +475,12 @@ export const SYNC_REGISTRY: Readonly<Record<string, SyncEntityDef>> = {
       field("activeTermId", "active_term_id", "string", false, 120),
       field("showRemarks", "show_remarks", "boolean"),
       field("showPositions", "show_positions", "boolean"),
-      field("requirements", "requirements", "string", false, 800),
-      field("greeting", "greeting", "string", false, 600),
-      field("homeNote", "home_note", "string", false, 1200),
-      field("publicBaseUrl", "public_base_url", "string", false, 300),
-      field("logoData", "logo_data", "string", false, 1500000),
-      field("showQr", "show_qr", "boolean"),
+      field("requirements", "requirements", "string", false, 800, 3),
+      field("greeting", "greeting", "string", false, 600, 3),
+      field("homeNote", "home_note", "string", false, 1200, 3),
+      field("publicBaseUrl", "public_base_url", "string", false, 300, 3),
+      field("logoData", "logo_data", "string", false, 1500000, 3),
+      field("showQr", "show_qr", "boolean", false, undefined, 3),
       field("showChart", "show_chart", "boolean"),
       field("reportExamCount", "report_exam_count", "number"),
       field("showTeacherInitials", "show_teacher_initials", "boolean"),
@@ -472,27 +488,27 @@ export const SYNC_REGISTRY: Readonly<Record<string, SyncEntityDef>> = {
       field("showSubjectRank", "show_subject_rank", "boolean"),
       field("showMarkLevels", "show_mark_levels", "boolean"),
       field("showMarkPoints", "show_mark_points", "boolean"),
-      field("showSubjectSpotlight", "show_subject_spotlight", "boolean"),
-      field("showPreviousTerm", "show_previous_term", "boolean"),
-      field("showAttendance", "show_attendance", "boolean"),
-      field("showCustomRemarks", "show_custom_remarks", "boolean"),
-      field("term1Color", "color_t1", "string", false, 32),
-      field("term2Color", "color_t2", "string", false, 32),
-      field("term3Color", "color_t3", "string", false, 32),
+      field("showSubjectSpotlight", "show_subject_spotlight", "boolean", false, undefined, 3),
+      field("showPreviousTerm", "show_previous_term", "boolean", false, undefined, 3),
+      field("showAttendance", "show_attendance", "boolean", false, undefined, 3),
+      field("showCustomRemarks", "show_custom_remarks", "boolean", false, undefined, 3),
+      field("term1Color", "color_t1", "string", false, 32, 3),
+      field("term2Color", "color_t2", "string", false, 32, 3),
+      field("term3Color", "color_t3", "string", false, 32, 3),
       field("reportMarksColor", "report_marks_color", "string", false, 32),
       field("reportTotalMarksColor", "report_total_marks_color", "string", false, 32),
       field("reportPointsColor", "report_points_color", "string", false, 32),
       field("reportLevelsColor", "report_levels_color", "string", false, 32),
       field("reportPositionColor", "report_position_color", "string", false, 32),
       field("reportCatPositionColor", "report_cat_position_color", "string", false, 32),
-      field("underlineCatPositions", "underline_cat_positions", "boolean"),
-      field("catPositionLineStyle", "cat_position_line_style", "string", false, 16),
-      field("reportLevelColors", "report_level_colors", "json"),
-      field("reportPrimaryDomain", "report_primary_domain", "string", false, 300),
-      field("reportBackupDomain", "report_backup_domain", "string", false, 300),
-      field("showReportLinksOnCard", "show_report_links_on_card", "boolean"),
-      field("showReportPrimaryLink", "show_report_primary_link", "boolean"),
-      field("showReportBackupLink", "show_report_backup_link", "boolean"),
+      field("underlineCatPositions", "underline_cat_positions", "boolean", false, undefined, 3),
+      field("catPositionLineStyle", "cat_position_line_style", "string", false, 16, 3),
+      field("reportLevelColors", "report_level_colors", "json", false, undefined, 3),
+      field("reportPrimaryDomain", "report_primary_domain", "string", false, 300, 3),
+      field("reportBackupDomain", "report_backup_domain", "string", false, 300, 3),
+      field("showReportLinksOnCard", "show_report_links_on_card", "boolean", false, undefined, 3),
+      field("showReportPrimaryLink", "show_report_primary_link", "boolean", false, undefined, 3),
+      field("showReportBackupLink", "show_report_backup_link", "boolean", false, undefined, 3),
     ],
     scope: SCHOOL_SCOPE,
     conflictPolicy: "explicit",
@@ -921,6 +937,54 @@ export const SYNC_REGISTRY: Readonly<Record<string, SyncEntityDef>> = {
     dependencyRank: 34,
     sinceRegistryVersion: 3,
   }),
+  // --- Registry v4: term CAT configuration + historical placements. ---
+  // Which exams are active for a year/term (web saveTermAssessments).
+  // Natural key is (yearId, termId, examId); the surrogate `id` column
+  // is deliberately not allow-listed. Structure-scoped like
+  // mark_controls: every role may read it, devices never write it.
+  term_assessments: entity({
+    entity: "term_assessments",
+    table: "term_assessments",
+    keyFields: ["yearId", "termId", "examId"],
+    fields: [
+      field("yearId", "year_id", "string", false, 120),
+      field("termId", "term_id", "string", false, 120),
+      field("examId", "exam_id", "string", false, 120),
+      field("active", "active", "boolean"),
+    ],
+    scope: SCHOOL_SCOPE,
+    conflictPolicy: "read_only",
+    offlineWritePhase: "never",
+    sensitivity: "normal",
+    dependencyRank: 13,
+    sinceRegistryVersion: 4,
+  }),
+  // The grade/stream a learner was placed in for each academic year
+  // (historical cohorts, learners year filter). `recorded_at` is not
+  // allow-listed (a re-save of the same placement must hash unchanged).
+  // Grade/stream scope columns ride the row itself.
+  learner_year_placements: entity({
+    entity: "learner_year_placements",
+    table: "learner_year_placements",
+    keyFields: ["learnerId", "yearId"],
+    fields: [
+      field("learnerId", "learner_id", "string", false, 120),
+      field("yearId", "year_id", "string", false, 120),
+      field("gradeId", "grade_id", "string", false, 120),
+      field("streamId", "stream_id", "string", false, 120),
+    ],
+    scope: {
+      audience: "school",
+      learnerIdField: "learnerId",
+      gradeIdField: "gradeId",
+      streamIdField: "streamId",
+    },
+    conflictPolicy: "read_only",
+    offlineWritePhase: "never",
+    sensitivity: "normal",
+    dependencyRank: 21,
+    sinceRegistryVersion: 4,
+  }),
 };
 
 export const SYNC_ENTITY_NAMES: readonly string[] = Object.keys(SYNC_REGISTRY);
@@ -1062,6 +1126,21 @@ export function validateSyncRegistry(
         problems.push(`${name}: key field ${keyField} is not allow-listed`);
       }
     }
+    for (const f of def.fields) {
+      const fieldSince = f.sinceRegistryVersion ?? 1;
+      if (
+        !Number.isInteger(fieldSince) ||
+        fieldSince < 1 ||
+        fieldSince > NATIVE_SYNC_REGISTRY_VERSION
+      ) {
+        problems.push(`${name}: field ${f.name} sinceRegistryVersion out of range`);
+      }
+      // A client that may receive the entity must receive its key fields,
+      // or it cannot address the row at all.
+      if (def.keyFields.includes(f.name) && fieldSince > def.sinceRegistryVersion) {
+        problems.push(`${name}: key field ${f.name} is newer than the entity`);
+      }
+    }
     if (
       !Number.isInteger(def.sinceRegistryVersion) ||
       def.sinceRegistryVersion < 1 ||
@@ -1168,6 +1247,41 @@ export function canonicalRowJson(entityName: string, data: Record<string, unknow
 /** SHA-256 hex of the canonical row JSON. Version is primary, hash secondary. */
 export function nativeSyncRowHash(entityName: string, data: Record<string, unknown>): string {
   return createHash("sha256").update(canonicalRowJson(entityName, data)).digest("hex");
+}
+
+/**
+ * Project a full row to the fields a client declaring `registryVersion`
+ * may receive: canonical allow-list projection, then drop fields whose
+ * `sinceRegistryVersion` is newer than the client. This is what makes
+ * additive fields non-breaking for installed clients that reject
+ * unknown fields; the caller must hash the projected row, not the full
+ * row, so the client's integrity check verifies exactly what it got.
+ * An absent/invalid declaration means v1, matching entity gating.
+ */
+export function projectRowForRegistryVersion(
+  entityName: string,
+  data: Record<string, unknown>,
+  registryVersion: number | undefined | null,
+): Record<string, unknown> {
+  const version =
+    typeof registryVersion === "number" &&
+    Number.isInteger(registryVersion) &&
+    registryVersion >= 1
+      ? Math.min(registryVersion, NATIVE_SYNC_REGISTRY_VERSION)
+      : 1;
+  const def = getSyncEntity(entityName);
+  const canonical = canonicalRowData(entityName, data);
+  if (version >= NATIVE_SYNC_REGISTRY_VERSION) return canonical;
+  const out: Record<string, unknown> = {};
+  for (const f of def.fields) {
+    if ((f.sinceRegistryVersion ?? 1) <= version) out[f.name] = canonical[f.name];
+  }
+  return out;
+}
+
+/** SHA-256 hex of the canonical JSON of an already-projected row. */
+export function projectedRowHash(projected: Record<string, unknown>): string {
+  return createHash("sha256").update(canonicalJson(projected)).digest("hex");
 }
 
 /**

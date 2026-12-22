@@ -301,18 +301,25 @@ async function movesUpAGrade(sql: SqlHandle, fromGradeId: string, toGradeId: str
   return Boolean(from && to && Number(to.level) > Number(from.level));
 }
 
-async function recordPlacements(sql: SqlHandle, learnerIds: string[]) {
+async function recordPlacements(sql: SqlHandle, learnerIds: string[], actorId?: string) {
   const profile = await sql<{ active_year_id: string }>`select active_year_id from school_profile where id = 1`;
+  const targets: { id: string; yearId: string }[] = [];
   for (const id of learnerIds) {
     const latest = await sql<{ year_id: string }>`
       select m.year_id from marks m join academic_years y on y.id = m.year_id where m.learner_id = ${id} order by y.sort desc limit 1`;
     const yearId = latest[0]?.year_id ?? profile[0]?.active_year_id;
-    if (!yearId) continue;
-    await sql`
-      insert into learner_year_placements (learner_id, year_id, grade_id, stream_id)
-      select id, ${yearId}, grade_id, stream_id from learners where id = ${id}
-      on conflict (learner_id, year_id) do nothing`;
+    if (yearId) targets.push({ id, yearId });
   }
+  if (!targets.length) return;
+  await withSyncCapture(sql, async (tx, capture) => {
+    for (const { id, yearId } of targets) {
+      await tx`
+        insert into learner_year_placements (learner_id, year_id, grade_id, stream_id)
+        select id, ${yearId}, grade_id, stream_id from learners where id = ${id}
+        on conflict (learner_id, year_id) do nothing`;
+      await captureRowAfterWrite(tx, capture, "learner_year_placements", [id, yearId], { actorId: actorId ?? null, origin: "web" }, { deleteIfMissing: false });
+    }
+  });
 }
 
 async function loadGradeBook(sql: Awaited<ReturnType<typeof getSql>>, gradeId: string, yearId: string, termId: string) {
@@ -1417,6 +1424,7 @@ export const saveLearner = createServerFn({ method: "POST" })
         const year = await tx<{ id: string }>`select id from academic_years where id = ${data.yearId}`;
         if (!year[0]) throw new Error("Choose a valid academic year for this learner.");
         await tx`insert into learner_year_placements (learner_id, year_id, grade_id, stream_id) values (${id}, ${data.yearId}, ${data.gradeId}, ${data.streamId}) on conflict (learner_id, year_id) do update set grade_id = excluded.grade_id, stream_id = excluded.stream_id`;
+        await captureRowAfterWrite(tx, capture, "learner_year_placements", [id, data.yearId], { actorId: me.id, origin: "web" });
       }
       await captureRowAfterWrite(tx, capture, "learners", [id], { actorId: me.id, origin: "web" });
     });
@@ -1939,6 +1947,7 @@ export const importLearners = createServerFn({ method: "POST" })
             await tx`update learners set gender = ${gender} where id = ${found.id}`;
           }
           await tx`insert into learner_year_placements (learner_id, year_id, grade_id, stream_id) values (${found.id}, ${data.yearId}, ${data.gradeId}, ${stream.id}) on conflict (learner_id, year_id) do update set grade_id = excluded.grade_id, stream_id = excluded.stream_id`;
+          await captureRowAfterWrite(tx, capture, "learner_year_placements", [found.id, data.yearId], { actorId: me.id, origin: "import" });
           await captureRowAfterWrite(tx, capture, "learners", [found.id], { actorId: me.id, origin: "import" });
         });
         updated += 1;
@@ -1956,6 +1965,7 @@ export const importLearners = createServerFn({ method: "POST" })
           insert into learners (id, roll, full_name, gender, grade_id, stream_id, public_code, admission_number, cohort_year)
           values (${id}, ${nextRoll}, ${name}, ${gender || "FEMALE"}, ${data.gradeId}, ${stream.id}, ${publicCode}, ${admissionNumber}, ${cohortYear})`;
         await tx`insert into learner_year_placements (learner_id, year_id, grade_id, stream_id) values (${id}, ${data.yearId}, ${data.gradeId}, ${stream.id}) on conflict (learner_id, year_id) do update set grade_id = excluded.grade_id, stream_id = excluded.stream_id`;
+        await captureRowAfterWrite(tx, capture, "learner_year_placements", [id, data.yearId], { actorId: me.id, origin: "import" });
         await captureRowAfterWrite(tx, capture, "learners", [id], { actorId: me.id, origin: "import" });
       });
       existing.push({ id, full_name: name, stream_id: stream.id });
@@ -2819,10 +2829,13 @@ export const saveTermAssessments = createServerFn({ method: "POST" })
     const ids = [...new Set(data.examIds)].filter(Boolean);
     const allExams = await sql<{ id: string }>`select id from exams order by sort`;
     if (ids.some((id) => !allExams.some((exam) => exam.id === id))) throw new Error("One or more selected CATs no longer exist.");
-    for (const exam of allExams) {
-      const active = ids.includes(exam.id);
-      await sql`insert into term_assessments (id, year_id, term_id, exam_id, active) values (${newId("tas")}, ${data.yearId}, ${data.termId}, ${exam.id}, ${active}) on conflict (year_id, term_id, exam_id) do update set active = ${active}`;
-    }
+    await withSyncCapture(sql, async (tx, capture) => {
+      for (const exam of allExams) {
+        const active = ids.includes(exam.id);
+        await tx`insert into term_assessments (id, year_id, term_id, exam_id, active) values (${newId("tas")}, ${data.yearId}, ${data.termId}, ${exam.id}, ${active}) on conflict (year_id, term_id, exam_id) do update set active = ${active}`;
+        await captureRowAfterWrite(tx, capture, "term_assessments", [data.yearId, data.termId, exam.id], { actorId: me.id, origin: "web" });
+      }
+    });
     return { ok: true, activeCount: ids.length };
   });
 
@@ -3024,11 +3037,12 @@ export const bulkMoveLearners = createServerFn({ method: "POST" })
       if (!current) continue;
       const existingPlacement = await sql<{ grade_id: string; stream_id: string }>`select grade_id, stream_id from learner_year_placements where learner_id = ${id} and year_id = ${data.targetYearId}`;
       if (existingPlacement[0]?.grade_id === data.targetGradeId && existingPlacement[0]?.stream_id === data.targetStreamId) continue;
-      if (await movesUpAGrade(sql, current.grade_id, data.targetGradeId)) await recordPlacements(sql, [current.id]);
+      if (await movesUpAGrade(sql, current.grade_id, data.targetGradeId)) await recordPlacements(sql, [current.id], me.id);
       await withSyncCapture(sql, async (tx, capture) => {
         await tx`insert into learner_move_history (id, learner_id, learner_name, from_grade_id, to_grade_id, from_stream_id, to_stream_id, moved_by, reason) values (${newId("move")}, ${current.id}, ${current.full_name}, ${current.grade_id}, ${data.targetGradeId}, ${current.stream_id}, ${data.targetStreamId}, ${me.id}, ${data.reason || "bulk placement change"})`;
         await tx`insert into learner_year_placements (learner_id, year_id, grade_id, stream_id) values (${id}, ${data.targetYearId}, ${data.targetGradeId}, ${data.targetStreamId}) on conflict (learner_id, year_id) do update set grade_id = excluded.grade_id, stream_id = excluded.stream_id`;
         await tx`update learners set grade_id = ${data.targetGradeId}, stream_id = ${data.targetStreamId} where id = ${id}`;
+        await captureRowAfterWrite(tx, capture, "learner_year_placements", [id, data.targetYearId], { actorId: me.id, origin: "web" });
         await captureRowAfterWrite(tx, capture, "learners", [id], { actorId: me.id, origin: "web" });
       });
       moved++;
@@ -3065,6 +3079,7 @@ export const promoteClass = createServerFn({ method: "POST" })
         await tx`insert into learner_move_history (id, learner_id, learner_name, from_grade_id, to_grade_id, from_stream_id, to_stream_id, moved_by, reason) values (${newId("move")}, ${learner.id}, ${learner.fullName}, ${stream[0].grade_id}, ${data.targetGradeId}, ${data.streamId}, ${destStream[0].id}, ${me.id}, 'class promotion')`;
         await tx`insert into learner_year_placements (learner_id, year_id, grade_id, stream_id) values (${learner.id}, ${data.targetYearId}, ${data.targetGradeId}, ${destStream[0].id}) on conflict (learner_id, year_id) do update set grade_id = excluded.grade_id, stream_id = excluded.stream_id`;
         await tx`update learners set grade_id = ${data.targetGradeId}, stream_id = ${destStream[0].id} where id = ${learner.id}`;
+        await captureRowsAfterWrite(tx, capture, "learner_year_placements", [[learner.id, data.sourceYearId], [learner.id, data.targetYearId]], { actorId: me.id, origin: "web" }, { deleteIfMissing: false });
         await captureRowAfterWrite(tx, capture, "learners", [learner.id], { actorId: me.id, origin: "web" });
       });
     }
@@ -3205,7 +3220,7 @@ export const moveLearner = createServerFn({ method: "POST" })
       ? await sql<{ id: string }>`select id from streams where id = ${data.targetStreamId} and grade_id = ${targetGradeId}`
       : await sql<{ id: string }>`select id from streams where grade_id = ${targetGradeId} order by sort limit 1`;
     if (!dest[0]) throw new Error("No stream in the target grade.");
-    if (await movesUpAGrade(sql, learner[0].grade_id, targetGradeId)) await recordPlacements(sql, [data.learnerId]);
+    if (await movesUpAGrade(sql, learner[0].grade_id, targetGradeId)) await recordPlacements(sql, [data.learnerId], me.id);
     await withSyncCapture(sql, async (tx, capture) => {
       await tx`insert into learner_move_history (id, learner_id, learner_name, from_grade_id, to_grade_id, from_stream_id, to_stream_id, moved_by, reason) values (${newId("move")}, ${data.learnerId}, ${learner[0].full_name}, ${learner[0].grade_id}, ${targetGradeId}, ${learner[0].stream_id}, ${dest[0].id}, ${me.id}, ${data.direction})`;
       await tx`update learners set grade_id = ${targetGradeId}, stream_id = ${dest[0].id} where id = ${data.learnerId}`;
@@ -3345,6 +3360,7 @@ export const deleteClassLearners = createServerFn({ method: "POST" })
       const remarkSnapshots = await snapshotSyncRows(tx, capture, "subject_remarks", "learner_id = any($1::text[])", [ids]);
       const staffSnapshots = await snapshotSyncRows(tx, capture, "staff_directory", "learner_id = any($1::text[])", [ids]);
       const guardianSnapshots = await snapshotSyncRows(tx, capture, "guardian_contacts", "learner_id = any($1::text[])", [ids]);
+      const placementSnapshots = await snapshotSyncRows(tx, capture, "learner_year_placements", "learner_id = any($1::text[])", [ids]);
       const deletedMarks = await tx<{ learner_id: string }>`delete from marks where learner_id = any(${ids}::text[]) returning learner_id`;
       await tx`delete from parent_links where learner_id = any(${ids}::text[])`;
       await tx`delete from learner_move_history where learner_id = any(${ids}::text[])`;
@@ -3360,6 +3376,7 @@ export const deleteClassLearners = createServerFn({ method: "POST" })
       await captureSnapshottedRows(tx, capture, "subject_remarks", remarkSnapshots, { actorId: me.id, origin: "web" });
       await captureSnapshottedRows(tx, capture, "staff_directory", staffSnapshots, { actorId: me.id, origin: "web" });
       await captureSnapshottedRows(tx, capture, "guardian_contacts", guardianSnapshots, { actorId: me.id, origin: "web" });
+      await captureSnapshottedRows(tx, capture, "learner_year_placements", placementSnapshots, { actorId: me.id, origin: "web" });
       await captureSnapshottedRows(tx, capture, "learners", learnerSnapshots, { actorId: me.id, origin: "web" });
       return deletedMarks;
     });
@@ -4586,12 +4603,19 @@ export const deleteYear = createServerFn({ method: "POST" })
       const noteSnapshots = await snapshotSyncRows(tx, capture, "term_notes", "year_id = $1", [data.id]);
       const remarkSnapshots = await snapshotSyncRows(tx, capture, "subject_remarks", "year_id = $1", [data.id]);
       const controlSnapshots = await snapshotSyncRows(tx, capture, "mark_controls", "year_id = $1", [data.id]);
+      const placementSnapshots = await snapshotSyncRows(tx, capture, "learner_year_placements", "year_id = $1", [data.id]);
+      const assessmentSnapshots = await snapshotSyncRows(tx, capture, "term_assessments", "year_id = $1", [data.id]);
       const yearSnapshots = await snapshotSyncRows(tx, capture, "academic_years", "id = $1", [data.id]);
+      // term_assessments has no FK to academic_years; remove its rows
+      // explicitly so no orphan CAT configuration survives the year.
+      await tx`delete from term_assessments where year_id = ${data.id}`;
       await tx`delete from academic_years where id = ${data.id}`;
       await captureSnapshottedRows(tx, capture, "term_dates", termDateSnapshots, { actorId: me.id, origin: "web" });
       await captureSnapshottedRows(tx, capture, "term_notes", noteSnapshots, { actorId: me.id, origin: "web" });
       await captureSnapshottedRows(tx, capture, "subject_remarks", remarkSnapshots, { actorId: me.id, origin: "web" });
       await captureSnapshottedRows(tx, capture, "mark_controls", controlSnapshots, { actorId: me.id, origin: "web" });
+      await captureSnapshottedRows(tx, capture, "learner_year_placements", placementSnapshots, { actorId: me.id, origin: "web" });
+      await captureSnapshottedRows(tx, capture, "term_assessments", assessmentSnapshots, { actorId: me.id, origin: "web" });
       await captureSnapshottedRows(tx, capture, "academic_years", yearSnapshots, { actorId: me.id, origin: "web" });
     });
     return { ok: true };
@@ -4606,11 +4630,15 @@ export const deleteExam = createServerFn({ method: "POST" })
     await withSyncCapture(sql, async (tx, capture) => {
       const snapshots = await snapshotSyncRows(tx, capture, "marks", "exam_id = $1", [data.id]);
       const controlSnapshots = await snapshotSyncRows(tx, capture, "mark_controls", "exam_id = $1", [data.id]);
+      const assessmentSnapshots = await snapshotSyncRows(tx, capture, "term_assessments", "exam_id = $1", [data.id]);
       const examSnapshots = await snapshotSyncRows(tx, capture, "exams", "id = $1", [data.id]);
       await tx`delete from marks where exam_id = ${data.id}`;
+      // term_assessments has no FK to exams; remove its rows explicitly.
+      await tx`delete from term_assessments where exam_id = ${data.id}`;
       await tx`delete from exams where id = ${data.id}`;
       await captureSnapshottedRows(tx, capture, "marks", snapshots, { actorId: me.id, origin: "web" });
       await captureSnapshottedRows(tx, capture, "mark_controls", controlSnapshots, { actorId: me.id, origin: "web" });
+      await captureSnapshottedRows(tx, capture, "term_assessments", assessmentSnapshots, { actorId: me.id, origin: "web" });
       await captureSnapshottedRows(tx, capture, "exams", examSnapshots, { actorId: me.id, origin: "web" });
     });
     return { ok: true };

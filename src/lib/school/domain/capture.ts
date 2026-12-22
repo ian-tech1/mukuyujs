@@ -172,6 +172,11 @@ function keyData(
  * grade/stream scope, which their visibility clause does not need).
  */
 export const LEARNER_SCOPED_ENTITIES: ReadonlySet<string> = new Set([
+  // Term notes / subject remarks carry no grade/stream columns either;
+  // without this their change-log scope columns were null and a class
+  // teacher's delta pull could never match them.
+  "term_notes",
+  "subject_remarks",
   "guardian_contacts",
   "homework_progress",
   "textbook_assignments",
