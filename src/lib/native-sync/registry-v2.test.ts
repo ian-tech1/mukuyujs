@@ -70,7 +70,9 @@ async function setup() {
   const pg = new PGlite();
   const ddl: string[] = [];
   for (const def of Object.values(SYNC_REGISTRY)) {
-    if (def.table === "users") continue;
+    // learner_year_placements is created manually below with its PK
+    // (registry v4 entity; the generated DDL would duplicate it).
+    if (def.table === "users" || def.table === "learner_year_placements") continue;
     const columns = def.fields
       .map((f) =>
         def.entity === "qr_parent_feedback" && f.column === "teacher_user_ids"

@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import type { Sql } from "../db.ts";
 import {
   canonicalJson,
+  projectRowForRegistryVersion,
+  projectedRowHash,
   syncEntitiesForRegistryVersion,
 } from "../school/sync-registry.ts";
 import {
@@ -151,9 +153,10 @@ export async function nativePull(
   // Per-entity scope branches over the change-log scope columns, limited
   // to entities the client's declared registry version can store (v1
   // when absent: the previous app release never sees v2 entities).
-  const entities = syncEntitiesForRegistryVersion(
-    effectiveRegistryVersion(record.registryVersion),
-  ).filter((entity) => entityVisibleToActor(entity, auth.actor));
+  const clientRegistryVersion = effectiveRegistryVersion(record.registryVersion);
+  const entities = syncEntitiesForRegistryVersion(clientRegistryVersion).filter((entity) =>
+    entityVisibleToActor(entity, auth.actor),
+  );
   const params: unknown[] = [sinceSeq, state.epoch];
   const branches: string[] = [];
   for (const entity of entities) {
@@ -188,14 +191,22 @@ export async function nativePull(
   let pageBytes = 0;
   let truncated = false;
   for (const row of fetched.slice(0, limit)) {
+    // The change log stores the full current-registry row; project to
+    // the client's declared version and hash the projected row so an
+    // older client verifies exactly what it received (v3+ fields on
+    // school_profile/term_dates never reach a v1/v2 device).
+    const projected =
+      row.operation === "delete" || !row.payload
+        ? null
+        : projectRowForRegistryVersion(row.entity_type, row.payload, clientRegistryVersion);
     const change: PullChange = {
       seq: Number(row.seq),
       entity: row.entity_type,
       key: row.entity_key,
       op: row.operation === "delete" ? "delete" : "upsert",
       version: row.row_version != null ? Number(row.row_version) : null,
-      hash: row.operation === "delete" ? null : row.row_hash,
-      data: row.operation === "delete" ? null : row.payload,
+      hash: projected ? projectedRowHash(projected) : null,
+      data: projected,
       actorId: row.actor_id,
       changedAt:
         row.created_at instanceof Date

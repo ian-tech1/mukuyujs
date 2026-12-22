@@ -55,6 +55,8 @@ const STRUCTURE_ENTITIES = new Set([
   "grading_bands",
   "mark_controls",
   "school_profile",
+  // Registry v4: which CATs are active per year/term is structure.
+  "term_assessments",
 ]);
 
 const STAFF_ENTITIES = new Set([
@@ -88,6 +90,10 @@ const LEARNER_RECORD_ENTITIES = new Set([
   // KJSEA pathway outputs: admin all; teacher class-teacher/DOS streams
   // (the term_notes clause); family own/linked when family results show.
   "pathway_scores",
+  // Registry v4 historical placements: admin all; teacher
+  // class-teacher/DOS streams (grade/stream ride the row); family
+  // own/linked when family results show.
+  "learner_year_placements",
 ]);
 
 export function isStaffRole(actor: Me): boolean {

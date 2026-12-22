@@ -12,6 +12,7 @@ import { nextQrFeedbackStatus } from "../school/qr-feedback-status.ts";
 import {
   can,
   canAssignTextbook,
+  canEditLearner,
   canDeleteTextbookAssignment,
   canEditMark,
   canEnterMark,
@@ -72,6 +73,8 @@ import { checkNativeRateLimit } from "./ratelimit.ts";
  * base snapshot is available in the change log to prove disjointness.
  *
  * Pushable entities: marks, daily_attendance, learners, guardian_contacts,
+ * term_notes and subject_remarks (field_merge: disjoint-field changes
+ * merge against the base snapshot, same-field divergence conflicts),
  * and (registry v2, tranche C) homework_tasks, homework_progress,
  * school_events, textbook_assignments, notifications,
  * notification_recipients, parent_meeting_requests, qr_parent_feedback
@@ -101,6 +104,8 @@ const PUSHABLE_ENTITIES = new Set([
   "daily_attendance",
   "learners",
   "guardian_contacts",
+  "term_notes",
+  "subject_remarks",
   "homework_tasks",
   "homework_progress",
   "school_events",
@@ -761,6 +766,77 @@ async function prepareMark(
   };
 }
 
+/**
+ * Whether a table/columns exist, checked before querying them: a failed
+ * query inside the push transaction would abort it, so optional-schema
+ * reads must never rely on catch-and-continue.
+ */
+async function tableHasColumns(
+  tx: Sql,
+  table: string,
+  columns: readonly string[],
+): Promise<boolean> {
+  const rows = await tx.query<{ column_name: string }>(
+    `select column_name from information_schema.columns
+      where table_schema = 'public' and table_name = $1 and column_name = any($2::text[])`,
+    [table, [...columns]],
+  );
+  return rows.length === columns.length;
+}
+
+/**
+ * The (year, term) an attendance date falls in, from `term_dates`.
+ * Closing/opening dates are free text on the report card, so only
+ * ISO `YYYY-MM-DD` values count: an explicit opening..closing interval
+ * containing the date wins; otherwise the earliest closing date on or
+ * after the date is the term that was running. Ambiguous or unparseable
+ * configuration returns null (no inference, no rejection on a guess).
+ */
+async function termContainingDate(
+  tx: Sql,
+  attendanceDate: string,
+): Promise<{ yearId: string; termId: string } | null> {
+  if (
+    !(await tableHasColumns(tx, "term_dates", [
+      "year_id", "term_id", "closing_date", "opening_date",
+    ]))
+  ) {
+    return null;
+  }
+  const rows = await tx.query<{
+    year_id: string; term_id: string; closing_date: string; opening_date: string;
+  }>("select year_id, term_id, closing_date, opening_date from term_dates");
+  const iso = (value: string) =>
+    /^\d{4}-\d{2}-\d{2}$/.test(value ?? "") ? value : null;
+  const parsed = rows
+    .map((row) => ({
+      yearId: row.year_id,
+      termId: row.term_id,
+      closing: iso(row.closing_date),
+      opening: iso(row.opening_date),
+    }))
+    .filter((row) => row.closing !== null);
+  const intervals = parsed.filter(
+    (row) =>
+      row.opening !== null &&
+      row.opening <= row.closing! &&
+      row.opening <= attendanceDate &&
+      attendanceDate <= row.closing!,
+  );
+  if (intervals.length === 1) {
+    return { yearId: intervals[0].yearId, termId: intervals[0].termId };
+  }
+  if (intervals.length > 1) return null;
+  const upcoming = parsed
+    .filter((row) => row.closing! >= attendanceDate)
+    .sort((a, b) => (a.closing! < b.closing! ? -1 : 1));
+  if (!upcoming.length) return null;
+  const earliest = upcoming[0].closing;
+  const tied = upcoming.filter((row) => row.closing === earliest);
+  if (tied.length !== 1) return null;
+  return { yearId: tied[0].yearId, termId: tied[0].termId };
+}
+
 async function prepareAttendance(
   tx: Sql,
   ctx: PushContext,
@@ -778,8 +854,22 @@ async function prepareAttendance(
   ) {
     return { result: rejected(op, "VALIDATION_FAILED", "Choose a valid attendance date.") };
   }
+  // Older clients (and registers already queued on devices) may omit
+  // yearId/termId, or send them null/empty. Those are derived below
+  // instead of rejecting a safeguarding record outright.
+  const suppliedYearId =
+    typeof data.yearId === "string" && data.yearId ? data.yearId : null;
+  const suppliedTermId =
+    typeof data.termId === "string" && data.termId ? data.termId : null;
   if (op.kind === "upsert") {
-    const invalid = validateDataFields(op, new Set(["gradeId", "streamId", "note"]));
+    const normalized: PushOperation = {
+      ...op,
+      data: { ...data, yearId: suppliedYearId ?? undefined, termId: suppliedTermId ?? undefined },
+    };
+    const invalid = validateDataFields(
+      normalized,
+      new Set(["gradeId", "streamId", "note", "yearId", "termId"]),
+    );
     if (invalid) return { result: rejected(op, "VALIDATION_FAILED", invalid) };
     if (!["present", "absent", "late", "excused"].includes(String(data.status))) {
       return { result: rejected(op, "VALIDATION_FAILED", "Invalid attendance status.") };
@@ -806,10 +896,67 @@ async function prepareAttendance(
       ),
     };
   }
+  // Resolve the register period. A supplied year/term that disagrees
+  // with the term the attendance date falls in (per term_dates closing
+  // dates) is rejected, never silently moved. A missing year/term is
+  // derived from the active profile period, else from the term_dates
+  // row containing the date, so queued registers from older installs
+  // apply instead of stranding.
+  let yearId = suppliedYearId;
+  let termId = suppliedTermId;
   if (op.kind === "upsert") {
+    const dateTerm = await termContainingDate(tx, attendanceDate);
+    if (
+      dateTerm &&
+      ((suppliedYearId && suppliedYearId !== dateTerm.yearId) ||
+        (suppliedTermId && suppliedTermId !== dateTerm.termId))
+    ) {
+      return {
+        result: rejected(
+          op,
+          "VALIDATION_FAILED",
+          "The attendance date does not fall in the selected academic year and term.",
+        ),
+      };
+    }
+    if (!yearId || !termId) {
+      const profileRows = (await tableHasColumns(tx, "school_profile", [
+        "active_year_id", "active_term_id",
+      ]))
+        ? await tx.query<{
+            active_year_id: string | null;
+            active_term_id: string | null;
+          }>("select active_year_id, active_term_id from school_profile where id = 1")
+        : [];
+      const activeYearId = profileRows[0]?.active_year_id || null;
+      const activeTermId = profileRows[0]?.active_term_id || null;
+      // Fill only the missing parts, and only from a candidate pair
+      // that does not contradict a supplied part.
+      const candidates = [
+        { yearId: activeYearId, termId: activeTermId },
+        dateTerm,
+      ];
+      for (const candidate of candidates) {
+        if (!candidate) continue;
+        if (suppliedYearId && candidate.yearId && candidate.yearId !== suppliedYearId) continue;
+        if (suppliedTermId && candidate.termId && candidate.termId !== suppliedTermId) continue;
+        yearId = yearId ?? candidate.yearId;
+        termId = termId ?? candidate.termId;
+        if (yearId && termId) break;
+      }
+    }
+    if (!yearId || !termId) {
+      return {
+        result: rejected(
+          op,
+          "VALIDATION_FAILED",
+          "Choose the academic year and term for this attendance register.",
+        ),
+      };
+    }
     for (const [table, id, label] of [
-      ["academic_years", String(data.yearId), "academic year"],
-      ["terms", String(data.termId), "term"],
+      ["academic_years", yearId, "academic year"],
+      ["terms", termId, "term"],
     ] as const) {
       if (!(await existsRow(tx, table, id))) {
         return { result: rejected(op, "UNKNOWN_REFERENCE", `Choose a valid ${label}.`) };
@@ -821,8 +968,8 @@ async function prepareAttendance(
       ? {
           learnerId,
           attendanceDate,
-          yearId: data.yearId as string,
-          termId: data.termId as string,
+          yearId: yearId as string,
+          termId: termId as string,
           gradeId: learner.grade_id,
           streamId: learner.stream_id,
           status: data.status as string,
@@ -876,6 +1023,261 @@ async function prepareAttendance(
             attendanceDate,
             `1 attendance record ${op.kind === "delete" ? "cleared" : "saved"} via native sync (device ${ctx.deviceId}).`,
           ],
+        );
+      },
+    },
+  };
+}
+
+
+/**
+ * Term notes (attendance summary + conduct/comment) push. Permission
+ * mirrors web `saveTermNote`: admin, or class teacher / DOS of the
+ * learner's stream for that year (`canEditLearner` over the placed
+ * class). Null conduct/comment from older clients normalise to ""
+ * (the stored web shape); days are nullable whole numbers with
+ * present <= expected. Conflict policy is the registry's field_merge.
+ */
+async function prepareTermNote(
+  tx: Sql,
+  ctx: PushContext,
+  op: PushOperation,
+  keyParts: string[],
+  _current: Record<string, unknown> | null,
+): Promise<PrepareOutcome> {
+  const data = op.data ?? {};
+  const [learnerId, yearId, termId] = keyParts;
+  let conduct = "";
+  let comment = "";
+  let daysPresent: number | null = null;
+  let daysExpected: number | null = null;
+  if (op.kind === "upsert") {
+    const normalized: PushOperation = {
+      ...op,
+      data: {
+        ...data,
+        conduct: data.conduct ?? "",
+        comment: data.comment ?? "",
+        daysPresent: data.daysPresent ?? null,
+        daysExpected: data.daysExpected ?? null,
+      },
+    };
+    const invalid = validateDataFields(
+      normalized,
+      new Set(["daysPresent", "daysExpected", "conduct", "comment"]),
+    );
+    if (invalid) return { result: rejected(op, "VALIDATION_FAILED", invalid) };
+    conduct = String(normalized.data!.conduct).trim();
+    comment = String(normalized.data!.comment).trim();
+    for (const [label, value] of [
+      ["Days present", data.daysPresent],
+      ["Days expected", data.daysExpected],
+    ] as const) {
+      if (value === undefined || value === null) continue;
+      if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 366) {
+        return {
+          result: rejected(
+            op,
+            "VALIDATION_FAILED",
+            `${label} must be a whole number from 0 to 366, or left blank.`,
+          ),
+        };
+      }
+    }
+    daysPresent = (data.daysPresent as number | null | undefined) ?? null;
+    daysExpected = (data.daysExpected as number | null | undefined) ?? null;
+    if (daysPresent !== null && daysExpected !== null && daysPresent > daysExpected) {
+      return {
+        result: rejected(
+          op,
+          "VALIDATION_FAILED",
+          "Days present cannot be more than the days expected.",
+        ),
+      };
+    }
+  }
+  const learner = await learnerForMark(tx, learnerId, yearId);
+  if (!learner || learner.status !== "active") {
+    return { result: rejected(op, "UNKNOWN_REFERENCE", "A learner in this list no longer exists.") };
+  }
+  for (const [table, id, label] of [
+    ["academic_years", yearId, "academic year"],
+    ["terms", termId, "term"],
+  ] as const) {
+    if (!(await existsRow(tx, table, id))) {
+      return { result: rejected(op, "UNKNOWN_REFERENCE", `Choose a valid ${label}.`) };
+    }
+  }
+  if (!canEditLearner(ctx.actor, ctx.scope.assignments, learner.streamId)) {
+    return {
+      result: rejected(
+        op,
+        "PERMISSION_DENIED",
+        "Only the class teacher or an admin can record attendance and conduct.",
+      ),
+    };
+  }
+  const finalData =
+    op.kind === "upsert"
+      ? { learnerId, yearId, termId, daysPresent, daysExpected, conduct, comment }
+      : null;
+  return {
+    prepared: {
+      finalData,
+      canViewCurrent: true,
+      scopeOverride: { learnerId, gradeId: learner.gradeId, streamId: learner.streamId },
+      apply: async (applyTx) => {
+        if (op.kind === "delete") {
+          await applyTx.query(
+            "delete from learner_term_notes where learner_id = $1 and year_id = $2 and term_id = $3",
+            [learnerId, yearId, termId],
+          );
+        } else {
+          await applyTx.query(
+            `insert into learner_term_notes (learner_id, year_id, term_id, days_present, days_expected, conduct, comment)
+             values ($1, $2, $3, $4, $5, $6, $7)
+             on conflict (learner_id, year_id, term_id) do update set
+               days_present = excluded.days_present,
+               days_expected = excluded.days_expected,
+               conduct = excluded.conduct, comment = excluded.comment`,
+            [learnerId, yearId, termId, daysPresent, daysExpected, conduct, comment],
+          );
+        }
+      },
+      audit: async (auditTx) => {
+        await auditSchool(
+          auditTx, ctx,
+          op.kind === "delete" ? "term_note_deleted" : "term_note_saved",
+          "learner_term_notes", learnerId,
+          `Term note ${op.kind === "delete" ? "cleared" : "saved"} via native sync (device ${ctx.deviceId}).`,
+        );
+      },
+    },
+  };
+}
+
+/**
+ * Subject remarks push. Permission mirrors web `saveSubjectRemarks`:
+ * mark-entry assignment for that learner/subject (`canEditMark`:
+ * admin, subject/HOD teacher, class teacher, DOS). Conflict visibility
+ * follows the mark-control view flags (`canViewMark`), like marks.
+ * A null remark from older clients normalises to "".
+ */
+async function prepareSubjectRemark(
+  tx: Sql,
+  ctx: PushContext,
+  op: PushOperation,
+  keyParts: string[],
+  _current: Record<string, unknown> | null,
+): Promise<PrepareOutcome> {
+  const data = op.data ?? {};
+  const [learnerId, subjectId, yearId, termId] = keyParts;
+  let remark = "";
+  if (op.kind === "upsert") {
+    const normalized: PushOperation = {
+      ...op,
+      data: { ...data, remark: data.remark ?? "" },
+    };
+    const invalid = validateDataFields(normalized, new Set(["remark"]));
+    if (invalid) return { result: rejected(op, "VALIDATION_FAILED", invalid) };
+    remark = String(normalized.data!.remark).trim();
+    if (remark.length > 600) {
+      return { result: rejected(op, "VALIDATION_FAILED", "Remarks are limited to 600 characters.") };
+    }
+  }
+  const learner = await learnerForMark(tx, learnerId, yearId);
+  if (!learner || learner.status !== "active") {
+    return { result: rejected(op, "UNKNOWN_REFERENCE", "A learner in this list no longer exists.") };
+  }
+  for (const [table, id, label] of [
+    ["subjects", subjectId, "subject"],
+    ["academic_years", yearId, "academic year"],
+    ["terms", termId, "term"],
+  ] as const) {
+    if (!(await existsRow(tx, table, id))) {
+      return { result: rejected(op, "UNKNOWN_REFERENCE", `Choose a valid ${label}.`) };
+    }
+  }
+  if (!canEditMark(ctx.actor, ctx.scope.assignments, learner, subjectId)) {
+    return {
+      result: rejected(
+        op,
+        "PERMISSION_DENIED",
+        "You are not assigned to write a remark for this learner and subject.",
+      ),
+    };
+  }
+  // View-flag visibility for a conflict's server row, mirroring marks:
+  // any exam control for the period carries the same view flags shape;
+  // a missing row resolves to the open online default.
+  type RemarkControlRow = MarkControlRow & {
+    admins_can_view_marks?: boolean;
+    subject_teachers_can_view_marks?: boolean;
+    class_teachers_can_view_marks?: boolean;
+  };
+  const controlRows: RemarkControlRow[] = (await tableHasColumns(tx, "mark_controls", [
+    "admins_can_view_marks", "subject_teachers_can_view_marks",
+    "class_teachers_can_view_marks",
+  ]))
+    ? await tx.query<RemarkControlRow>(
+        `select entry_allowed, edit_allowed, reason, deadline_at::text as deadline_at,
+                admins_can_enter, subject_teachers_can_enter, class_teachers_can_enter,
+                class_teachers_all_subjects, admins_can_edit_locked,
+                subject_teachers_can_edit_locked, class_teachers_can_edit_locked,
+                admins_can_view_marks, subject_teachers_can_view_marks,
+                class_teachers_can_view_marks
+           from mark_controls where year_id = $1 and term_id = $2 limit 1`,
+        [yearId, termId],
+      )
+    : [];
+  const { control } = resolveMarkControl(
+    controlRows[0],
+    { yearId, termId, examId: "" },
+    ctx.nowMs,
+  );
+  // resolveMarkControl does not carry the view flags; set them from the
+  // saved row (absent row/flags = open, the online default).
+  control.adminsCanViewMarks = controlRows[0]?.admins_can_view_marks;
+  control.subjectTeachersCanViewMarks = controlRows[0]?.subject_teachers_can_view_marks;
+  control.classTeachersCanViewMarks = controlRows[0]?.class_teachers_can_view_marks;
+  const canViewCurrent = canViewMark(
+    ctx.actor,
+    ctx.scope.assignments,
+    {
+      learnerId, subjectId, examId: "", score: 0, yearId, termId,
+      gradeId: learner.gradeId, streamId: learner.streamId,
+    },
+    control,
+  );
+  const finalData =
+    op.kind === "upsert" ? { learnerId, subjectId, yearId, termId, remark } : null;
+  return {
+    prepared: {
+      finalData,
+      canViewCurrent,
+      scopeOverride: { learnerId, gradeId: learner.gradeId, streamId: learner.streamId },
+      apply: async (applyTx) => {
+        if (op.kind === "delete") {
+          await applyTx.query(
+            "delete from subject_remarks where learner_id = $1 and subject_id = $2 and year_id = $3 and term_id = $4",
+            [learnerId, subjectId, yearId, termId],
+          );
+        } else {
+          await applyTx.query(
+            `insert into subject_remarks (learner_id, subject_id, year_id, term_id, remark)
+             values ($1, $2, $3, $4, $5)
+             on conflict (learner_id, subject_id, year_id, term_id)
+             do update set remark = excluded.remark`,
+            [learnerId, subjectId, yearId, termId, remark],
+          );
+        }
+      },
+      audit: async (auditTx) => {
+        await auditSchool(
+          auditTx, ctx,
+          op.kind === "delete" ? "subject_remark_deleted" : "subject_remark_saved",
+          "subject_remarks", learnerId,
+          `Subject remark ${op.kind === "delete" ? "cleared" : "saved"} via native sync (device ${ctx.deviceId}).`,
         );
       },
     },
@@ -2446,7 +2848,14 @@ async function tryFieldMerge(
     };
     return canonicalRowData(op.entity, merged);
   }
-  if (op.entity !== "daily_attendance" && op.entity !== "learners") return null;
+  if (
+    op.entity !== "daily_attendance" &&
+    op.entity !== "learners" &&
+    op.entity !== "term_notes" &&
+    op.entity !== "subject_remarks"
+  ) {
+    return null;
+  }
   const base = await baseSnapshot(tx, op.entity, op.key, op.baseVersion);
   if (!base) return null;
   const fields = Object.keys(current);
@@ -2461,7 +2870,7 @@ async function tryFieldMerge(
   if (op.entity === "daily_attendance") {
     // Present vs absent is a safeguarding fact: only the note may merge.
     if (!clientChanged.every((field) => field === "note")) return null;
-  } else {
+  } else if (op.entity === "learners") {
     // Learner identity never merges: an identity change that disagrees with
     // the server is an explicit conflict.
     for (const field of LEARNER_IDENTITY_FIELDS) {
@@ -2675,6 +3084,10 @@ async function evaluateOperation(
         ? await prepareAttendance(tx, ctx, op, keyParts, current)
         : op.entity === "guardian_contacts"
           ? await prepareGuardianContact(tx, ctx, op, keyParts, current)
+          : op.entity === "term_notes"
+            ? await prepareTermNote(tx, ctx, op, keyParts, current)
+            : op.entity === "subject_remarks"
+              ? await prepareSubjectRemark(tx, ctx, op, keyParts, current)
           : op.entity === "homework_tasks"
             ? await prepareHomeworkTask(tx, ctx, op, keyParts, current)
             : op.entity === "homework_progress"
