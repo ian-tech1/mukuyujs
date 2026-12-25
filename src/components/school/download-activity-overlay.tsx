@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { SchoolLogo } from "@/components/school/logo";
 import { PortalLoadingBackdrop } from "@/components/school/portal-loading-backdrop";
+import { prefetchPdfLibraries } from "@/lib/school/download-file";
 
 const DOWNLOAD_LABEL = /\b(download|export)\b/i;
 
@@ -12,9 +13,11 @@ export function DownloadActivityOverlay() {
   useEffect(() => {
     let dismissTimer = 0;
     let safetyTimer = 0;
+    let showTimer = 0;
     const dismiss = () => {
       window.clearTimeout(dismissTimer);
       window.clearTimeout(safetyTimer);
+      window.clearTimeout(showTimer);
       labelRef.current = "";
       setLabel("");
     };
@@ -24,8 +27,13 @@ export function DownloadActivityOverlay() {
       window.clearTimeout(safetyTimer);
       setActivityView(document.documentElement.dataset.portalActivityView || "overview");
       labelRef.current = nextLabel.trim() || "Preparing your download";
-      setLabel(labelRef.current);
-      safetyTimer = window.setTimeout(dismiss, 12000);
+      // Only show if preparation actually takes a moment — instant
+      // downloads must not flash a full-screen overlay (felt slow).
+      window.clearTimeout(showTimer);
+      showTimer = window.setTimeout(() => setLabel(labelRef.current), 350);
+      // Never linger: most downloads dispatch mukuyu-download-ready, and
+      // even if one forgets, clear within 4s instead of 12s.
+      safetyTimer = window.setTimeout(dismiss, 4000);
     };
 
     const onDocumentClick = (event: MouseEvent) => {
@@ -38,7 +46,7 @@ export function DownloadActivityOverlay() {
         if (!downloadLink.hasAttribute("download") && !DOWNLOAD_LABEL.test(linkLabel)) return;
         if (!labelRef.current) start(linkLabel || "Preparing your download");
         window.clearTimeout(safetyTimer);
-        dismissTimer = window.setTimeout(dismiss, 900);
+        dismissTimer = window.setTimeout(dismiss, 300);
         return;
       }
 
@@ -51,17 +59,31 @@ export function DownloadActivityOverlay() {
     const onDownloadReady = () => {
       if (labelRef.current) {
         window.clearTimeout(dismissTimer);
-        dismissTimer = window.setTimeout(dismiss, 500);
+        dismissTimer = window.setTimeout(dismiss, 250);
       }
     };
 
+    const onIntent = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const el = target.closest("button, a[download]");
+      const label = el?.getAttribute("aria-label") || el?.textContent || "";
+      if (el && DOWNLOAD_LABEL.test(label)) prefetchPdfLibraries();
+    };
+    document.addEventListener("pointerover", onIntent, true);
+    document.addEventListener("focusin", onIntent, true);
+    document.addEventListener("touchstart", onIntent, { capture: true, passive: true });
     document.addEventListener("click", onDocumentClick, true);
     window.addEventListener("mukuyu-download-ready", onDownloadReady);
     return () => {
+      document.removeEventListener("pointerover", onIntent, true);
+      document.removeEventListener("focusin", onIntent, true);
+      document.removeEventListener("touchstart", onIntent, true);
       document.removeEventListener("click", onDocumentClick, true);
       window.removeEventListener("mukuyu-download-ready", onDownloadReady);
       window.clearTimeout(dismissTimer);
       window.clearTimeout(safetyTimer);
+      window.clearTimeout(showTimer);
     };
   }, []);
 

@@ -19,6 +19,7 @@ import {
   uploadSchoolDocument,
 } from "@/lib/school/api";
 import { isAdmin } from "@/lib/school/model";
+import { saveBlobDownload } from "@/lib/school/download-file";
 
 /**
  * Documents tab (rebuild tranche C module, web UI): list / upload /
@@ -243,21 +244,21 @@ export function DocumentsView({ ws, flash }: Gate) {
     }
   }
 
+  const blobCache = useRef(new Map<string, Blob>());
   async function fetchBlob(document: SchoolDocument): Promise<Blob> {
+    const cached = blobCache.current.get(document.id);
+    if (cached) return cached;
     const result = await downloadSchoolDocument({ data: { id: document.id } });
-    return base64ToBlob(result.contentBase64, result.document.mimeType);
+    const blob = base64ToBlob(result.contentBase64, result.document.mimeType);
+    blobCache.current.set(document.id, blob);
+    return blob;
   }
 
   async function onDownload(document: SchoolDocument) {
     setBusyId(document.id);
     try {
       const blob = await fetchBlob(document);
-      const url = URL.createObjectURL(blob);
-      const link = window.document.createElement("a");
-      link.href = url;
-      link.download = document.filename;
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 0);
+      saveBlobDownload(blob, document.filename);
     } catch (error) {
       flash(errText(error), true);
     } finally {
