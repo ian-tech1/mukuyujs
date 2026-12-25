@@ -4,6 +4,7 @@ import { getSql, type Sql } from "@/lib/db";
 import { requireActor } from "@/lib/school/api";
 import { isTrueSuper } from "@/lib/school/actor";
 import { bannerSvg, greetingFor, nairobiDateISO, normalizeHolidaySettings, occasionOn, type HolidaySettings } from "@/lib/school/holiday-wishes";
+import { captureRowAfterWrite, captureRowsAfterWrite, withSyncCapture } from "@/lib/school/domain/capture";
 
 async function loadSettings(sql:Sql):Promise<HolidaySettings>{
  const rows=await sql<{settings:unknown}>`select settings from holiday_wishes_settings where id=1`;
@@ -47,9 +48,12 @@ export async function runHolidayWishes(sql:Sql,now=new Date()){
    const claim=await sql<{user_id:string}>`insert into holiday_wish_deliveries(occasion_key,occasion_year,user_id,channel)
     values(${occasion.key},${year},${u.id},'portal') on conflict do nothing returning user_id`;
    if(claim.length){const id=`ntf_${randomBytes(9).toString("hex")}`;
-    await sql`insert into notifications(id,from_user,to_user,title,body,kind,scope_label)
-     values(${id},${u.id},${u.id},${g.title},${g.body},'notification',${"Holiday wishes · "+occasion.name})`;
-    await sql`insert into notification_recipients(notification_id,user_id) values(${id},${u.id}) on conflict do nothing`;
+    await withSyncCapture(sql,async(tx,capture)=>{
+     await tx`insert into notifications(id,from_user,to_user,title,body,kind,scope_label)
+      values(${id},${u.id},${u.id},${g.title},${g.body},'notification',${"Holiday wishes · "+occasion.name})`;
+     const inserted=await tx<{user_id:string}>`insert into notification_recipients(notification_id,user_id) values(${id},${u.id}) on conflict do nothing returning user_id`;
+     await captureRowAfterWrite(tx,capture,"notifications",[id],{actorId:u.id,origin:"web"});
+     await captureRowsAfterWrite(tx,capture,"notification_recipients",inserted.map(r=>[id,r.user_id]),{actorId:u.id,origin:"web"});});
     portal++;}}
   if(settings.emailEnabled&&u.email?.includes("@")){
    const claim=await sql<{user_id:string}>`insert into holiday_wish_deliveries(occasion_key,occasion_year,user_id,channel,status)
