@@ -28,3 +28,14 @@ parent account, Notifications & newsletters, Update contact details)
 are now large extra-bold rectangles, each surrounded by a thick red
 border (`border-4 border-red-600`), in a 2-column grid on phones
 (4 across on desktop) so none is cut off. Active tab stays navy.
+
+## Fast tab response (2026-12-25)
+
+Tabs and quick-action cards now open on `pointerdown` (touch press)
+instead of waiting for the full click, with `touch-manipulation`
+(no tap delay), no hover-lift transition, and an instant pressed
+scale. Visited panels stay mounted but hidden, so switching back —
+especially to the heavy Calendar — is instant with no remount, and
+typed form details are kept. Notifications are prefetched in the
+background shortly after the dashboard loads, so the Notifications
+tab opens with notices already there instead of fetching on tap.
