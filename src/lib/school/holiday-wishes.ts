@@ -65,7 +65,7 @@ export function holidayCountdown(now=new Date(),custom:HolidayOccasion[]=[]){
  return{today,next:{...target,atISO:new Date(at).toISOString(),inMs:Math.max(0,at-now.getTime()),countdown:formatCountdown(at-now.getTime())},send:nextSendSlot(now)};}
 export function previewHolidayGreeting(occasion:HolidayOccasion,name="Ian Muhandichi",role="super_admin",school?:string|null,motto?:string|null){
  const g=greetingFor(occasion,name,role,school,motto);const schoolName=resolveSchoolName(school);
- return{subject:g.title,title:g.title,school:schoolName,motto:(motto??"").trim()||DEFAULT_SCHOOL_MOTTO,body:`${g.body}\n\n— ${SYSTEM_SENDER_NAME}\n\n${emailFooter(schoolName)}`,from:`${SYSTEM_SENDER_NAME} <no-reply@…>`,
+ return{subject:g.title,title:g.title,school:schoolName,motto:(motto??"").trim()||DEFAULT_SCHOOL_MOTTO,body:`${g.body}\n\n— ${SYSTEM_SENDER_NAME}\n\n${emailFooter(schoolName)}`,from:`${schoolName} <no-reply@…>`,
   portalScope:`${SYSTEM_SENDER_NAME} · Holiday wishes · ${occasion.name}`,emoji:occasion.emoji,headline:occasion.headline,colors:occasion.colors};}
 export type HolidayDeliveryRow={occasion_key:string;occasion_year:number;channel:string;status:string;slot:number;detail?:string;created_at?:string;full_name?:string;email?:string;role?:string};
 export function summarizeDeliveries(rows:HolidayDeliveryRow[]){

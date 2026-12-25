@@ -25,7 +25,7 @@ import { resolveSubjectHeader } from "@/lib/school/subject-header";
 import { reportCardColors } from "@/lib/school/report-card-presentation";
 import { DEFAULT_REPORT_BACKUP_DOMAIN, DEFAULT_REPORT_PRIMARY_DOMAIN, normalizeReportDomain, reportLinksEmailText } from "@/lib/school/report-link";
 import { sendSchoolBackupEmail } from "@/lib/school/backup-email";
-import { emailFooter, resolveSchoolName, withEmailFooter } from "@/lib/school/email-footer";
+import { emailFooter, emailFromHeader, resolveSchoolName, withEmailFooter } from "@/lib/school/email-footer";
 import { MAX_EXPANDED_BACKUP_JSON_BYTES, MAX_GZIPPED_BACKUP_BASE64_CHARS, MAX_GZIPPED_BACKUP_BYTES, MAX_WEB_BACKUP_JSON_BYTES } from "@/lib/school/backup-format";
 import { isValidSchoolAppIconDataUrl } from "@/lib/school/app-icon";
 import { nextQrFeedbackStatus } from "@/lib/school/qr-feedback-status";
@@ -2115,7 +2115,7 @@ export const submitQrParentFeedback = createServerFn({ method: "POST" })
       const teacherRows = await sql<{ email: string; fullName: string }>`select email,full_name as "fullName" from users where id = any(${teacherIds}::text[]) and active=true and coalesce(trim(email),'')<>''`;
       for (const teacher of teacherRows) {
         try {
-          const response = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ from: process.env.EMAIL_FROM, to: [teacher.email], subject: `Parent message about ${learner.fullName}`, text: withEmailFooter(`Dear ${teacher.fullName},\n\nA parent has sent a message about ${learner.fullName} (${learner.gradeName} · ${learner.streamName}). Sign in to the Mukuyu school portal and open the Parents Feedback tab to read and respond.\n\nParent: ${parentName}${email ? `\nReply email: ${email}` : ""}\n\n${message}\n\nThis notification contains confidential learner information. Please handle it securely.`, await schoolDisplayName(sql)) }) });
+          const response = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ from: emailFromHeader(await schoolDisplayName(sql), process.env.EMAIL_FROM), to: [teacher.email], subject: `Parent message about ${learner.fullName}`, text: withEmailFooter(`Dear ${teacher.fullName},\n\nA parent has sent a message about ${learner.fullName} (${learner.gradeName} · ${learner.streamName}). Sign in to the Mukuyu school portal and open the Parents Feedback tab to read and respond.\n\nParent: ${parentName}${email ? `\nReply email: ${email}` : ""}\n\n${message}\n\nThis notification contains confidential learner information. Please handle it securely.`, await schoolDisplayName(sql)) }) });
           if (response.ok) teacherEmailsSent += 1;
         } catch { /* Inbox persistence remains authoritative when email is unavailable. */ }
       }
@@ -2123,7 +2123,7 @@ export const submitQrParentFeedback = createServerFn({ method: "POST" })
     let autoReplySent = false;
     if (settings.autoreply_enabled && email && process.env.RESEND_API_KEY && process.env.EMAIL_FROM) {
       try {
-        const response = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ from: process.env.EMAIL_FROM, to: [email], subject: `We received your message about ${learner.fullName}`, text: withEmailFooter(`Dear ${parentName},\n\nThank you for contacting the school. Your message about ${learner.fullName} (${learner.gradeName} ${learner.streamName}) has been received by the school. A member of staff will follow up if needed.\n\nPlease do not reply with sensitive information.`, await schoolDisplayName(sql)) }) });
+        const response = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ from: emailFromHeader(await schoolDisplayName(sql), process.env.EMAIL_FROM), to: [email], subject: `We received your message about ${learner.fullName}`, text: withEmailFooter(`Dear ${parentName},\n\nThank you for contacting the school. Your message about ${learner.fullName} (${learner.gradeName} ${learner.streamName}) has been received by the school. A member of staff will follow up if needed.\n\nPlease do not reply with sensitive information.`, await schoolDisplayName(sql)) }) });
         autoReplySent = response.ok;
       } catch { autoReplySent = false; }
     }
@@ -2167,7 +2167,7 @@ export const replyQrParentFeedback = createServerFn({ method: "POST" })
     let emailSent = false;
     if (row.email && process.env.RESEND_API_KEY && process.env.EMAIL_FROM) {
       try {
-        const response = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ from: process.env.EMAIL_FROM, to: [row.email], subject: `Reply from the school about ${row.learnerName}`, text: withEmailFooter(`Dear ${row.parentName},\n\n${reply}\n\nSchool office`, await schoolDisplayName(sql)) }) });
+        const response = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ from: emailFromHeader(await schoolDisplayName(sql), process.env.EMAIL_FROM), to: [row.email], subject: `Reply from the school about ${row.learnerName}`, text: withEmailFooter(`Dear ${row.parentName},\n\n${reply}\n\nSchool office`, await schoolDisplayName(sql)) }) });
         emailSent = response.ok;
       } catch { emailSent = false; }
     }
@@ -3180,9 +3180,11 @@ async function currentSchoolName() {
 
 async function sendEmail(to: string, subject: string, body: string, attachments: EmailAttachment[] = []) {
   const apiKey = process.env.RESEND_API_KEY;
-  const from = process.env.EMAIL_FROM || "Mukuyu School Portal <no-reply@mukuyujss.lovie.me>";
-  // Ian's rule: every email ends with the set school name + mukuyujs.schoolportal.eu.cc.
-  body = withEmailFooter(body, await currentSchoolName());
+  const schoolName = await currentSchoolName();
+  // Ian's rule: From display name = set school name (not SYSTEM AUTOMATIC
+  // NOTIFICATIONS), and every email ends with that name + mukuyujs.schoolportal.eu.cc.
+  const from = emailFromHeader(schoolName, process.env.EMAIL_FROM);
+  body = withEmailFooter(body, schoolName);
   if (!apiKey) return { sent: false, reason: "No email service configured (set RESEND_API_KEY)" };
   try {
     const res = await fetch("https://api.resend.com/emails", {
