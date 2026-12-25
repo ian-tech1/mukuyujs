@@ -3,7 +3,6 @@ import { spreadsheetCsvCell } from "@/lib/school/csv";
 import { BookOpen, ArrowRight } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { SchoolIntelligenceCenter } from "@/components/school/school-intelligence-center";
-import { HolidayCalendar } from "@/components/school/holiday-calendar";
 import { todayTomorrowHoliday } from "@/lib/school/holiday-wishes";
 import { PeriodBar } from "@/components/school/period-bar";
 import { useSchoolPeriod } from "@/components/school/use-school-period";
@@ -391,7 +390,6 @@ export function DashboardView({ ws: sourceWs, refresh, flash, beginActivity, unr
           return `${dateStr} · ${timeStr} · ${roleLine(ws.me.role)} · ${ws.profile.name}`;
         })()}</p>
       </header>
-      <HolidayCalendar schoolName={ws.profile.name} motto={ws.profile.motto} />
       {ws.me.role === "teacher" ? <TeacherWorkspace ws={sourceWs} onOpenView={onOpenView} /> : null}
       <section className="grid gap-3 sm:grid-cols-2" aria-label="School communications">
         <button type="button" className="flex min-h-24 items-center justify-between gap-3 rounded-2xl border border-info/20 bg-card p-4 text-left shadow-card transition hover:border-info/50 hover:bg-info/5" onClick={() => onOpenView?.("notifications")}>
