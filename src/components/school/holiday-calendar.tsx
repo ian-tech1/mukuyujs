@@ -6,6 +6,10 @@ import {
   shiftCalendarYear, todayTomorrowHoliday, upcomingOccasions,
 } from "@/lib/school/holiday-wishes";
 import { resolveSchoolName } from "@/lib/school/email-footer";
+import {
+  TERM_LEVEL_LABEL, formatTermDate, termEventsForYear, termEventsInMonth,
+  termEventsOn, termPeriodsForYear, termStatusOn, termYear,
+} from "@/lib/school/term-dates";
 
 // Colourful holidays & events calendar for everyone (super admin, admin,
 // teacher, parent, student): month + year shifting, month/year pickers,
@@ -40,6 +44,12 @@ export function HolidayCalendar({ schoolName, motto }: { schoolName?: string | n
   const monthHolidays = occasionsInMonth(y, m);
   const counts = holidayCountsByMonth(y);
   const selectedOccasion = occ.find((o) => `${y}-${String(o.month).padStart(2, "0")}-${String(o.day).padStart(2, "0")}` === selected) ?? null;
+  const termInfo = termYear(y);
+  const monthTermEvents = termEventsInMonth(y, m);
+  const termByDay = new Map<number, string[]>();
+  for (const e of monthTermEvents) termByDay.set(Number(e.dateISO.slice(8)), [...(termByDay.get(Number(e.dateISO.slice(8))) ?? []), e.label]);
+  const selectedTermEvents = termEventsOn(selected);
+  const juniorNow = termStatusOn(today, "junior"), seniorNow = termStatusOn(today, "senior");
   const go = (next: string) => { setYm(next); setSelected(`${next}-01`); };
   const navBtn = "rounded-full bg-white/90 px-3 py-1.5 text-sm font-bold text-navy shadow transition hover:bg-white focus:outline-none focus:ring-2 focus:ring-amber-300";
   const dlBtn = "rounded-full px-3 py-1.5 text-sm font-bold text-white shadow transition hover:brightness-110 focus:outline-none focus:ring-2 focus:ring-amber-300";
@@ -73,6 +83,8 @@ export function HolidayCalendar({ schoolName, motto }: { schoolName?: string | n
         doc.rect(x, yy, cw - 1, ch - 1, "F");
         doc.setFontSize(13); doc.text(String(d), x + 3, yy + 7);
         if (o) { doc.setFontSize(6.5); doc.text(doc.splitTextToSize(o.name, cw - 4), x + 2, yy + 12); }
+        const te = termEventsForYear(y).filter((e) => e.dateISO === iso);
+        if (te.length) { doc.setFontSize(5.5); doc.setTextColor(o ? 255 : 185, o ? 255 : 28, o ? 255 : 28); doc.text(doc.splitTextToSize(te.map((e) => e.label.replace(/^\S+ /, "")).join(" · "), cw - 4).slice(0, 2), x + 2, yy + (o ? 17 : 12)); }
       }
       doc.setTextColor(23, 37, 84); doc.setFontSize(9);
       doc.text(`${name} · https://mukuyujs.schoolportal.eu.cc`, 105, 288, { align: "center" });
@@ -91,7 +103,7 @@ export function HolidayCalendar({ schoolName, motto }: { schoolName?: string | n
               : tt.next ? `Next: ${tt.next.occasion.emoji} ${tt.next.occasion.name} — ${tt.next.label} (${tt.next.dateISO})` : ""}
           </span>
         </div>
-        <p className="mt-1 text-sm text-white/90">Wishes are sent automatically twice on each holiday (05:30 &amp; 17:30) from SYSTEM AUTOMATIC NOTIFICATIONS. Muslim holidays (Ramadan, Eid al-Fitr, Eid al-Adha, Mawlid, Islamic New Year) are included; moon-sighting may shift a day.</p>
+        <p className="mt-1 text-sm text-white/90">Wishes are sent automatically twice on each holiday (05:30 &amp; 17:30) from SYSTEM AUTOMATIC NOTIFICATIONS. Muslim holidays (Ramadan, Eid al-Fitr, Eid al-Adha, Mawlid, Islamic New Year) are included; moon-sighting may shift a day. 🏫 Kenya Ministry of Education term dates (junior &amp; senior) are marked on the calendar for every year published.</p>
         {/* Month + year shifting, filling the space with big clear buttons */}
         <div className="mt-3 flex flex-wrap items-center justify-center gap-2" aria-label="Calendar navigation">
           <button type="button" className={navBtn} onClick={() => go(shiftCalendarYear(ym, -1))} aria-label="Previous year">« {y - 1}</button>
@@ -157,10 +169,11 @@ export function HolidayCalendar({ schoolName, motto }: { schoolName?: string | n
                 const o = byDay.get(d), iso = `${ym}-${String(d).padStart(2, "0")}`;
                 const weekend = [0, 6].includes(new Date(Date.UTC(y, m - 1, d)).getUTCDay());
                 return (
-                  <button key={d} type="button" title={o?.name} onClick={() => setSelected(iso)} aria-pressed={selected === iso}
+                  <button key={d} type="button" title={[o?.name, ...(termByDay.get(d) ?? [])].filter(Boolean).join(" · ") || undefined} onClick={() => setSelected(iso)} aria-pressed={selected === iso}
                     className={`min-h-14 rounded-lg px-1 py-2 font-bold transition hover:brightness-105 ${selected === iso ? "ring-4 ring-amber-400 " : ""}${iso === today ? "bg-red-600 text-white shadow" : o ? "text-white shadow" : weekend ? "bg-red-50 text-red-700" : "bg-paper text-navy"}`}
                     style={o && iso !== today ? { background: `linear-gradient(135deg,${o.colors[0]},${o.colors[1]})` } : undefined}>
                     {d}{o ? <span className="block text-[10px] leading-tight">{o.emoji} {o.name}</span> : null}
+                    {(termByDay.get(d) ?? []).map((label) => <span key={label} className={`block text-[10px] font-bold leading-tight ${o || iso === today ? "text-amber-200" : "text-red-700"}`}>{label}</span>)}
                   </button>
                 );
               })}
@@ -174,8 +187,13 @@ export function HolidayCalendar({ schoolName, motto }: { schoolName?: string | n
               ) : (
                 <p className="text-sm text-navy"><strong>{selected}</strong> — no holiday this day. Tap a coloured day to see its holiday.</p>
               )}
+              {selectedTermEvents.length ? (
+                <p className="mt-2 border-t border-amber-300 pt-2 text-sm text-navy">
+                  {selectedTermEvents.map((e) => <span key={e.label} className="block"><strong className="text-red-700">{e.label}</strong> · {TERM_LEVEL_LABEL[e.period.level]}<br /><span className="text-muted">{formatTermDate(e.period.start)} → {formatTermDate(e.period.end)} ({e.period.duration})</span></span>)}
+                </p>
+              ) : null}
             </div>
-            <h3 className="mt-3 font-serif text-lg font-bold text-navy">🎉 Holidays in {calendarMonthLabel(ym)}</h3>
+            <h3 className="mt-3 font-serif text-lg font-bold text-navy">🎉 Holidays &amp; 🏫 term dates in {calendarMonthLabel(ym)}</h3>
             {monthHolidays.length ? (
               <ul className="mt-1 space-y-1.5">
                 {monthHolidays.map(({ occasion: o, dateISO }) => (
@@ -188,6 +206,17 @@ export function HolidayCalendar({ schoolName, motto }: { schoolName?: string | n
                 ))}
               </ul>
             ) : <p className="mt-1 rounded-xl bg-paper px-3 py-2 text-sm text-muted">No holiday in {calendarMonthLabel(ym)} — use Next month › or the year strip above.</p>}
+            {monthTermEvents.length ? (
+              <ul className="mt-2 space-y-1.5">
+                {monthTermEvents.map((e) => (
+                  <li key={e.label + e.dateISO}>
+                    <button type="button" onClick={() => setSelected(e.dateISO)} className="flex w-full items-center justify-between rounded-xl bg-navy px-3 py-2 text-left font-bold text-white shadow transition hover:brightness-125">
+                      <span>{e.label}</span><span>{e.dateISO}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
           </div>
           <div>
             <h3 className="font-serif text-lg font-bold text-navy">⏳ Coming holidays</h3>
@@ -208,10 +237,46 @@ export function HolidayCalendar({ schoolName, motto }: { schoolName?: string | n
               <span className="rounded-full px-2.5 py-1 text-white" style={{ background: "linear-gradient(90deg,#14532d,#b91c1c)" }}>🎉 Holiday</span>
               <span className="rounded-full bg-red-50 px-2.5 py-1 text-red-700 ring-1 ring-red-300">Weekend</span>
               <span className="rounded-full bg-paper px-2.5 py-1 text-navy ring-1 ring-line">School day</span>
+              <span className="rounded-full bg-navy px-2.5 py-1 text-white">🏫 Term opens/closes</span>
+            </div>
+            <div className="mt-3 rounded-xl border-2 border-navy/20 bg-paper p-3" aria-label="School term now">
+              <h3 className="font-serif text-lg font-bold text-navy">🏫 School term now</h3>
+              {([["junior", juniorNow], ["senior", seniorNow]] as const).map(([level, st]) => (
+                <p key={level} className="mt-1 text-sm text-navy">
+                  <strong>{level === "junior" ? "Junior" : "Senior"}:</strong>{" "}
+                  {st.current ? <>{st.current.emoji} <strong className="text-red-700">{st.current.label}</strong> until {formatTermDate(st.current.end)}</> : "—"}
+                  {st.next ? <> · next: {st.next.label} {formatTermDate(st.next.start)}</> : null}
+                </p>
+              ))}
             </div>
             <p className="mt-3 text-center text-sm font-bold text-navy">{name} · mukuyujs.schoolportal.eu.cc</p>
           </div>
         </div>
+        {termInfo ? (
+          <div className="mt-4" aria-label={`Kenya term dates ${y}`}>
+            <h3 className="text-center font-serif text-xl font-bold text-red-700">🏫 Kenya school term dates {y}</h3>
+            <p className="mx-auto mt-1 max-w-3xl text-center text-xs text-muted">{termInfo.source}</p>
+            <div className="mt-3 grid gap-4 lg:grid-cols-2">
+              {(["junior", "senior"] as const).map((level) => (
+                <div key={level} className="overflow-hidden rounded-xl border-2 border-navy/20">
+                  <p className="bg-navy px-3 py-2 font-bold text-white">{level === "junior" ? "🧒" : "🎓"} {TERM_LEVEL_LABEL[level]}</p>
+                  <table className="w-full text-left text-sm">
+                    <thead><tr className="bg-amber-100 text-navy"><th className="px-3 py-1.5">Period</th><th className="px-3 py-1.5">Opens</th><th className="px-3 py-1.5">Closes</th><th className="px-3 py-1.5">Length</th></tr></thead>
+                    <tbody>
+                      {termPeriodsForYear(y, level).map((p) => (
+                        <tr key={p.level + p.key} className={p.kind === "term" ? "bg-emerald-50 font-bold text-navy" : "text-navy"}>
+                          <td className="px-3 py-1.5">{p.emoji} {p.label}</td><td className="px-3 py-1.5">{formatTermDate(p.start)}</td><td className="px-3 py-1.5">{formatTermDate(p.end)}</td><td className="px-3 py-1.5">{p.duration}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <p className="mt-4 rounded-xl bg-paper px-3 py-2 text-center text-sm text-muted">🏫 Kenya term dates for {y} have not been published by the Ministry of Education yet — holidays above still apply. They will appear here automatically once added.</p>
+        )}
         {/* Bottom month/year shifting — no empty space left below the calendar */}
         <div className="mt-4 flex flex-wrap items-center justify-center gap-2 border-t-2 border-dashed border-amber-300 pt-3" aria-label="More calendar navigation">
           <button type="button" className="rounded-full bg-navy px-4 py-2 text-sm font-bold text-white shadow" onClick={() => go(shiftCalendarYear(ym, -1))}>« Previous year</button>
