@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Gate } from "@/components/school/gate";
 import { btnClass, btnGhost, inputClass } from "@/components/school/gate";
 import { errText } from "@/components/school/error-text";
@@ -21,6 +21,24 @@ import { isValidSchoolAppIconDataUrl, MAX_SCHOOL_APP_ICON_BYTES } from "@/lib/sc
 import { isNativeAndroidApp, publishPwaInstallPromptSetting } from "@/lib/pwa-install";
 import { DEFAULT_REPORT_CARD_COLORS, defaultReportLevelColors, reportCardColors, reportLevelColorMap } from "@/lib/school/report-card-presentation";
 import { DEFAULT_REPORT_BACKUP_DOMAIN, DEFAULT_REPORT_PRIMARY_DOMAIN } from "@/lib/school/report-link";
+
+/** Mount heavy Settings cards only when scrolled near: Settings previously
+ * mounted ~20 cards at once, each firing its own API load, which hung phones. */
+function LazyCard({ label, children }: { label: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    if (show) return;
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") { setShow(true); return; }
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) { setShow(true); io.disconnect(); }
+    }, { rootMargin: "800px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [show]);
+  return <div ref={ref} style={{ contentVisibility: "auto" }}>{show ? children : <section className="rounded-xl border border-line bg-card p-4 text-sm text-muted" aria-label={`${label} loading`}>Loading {label}…</section>}</div>;
+}
 
 export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChange }: Gate) {
   const canDownloadParentDetails = canActorAccess(ws.roleAccess, ws.me, "parentDetails", "download");
@@ -53,17 +71,17 @@ export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChang
       </section> : null}
       {canDownloadParentDetails ? <ParentContactsExportCard flash={flash} /> : null}
       {ws.me.role === "super_admin" ? <RoleAccessCard policy={ws.roleAccess} staff={ws.staff} refresh={refresh} flash={flash} /> : null}
-      {ws.me.role === "super_admin" ? <ParentLoginAuditCard flash={flash} /> : null}
-      {ws.me.role === "super_admin" ? <DesktopSyncAdminCard flash={flash} /> : null}
-      {ws.me.role === "super_admin" ? <NativeSyncAdminCard flash={flash} staff={ws.staff} /> : null}
-      {ws.me.role === "super_admin" ? <HolidayWishesCard flash={flash} schoolName={ws.profile.name} motto={ws.profile.motto} /> : null}
+      {ws.me.role === "super_admin" ? <LazyCard label="Parent logins"><ParentLoginAuditCard flash={flash} /></LazyCard> : null}
+      {ws.me.role === "super_admin" ? <LazyCard label="Device synchronization"><DesktopSyncAdminCard flash={flash} /></LazyCard> : null}
+      {ws.me.role === "super_admin" ? <LazyCard label="Offline sync"><NativeSyncAdminCard flash={flash} staff={ws.staff} /></LazyCard> : null}
+      {ws.me.role === "super_admin" ? <LazyCard label="Holiday wishes"><HolidayWishesCard flash={flash} schoolName={ws.profile.name} motto={ws.profile.motto} /></LazyCard> : null}
       {ws.me.role === "super_admin" ? <AdmissionNumberFormatCard flash={flash} /> : null}
       {ws.me.role === "super_admin" ? <SchoolNameCard name={ws.profile.name} flash={flash} refresh={refresh} /> : null}
-      {ws.me.role === "super_admin" ? <WelcomePageCard flash={flash} refresh={refresh} beginActivity={beginActivity} onWelcomeChange={onWelcomeChange} /> : null}
+      {ws.me.role === "super_admin" ? <LazyCard label="Welcome page"><WelcomePageCard flash={flash} refresh={refresh} beginActivity={beginActivity} onWelcomeChange={onWelcomeChange} /></LazyCard> : null}
       {ws.me.role === "super_admin" ? <AppIconCard flash={flash} /> : null}
       {ws.me.role === "super_admin" ? <PwaInstallPopupCard flash={flash} /> : null}
-      {ws.me.role === "super_admin" ? <AppearanceColorsCard flash={flash} /> : null}
-      {ws.me.role === "super_admin" ? <AdminAutomationCards flash={flash} /> : null}
+      {ws.me.role === "super_admin" ? <LazyCard label="Appearance"><AppearanceColorsCard flash={flash} /></LazyCard> : null}
+      {ws.me.role === "super_admin" ? <LazyCard label="Automation"><AdminAutomationCards flash={flash} /></LazyCard> : null}
       {ws.me.role === "super_admin" ? <WhatsAppGroupCard profile={ws.profile} flash={flash} refresh={refresh} /> : null}
       {(ws.me.role === "super_admin" || ws.me.isDeputy) ? <ReportOptionsCard ws={ws} flash={flash} refresh={refresh} /> : null}
       {(ws.me.role === "super_admin" || ws.me.isDeputy) ? <MarkEntryControlsCard ws={ws} flash={flash} refresh={refresh} /> : null}
@@ -357,6 +375,8 @@ function DesktopSyncClientCard({ flash }: Pick<Gate, "flash">) {
 function ParentLoginAuditCard({ flash }: Pick<Gate, "flash">) {
   const [audit, setAudit] = useState<Awaited<ReturnType<typeof getParentLoginAudit>> | null>(null);
   const [busy, setBusy] = useState(false);
+  const [page, setPage] = useState(0);
+  const PAGE_SIZE = 10;
   const load = useCallback(async () => {
     setBusy(true);
     try { setAudit(await getParentLoginAudit()); }
@@ -371,12 +391,13 @@ function ParentLoginAuditCard({ flash }: Pick<Gate, "flash">) {
     </div>
     {audit ? <>
       <div className="grid gap-3 sm:grid-cols-2"><div className="rounded-xl border border-cyan-200 bg-white/80 p-4"><p className="text-xs font-semibold uppercase tracking-wide text-muted">Email-verified sign-ins recorded</p><p className="mt-1 text-3xl font-bold text-navy">{audit.total}</p></div><div className="rounded-xl border border-indigo-200 bg-white/80 p-4"><p className="text-xs font-semibold uppercase tracking-wide text-muted">Distinct parent email addresses</p><p className="mt-1 text-3xl font-bold text-navy">{audit.uniqueParents}</p></div></div>
-      {audit.events.length ? <div className="space-y-2">{audit.events.map((event) => <article key={event.id} className="grid gap-1 rounded-xl border border-line bg-white/85 p-3 text-sm sm:grid-cols-[1.2fr_1fr_1fr_1fr] sm:items-center">
+      {audit.events.length ? <div className="space-y-2">{audit.events.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE).map((event) => <article key={event.id} className="grid gap-1 rounded-xl border border-line bg-white/85 p-3 text-sm sm:grid-cols-[1.2fr_1fr_1fr_1fr] sm:items-center">
         <div><p className="font-semibold text-navy">{event.parentName}</p><p className="break-all text-xs text-muted">{event.parentEmail}</p></div>
         <p><span className="font-semibold sm:hidden">Phone entered: </span>{event.parentPhone || "No phone supplied"}</p>
         <p><span className="font-semibold sm:hidden">Learner: </span>{event.learnerName}</p>
         <time className="text-xs text-muted" dateTime={event.loggedInAt}>{new Date(event.loggedInAt).toLocaleString()}</time>
       </article>)}</div> : <p className="rounded-xl border border-dashed border-line bg-white/70 p-5 text-center text-sm text-muted">No successful parent sign-ins have been recorded yet.</p>}
+      {audit.events.length > PAGE_SIZE ? <div className="flex items-center gap-2 text-xs"><button className={btnGhost} type="button" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>← Prev</button><span>Page {page + 1} of {Math.ceil(audit.events.length / PAGE_SIZE)}</span><button className={btnGhost} type="button" disabled={(page + 1) * PAGE_SIZE >= audit.events.length} onClick={() => setPage((p) => p + 1)}>Next →</button></div> : null}
       {audit.total > audit.events.length ? <p className="text-xs text-muted">Showing the latest {audit.events.length} of {audit.total} recorded sign-ins.</p> : null}
     </> : <p className="rounded-xl border border-dashed border-line bg-white/70 p-5 text-sm text-muted">{busy ? "Loading parent access records…" : "Parent access records are not available."}</p>}
   </section>;
