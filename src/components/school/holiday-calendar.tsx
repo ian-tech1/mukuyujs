@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { prefetchPdfLibraries, saveBlobDownload, saveTextDownload } from "@/lib/school/download-file";
 import {
   CALENDAR_MONTH_NAMES, buildHolidayCalendarCsv, buildHolidayCalendarIcs,
   buildHolidayCalendarPrintHtml, calendarMonthLabel, holidayCountsByMonth,
@@ -24,10 +25,7 @@ const MONTH_GRADIENTS = [
   "linear-gradient(135deg,#312e81,#7c3aed)", "linear-gradient(135deg,#14532d,#b91c1c)",
 ];
 function downloadFile(name: string, content: string, type: string) {
-  const url = URL.createObjectURL(new Blob([content], { type }));
-  const a = document.createElement("a");
-  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  saveTextDownload(name, content, type);
 }
 export function HolidayCalendar({ schoolName, motto }: { schoolName?: string | null; motto?: string | null }) {
   const now = new Date(), today = nairobiDateISO(now);
@@ -36,6 +34,18 @@ export function HolidayCalendar({ schoolName, motto }: { schoolName?: string | n
   const [exportTab, setExportTab] = useState<"download" | "print">("download");
   const [downloadYear, setDownloadYear] = useState(Number(today.slice(0, 4)));
   const [monthsPerPage, setMonthsPerPage] = useState<CalendarMonthsPerPage>(4);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  // Generated files are cached: a repeat download of the same year/layout
+  // is instant instead of regenerating (or refetching) everything.
+  const fileCache = useRef(new Map<string, string>());
+  const pdfCache = useRef(new Map<string, Blob>());
+  const cachedText = (key: string, build: () => string) => {
+    const hit = fileCache.current.get(key);
+    if (hit) return hit;
+    const built = build();
+    fileCache.current.set(key, built);
+    return built;
+  };
   const [y, m] = ym.split("-").map(Number);
   const name = resolveSchoolName(schoolName);
   const occ = useMemo(() => occasionsForYear(y), [y]);
@@ -62,14 +72,26 @@ export function HolidayCalendar({ schoolName, motto }: { schoolName?: string | n
     else downloadFile(`${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-holidays-${downloadYear}.html`, html, "text/html");
   };
   const downloadPdf = async () => {
-    const { jsPDF } = await import("jspdf");
     const dy = downloadYear, layout = calendarPageLayout(monthsPerPage);
+    const filename = `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-calendar-${dy}-${monthsPerPage}-per-page.pdf`;
+    const cacheKey = `${dy}|${monthsPerPage}|${name}|${motto ?? ""}`;
+    const cached = pdfCache.current.get(cacheKey);
+    if (cached) { saveBlobDownload(cached, filename); return; }
+    if (pdfBusy) return;
+    setPdfBusy(true);
+    const { jsPDF } = await import("jspdf");
     const doc = new jsPDF({ unit: "mm", format: "a4", orientation: layout.orientation, compress: true });
     doc.setProperties({ title: `${name} Calendar ${dy}`, subject: `Holidays, events and Kenya school term dates ${dy}`, author: name, keywords: "calendar,holidays,term dates,Kenya" });
     const dOcc = occasionsForYear(dy);
     const byIso = new Map(dOcc.map((o) => [`${dy}-${String(o.month).padStart(2, "0")}-${String(o.day).padStart(2, "0")}`, o]));
     const termByIso = new Map<string, string[]>();
-    for (const e of termEventsForYear(dy)) termByIso.set(e.dateISO, [...(termByIso.get(e.dateISO) ?? []), e.label.replace(/^\S+ /, "")]);
+    const termByMonth = new Map<number, typeof termEvents>();
+    const termEvents = termEventsForYear(dy);
+    for (const e of termEvents) {
+      termByIso.set(e.dateISO, [...(termByIso.get(e.dateISO) ?? []), e.label.replace(/^\S+ /, "")]);
+      const mm = Number(e.dateISO.slice(5, 7));
+      termByMonth.set(mm, [...(termByMonth.get(mm) ?? []), e]);
+    }
     const W = layout.orientation === "landscape" ? 297 : 210, H = layout.orientation === "landscape" ? 210 : 297;
     const margin = 8, headerH = 18, footerY = H - 6, gap = 4;
     const cellW = (W - margin * 2 - gap * (layout.columns - 1)) / layout.columns;
@@ -105,18 +127,45 @@ export function HolidayCalendar({ schoolName, motto }: { schoolName?: string | n
           if (te?.length) { doc.setDrawColor(201, 162, 39); doc.setLineWidth(0.7); doc.roundedRect(x + 0.35, yy + 0.35, cw - 1.1, ch - 1.1, 1, 1, "S"); }
           doc.setFontSize(monthsPerPage === 4 ? 9 : 11); doc.text(String(d), x + cw / 2, yy + ch / 2 + 1.4, { align: "center" });
         }
-        // Holiday + term-date list under each month (readable, not crammed into cells).
-        const lines: string[] = [];
-        for (const o of dOcc.filter((o) => o.month === i + 1)) lines.push(`${o.day} ${o.name}`);
-        for (const e of termEventsForYear(dy).filter((e) => e.dateISO.startsWith(`${dy}-${String(i + 1).padStart(2, "0")}-`))) lines.push(`${Number(e.dateISO.slice(8))} ${e.label.replace(/^\S+ /, "")}`);
-        doc.setTextColor(23, 37, 84); doc.setFont("helvetica", "normal"); doc.setFontSize(monthsPerPage === 4 ? 6.8 : 8);
-        doc.text(doc.splitTextToSize(lines.join("  ·  ") || "No holiday this month", cellW - 2).slice(0, monthsPerPage === 4 ? 4 : 5), x0 + 1, y0 + cellH - listH + 8);
+        // Every holiday + term date of the month, by specific date, sorted
+        // by day — never truncated: font shrinks until all lines fit.
+        const mon = CALENDAR_MONTH_NAMES[i].slice(0, 3);
+        const dated: Array<{ day: number; text: string }> = [
+          ...dOcc.filter((o) => o.month === i + 1).map((o) => ({ day: o.day, text: `${o.day} ${mon}: ${o.name}` })),
+          ...(termByMonth.get(i + 1) ?? []).map((e) => ({ day: Number(e.dateISO.slice(8)), text: `${Number(e.dateISO.slice(8))} ${mon}: ${e.label.replace(/^\S+ /, "")} (${e.period.start} to ${e.period.end})` })),
+        ].sort((a, b) => a.day - b.day);
+        doc.setTextColor(23, 37, 84); doc.setFont("helvetica", "normal");
+        let fs = monthsPerPage === 4 ? 6.8 : 8;
+        let wrapped = doc.splitTextToSize(dated.map((d) => d.text).join("  ·  ") || "No holiday this month", cellW - 2) as string[];
+        while (wrapped.length * (fs * 0.42) > listH && fs > 4.6) {
+          fs -= 0.4; doc.setFontSize(fs);
+          wrapped = doc.splitTextToSize(dated.map((d) => d.text).join("  ·  ") || "No holiday this month", cellW - 2) as string[];
+        }
+        doc.setFontSize(fs);
+        doc.text(wrapped, x0 + 1, y0 + cellH - listH + 4);
         doc.setFont("helvetica", "bold");
       }
       doc.setTextColor(23, 37, 84); doc.setFontSize(8);
       doc.text(`${name} · https://mukuyujs.schoolportal.eu.cc · Page ${page + 1} of ${layout.pages}`, W / 2, footerY, { align: "center" });
     }
-    // Final compact term-dates page (junior + senior) when published for the chosen year.
+    // Final pages: EVERY holiday by its specific date, then the Kenya
+    // term-dates tables (junior + senior) when published for the year.
+    {
+      doc.addPage("a4", "portrait"); doc.setFillColor(185, 28, 28); doc.rect(0, 0, 210, 22, "F");
+      doc.setTextColor(255,255,255); doc.setFont("helvetica", "bold"); doc.setFontSize(14); doc.text(name, 105, 9, { align: "center" });
+      doc.setFontSize(12); doc.text(`Holidays & Special Days ${dy} — specific dates`, 105, 17, { align: "center" });
+      let hy = 32; doc.setTextColor(23, 37, 84); doc.setFontSize(9.5);
+      for (const o of [...dOcc].sort((a, b) => a.month - b.month || a.day - b.day)) {
+        if (hy > 278) { doc.addPage("a4", "portrait"); hy = 18; }
+        const iso = `${dy}-${String(o.month).padStart(2, "0")}-${String(o.day).padStart(2, "0")}`;
+        const weekday = new Date(Date.UTC(dy, o.month - 1, o.day)).toLocaleDateString("en-KE", { weekday: "long", timeZone: "UTC" });
+        doc.setFont("helvetica", "bold"); doc.text(`${o.day} ${CALENDAR_MONTH_NAMES[o.month - 1]} ${dy} (${weekday})`, 12, hy);
+        doc.setFont("helvetica", "normal"); doc.text(`— ${o.name}`, 82, hy);
+        hy += 6.2;
+        void iso;
+      }
+      doc.setFontSize(8); doc.text(`${name} · https://mukuyujs.schoolportal.eu.cc`, 105, 288, { align: "center" });
+    }
     const ty = termYear(dy);
     if (ty) {
       doc.addPage("a4", "portrait"); doc.setFillColor(11, 42, 91); doc.rect(0, 0, 210, 22, "F");
@@ -133,7 +182,10 @@ export function HolidayCalendar({ schoolName, motto }: { schoolName?: string | n
       }
       doc.setFontSize(8); doc.text(`${name} · https://mukuyujs.schoolportal.eu.cc`, 105, 288, { align: "center" });
     }
-    doc.save(`${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-calendar-${dy}-${monthsPerPage}-per-page.pdf`);
+    const blob = doc.output("blob") as Blob;
+    pdfCache.current.set(cacheKey, blob);
+    saveBlobDownload(blob, filename);
+    setPdfBusy(false);
   };
   return (
     <section className="overflow-hidden rounded-2xl border-2 border-amber-300 bg-card shadow-card" aria-label="Holiday and events calendar">
@@ -168,7 +220,7 @@ export function HolidayCalendar({ schoolName, motto }: { schoolName?: string | n
         </div>
         {/* One tab for downloading, one tab for printing */}
         <div className="mt-3 flex flex-wrap items-center justify-center gap-2" role="tablist" aria-label="Calendar export">
-          <button type="button" role="tab" aria-selected={exportTab === "download"} className={exportTab === "download" ? "rounded-full bg-amber-400 px-4 py-1.5 text-sm font-bold text-navy shadow" : navBtn} onClick={() => setExportTab("download")}>⬇ Download tab</button>
+          <button type="button" role="tab" aria-selected={exportTab === "download"} className={exportTab === "download" ? "rounded-full bg-amber-400 px-4 py-1.5 text-sm font-bold text-navy shadow" : navBtn} onClick={() => { setExportTab("download"); prefetchPdfLibraries(); }}>⬇ Download tab</button>
           <button type="button" role="tab" aria-selected={exportTab === "print"} className={exportTab === "print" ? "rounded-full bg-amber-400 px-4 py-1.5 text-sm font-bold text-navy shadow" : navBtn} onClick={() => setExportTab("print")}>🖨 Print tab</button>
         </div>
         {exportTab === "download" ? (
@@ -176,9 +228,9 @@ export function HolidayCalendar({ schoolName, motto }: { schoolName?: string | n
             <label className="text-sm font-bold text-amber-200">Year <select aria-label="Download calendar year" className="rounded-full bg-white px-2 py-1 font-bold text-navy" value={downloadYear} onChange={(e) => setDownloadYear(Number(e.target.value))}>{Array.from({ length: 11 }, (_, i) => Number(today.slice(0, 4)) - 5 + i).map((yr) => <option key={yr} value={yr}>{yr}</option>)}</select></label>
             <label className="text-sm font-bold text-amber-200">Months per page <select aria-label="Months per page" className="rounded-full bg-white px-2 py-1 font-bold text-navy" value={monthsPerPage} onChange={(e) => setMonthsPerPage(Number(e.target.value) as CalendarMonthsPerPage)}><option value={4}>4 per page (3 pages)</option><option value={2}>2 per page (6 pages)</option></select></label>
             <span className="text-sm font-bold text-amber-200">⬇ Download {downloadYear} calendar (all dates + 🏫 term dates):</span>
-            <button type="button" className={dlBtn} style={{ background: "#b91c1c" }} onClick={downloadPdf}>📄 Download PDF</button>
-            <button type="button" className={dlBtn} style={{ background: "#14532d" }} onClick={() => downloadFile(`${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-holidays-${downloadYear}.ics`, buildHolidayCalendarIcs(downloadYear, name), "text/calendar")}>📱 Phone / Google (.ics)</button>
-            <button type="button" className={dlBtn} style={{ background: "#0b2a5b" }} onClick={() => downloadFile(`${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-calendar-${downloadYear}.csv`, buildHolidayCalendarCsv(downloadYear, name), "text/csv")}>📊 Excel all dates (.csv)</button>
+            <button type="button" className={dlBtn} style={{ background: "#b91c1c" }} onClick={downloadPdf} onPointerEnter={() => prefetchPdfLibraries()} onFocus={() => prefetchPdfLibraries()} disabled={pdfBusy}>{pdfBusy ? "⏳ Preparing PDF…" : "📄 Download PDF"}</button>
+            <button type="button" className={dlBtn} style={{ background: "#14532d" }} onClick={() => downloadFile(`${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-holidays-${downloadYear}.ics`, cachedText(`ics|${downloadYear}|${name}`, () => buildHolidayCalendarIcs(downloadYear, name)), "text/calendar")}>📱 Phone / Google (.ics)</button>
+            <button type="button" className={dlBtn} style={{ background: "#0b2a5b" }} onClick={() => downloadFile(`${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-calendar-${downloadYear}.csv`, cachedText(`csv|${downloadYear}|${name}`, () => buildHolidayCalendarCsv(downloadYear, name)), "text/csv")}>📊 Excel all dates (.csv)</button>
           </div>
         ) : (
           <div className="mt-2 flex flex-wrap items-center justify-center gap-2" aria-label="Print calendar">
