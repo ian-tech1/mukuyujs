@@ -1,3 +1,5 @@
+export const SYSTEM_SENDER_ID="system-automatic-notifications";
+export const SYSTEM_SENDER_NAME="SYSTEM AUTOMATIC NOTIFICATIONS";
 export type HolidayOccasion={key:string;name:string;month:number;day:number;emoji:string;headline:string;message:string;colors:[string,string]};
 const F=(key:string,name:string,month:number,day:number,emoji:string,headline:string,message:string,colors:[string,string]):HolidayOccasion=>({key,name,month,day,emoji,headline,message,colors});
 export const KENYA_HOLIDAYS:HolidayOccasion[]=[
@@ -10,12 +12,22 @@ F("christmas","Christmas Day",12,25,"🎄","Merry Christmas!","Wishing you and y
 F("boxing-day","Boxing Day",12,26,"🎁","Happy Boxing Day!","May your day be restful and full of kindness, gratitude and time with the people you love.",["#b91c1c","#c9a227"]),
 F("valentines","Valentine's Day",2,14,"❤️","Happy Valentine's Day!","Thank you for the love and care you show our learners. Wishing you a day full of appreciation.",["#9d174d","#f59e0b"]),
 F("teachers-day","World Teachers' Day",10,5,"🍎","Happy Teachers' Day!","Thank you, teachers, for shaping minds and futures. We appreciate you today and every day.",["#0b2a5b","#f59e0b"]),
-F("mothers-day-note","Mother's Day",5,11,"💐","Happy Mother's Day!","To all our wonderful mothers and guardians — thank you for your love, sacrifice and support.",["#9d174d","#c9a227"]),
-F("fathers-day-note","Father's Day",6,15,"👔","Happy Father's Day!","To all our wonderful fathers and guardians — thank you for your guidance, strength and support.",["#0b2a5b","#14532d"]),
+F("womens-day","International Women's Day",3,8,"🌸","Happy International Women's Day!","Today we celebrate the strength, wisdom and achievements of women in our school family and beyond.",["#9d174d","#7c3aed"]),
+F("african-child","Day of the African Child",6,16,"🧒","Happy Day of the African Child!","Today we celebrate every child — their rights, dreams, talents and bright future.",["#14532d","#f59e0b"]),
+F("mazingira","Mazingira Day",10,10,"🌍","Happy Mazingira Day!","Today we celebrate and protect our environment. Let us keep our school and Kenya clean and green.",["#14532d","#0b2a5b"]),
+F("christmas-eve","Christmas Eve",12,24,"🎄","Merry Christmas Eve!","Wishing you a peaceful Christmas Eve with your family as we prepare to celebrate Christmas. Heri ya Krismasi!",["#14532d","#b91c1c"]),
+F("new-years-eve","New Year's Eve",12,31,"🎆","Happy New Year's Eve!","Thank you for a wonderful year. Wishing you a joyful evening and a blessed new year ahead.",["#0b2a5b","#c9a227"]),
 ];
 export function easterSunday(year:number){const a=year%19,b=Math.floor(year/100),c=year%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),month=Math.floor((h+l-7*m+114)/31),day=((h+l-7*m+114)%31)+1;return{month,day};}
 export function occasionsForYear(year:number,custom:HolidayOccasion[]=[]):HolidayOccasion[]{const e=easterSunday(year);const gf=new Date(Date.UTC(year,e.month-1,e.day-2)),em=new Date(Date.UTC(year,e.month-1,e.day+1));
-return [...KENYA_HOLIDAYS,
+const nthSunday=(month:number,n:number)=>{const first=new Date(Date.UTC(year,month-1,1));return 1+((7-first.getUTCDay())%7)+(n-1)*7;};
+ const islamic=(im:number,id:number)=>{const fmt=new Intl.DateTimeFormat("en-u-ca-islamic",{timeZone:"UTC",month:"numeric",day:"numeric"});for(let d=new Date(Date.UTC(year,0,1));d.getUTCFullYear()===year;d.setUTCDate(d.getUTCDate()+1)){if(fmt.format(d)===`${im}/${id}`)return{month:d.getUTCMonth()+1,day:d.getUTCDate()};}return null;};
+ const fitr=islamic(10,1),adha=islamic(12,10);
+ return [...KENYA_HOLIDAYS,
+F("mothers-day","Mother's Day",5,nthSunday(5,2),"💐","Happy Mother's Day!","To all our wonderful mothers and guardians — thank you for your love, sacrifice and support.",["#9d174d","#c9a227"]),
+F("fathers-day","Father's Day",6,nthSunday(6,3),"👔","Happy Father's Day!","To all our wonderful fathers and guardians — thank you for your guidance, strength and support.",["#0b2a5b","#14532d"]),
+...(fitr?[F("eid-al-fitr","Eid al-Fitr",fitr.month,fitr.day,"🌙","Eid Mubarak!","Wishing you and your family peace, joy and blessings on Eid al-Fitr.",["#14532d","#c9a227"])]:[]),
+...(adha?[F("eid-al-adha","Eid al-Adha",adha.month,adha.day,"🌙","Eid Mubarak!","Wishing you and your family peace, joy and blessings on Eid al-Adha.",["#0b2a5b","#c9a227"])]:[]),
 F("good-friday","Good Friday",gf.getUTCMonth()+1,gf.getUTCDate(),"✝️","Blessed Good Friday","Wishing you a peaceful and reflective Good Friday with your family.",["#312e81","#c9a227"]),
 F("easter-monday","Easter Monday",em.getUTCMonth()+1,em.getUTCDate(),"🐣","Happy Easter!","Wishing you and your family a joyful Easter filled with hope, renewal and happiness.",["#7c3aed","#f59e0b"]),
 ...custom];}
@@ -23,6 +35,7 @@ export function occasionOn(dateISO:string,custom:HolidayOccasion[]=[]){const[y,m
 export function nairobiDateISO(now=new Date()){return new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Nairobi",year:"numeric",month:"2-digit",day:"2-digit"}).format(now);}
 export function greetingFor(o:HolidayOccasion,name:string,role:string,school="Mukuyu Junior School"){const who=role==="parent"?"dear parent/guardian":role==="teacher"?"dear teacher":role==="super_admin"?"dear Super Admin":"dear admin";
 return{title:`${o.emoji} ${o.headline}`,body:`Hello ${name||who},\n\n${o.message}\n\nWith warm wishes from ${school}. Hard Work Pays.`};}
-export type HolidaySettings={enabled:boolean;portalEnabled:boolean;emailEnabled:boolean;includeParents:boolean;includeTeachers:boolean;includeAdmins:boolean;custom:HolidayOccasion[]};
-export const DEFAULT_HOLIDAY_SETTINGS:HolidaySettings={enabled:true,portalEnabled:true,emailEnabled:true,includeParents:true,includeTeachers:true,includeAdmins:true,custom:[]};
+export type HolidaySettings={enabled:boolean;portalEnabled:boolean;emailEnabled:boolean;includeParents:boolean;includeTeachers:boolean;includeAdmins:boolean;backgroundEnabled:boolean;custom:HolidayOccasion[]};
+export const DEFAULT_HOLIDAY_SETTINGS:HolidaySettings={enabled:true,portalEnabled:true,emailEnabled:true,includeParents:true,includeTeachers:true,includeAdmins:true,backgroundEnabled:true,custom:[]};
 export function normalizeHolidaySettings(v:unknown):HolidaySettings{const o=(v&&typeof v==="object"?v:{}) as Partial<HolidaySettings>;return{...DEFAULT_HOLIDAY_SETTINGS,...o,custom:Array.isArray(o.custom)?o.custom.filter(c=>c&&c.key&&c.name&&c.month>=1&&c.month<=12&&c.day>=1&&c.day<=31).slice(0,50):[]};}
+export function holidaySlot(now=new Date()):1|2{const h=Number(new Intl.DateTimeFormat("en-GB",{timeZone:"Africa/Nairobi",hour:"2-digit",hourCycle:"h23"}).format(now));return h<12?1:2;}
