@@ -1,30 +1,30 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Bell, Menu, Newspaper, Palette, SlidersHorizontal, X } from "lucide-react";
 import { SchoolLogo } from "@/components/school/logo";
 import { PortalLoadingBackdrop } from "@/components/school/portal-loading-backdrop";
 import { InstallAppPrompt } from "@/components/school/install-app-prompt";
-import { AnalysisView } from "@/components/school/analysis-view";
 import { DashboardView } from "@/components/school/dashboard-view";
-import { HolidayCalendar } from "@/components/school/holiday-calendar";
-import { LearnersView } from "@/components/school/learners-view";
-import { MailView } from "@/components/school/mail-view";
-import { CommunicationsView } from "@/components/school/communications-view";
-import { MarklistsView } from "@/components/school/marklists-view";
-import { MarksView } from "@/components/school/marks-view";
-import { ReportsView } from "@/components/school/reports-view";
-import { ResultsView } from "@/components/school/results-view";
-import { SettingsView } from "@/components/school/settings-view";
-import { StaffView } from "@/components/school/staff-view";
-import { StudentsProgressView } from "@/components/school/students-progress-view";
-import { TimetableView } from "@/components/school/timetable-view";
-import { SchoolServicesView } from "@/components/school/school-services-view";
-import { TextbooksView } from "@/components/school/textbooks-view";
-import { DocumentsView } from "@/components/school/documents-view";
-import { QrParentFeedbackInbox } from "@/components/school/qr-parent-feedback-inbox";
-import { StaffMusicDock } from "@/components/school/music-dock";
-import { OfflineCachePanel } from "@/components/school/offline-cache-panel";
+const AnalysisView = lazy(() => import("@/components/school/analysis-view").then((m) => ({ default: m.AnalysisView })));
+const HolidayCalendar = lazy(() => import("@/components/school/holiday-calendar").then((m) => ({ default: m.HolidayCalendar })));
+const LearnersView = lazy(() => import("@/components/school/learners-view").then((m) => ({ default: m.LearnersView })));
+const MailView = lazy(() => import("@/components/school/mail-view").then((m) => ({ default: m.MailView })));
+const CommunicationsView = lazy(() => import("@/components/school/communications-view").then((m) => ({ default: m.CommunicationsView })));
+const MarklistsView = lazy(() => import("@/components/school/marklists-view").then((m) => ({ default: m.MarklistsView })));
+const MarksView = lazy(() => import("@/components/school/marks-view").then((m) => ({ default: m.MarksView })));
+const ReportsView = lazy(() => import("@/components/school/reports-view").then((m) => ({ default: m.ReportsView })));
+const ResultsView = lazy(() => import("@/components/school/results-view").then((m) => ({ default: m.ResultsView })));
+const SettingsView = lazy(() => import("@/components/school/settings-view").then((m) => ({ default: m.SettingsView })));
+const StaffView = lazy(() => import("@/components/school/staff-view").then((m) => ({ default: m.StaffView })));
+const StudentsProgressView = lazy(() => import("@/components/school/students-progress-view").then((m) => ({ default: m.StudentsProgressView })));
+const TimetableView = lazy(() => import("@/components/school/timetable-view").then((m) => ({ default: m.TimetableView })));
+const SchoolServicesView = lazy(() => import("@/components/school/school-services-view").then((m) => ({ default: m.SchoolServicesView })));
+const TextbooksView = lazy(() => import("@/components/school/textbooks-view").then((m) => ({ default: m.TextbooksView })));
+const DocumentsView = lazy(() => import("@/components/school/documents-view").then((m) => ({ default: m.DocumentsView })));
+const QrParentFeedbackInbox = lazy(() => import("@/components/school/qr-parent-feedback-inbox").then((m) => ({ default: m.QrParentFeedbackInbox })));
+const StaffMusicDock = lazy(() => import("@/components/school/music-dock").then((m) => ({ default: m.StaffMusicDock })));
+const OfflineCachePanel = lazy(() => import("@/components/school/offline-cache-panel").then((m) => ({ default: m.OfflineCachePanel })));
 import { getCommunicationCounts, getWorkspace, getWelcomePage, logout } from "@/lib/school/api";
 import { BrowserOfflineStore } from "@/lib/school/browser-offline-store";
 import { localFirstRepository } from "@/lib/school/local-first-repository";
@@ -432,9 +432,9 @@ function PortalPage() {
     if (!display.motion || display.backgroundMode !== "animated" || systemReducedMotion) return;
     const isNatureMotion = backdropTheme === "nature-cycle";
     const sceneCount = isNatureMotion ? NATURE_BACKDROP_SCENE_LABELS.length : 18;
-    const intervalMs = isNatureMotion ? 4_000 : 2_000;
+    const intervalMs = isNatureMotion ? 12_000 : 8_000;
     const timer = window.setInterval(() => {
-      setBackdropScene((scene) => (scene + 1) % sceneCount);
+      if (!document.hidden) setBackdropScene((scene) => (scene + 1) % sceneCount);
     }, intervalMs);
     return () => window.clearInterval(timer);
   }, [backdropTheme, display.backgroundMode, display.motion, systemReducedMotion]);
@@ -725,7 +725,7 @@ function PortalPage() {
           <div className="flex min-w-0 items-center gap-2">
             <p className="truncate text-base text-muted">{ws.profile.termName} {ws.profile.academicYear}</p>
             <NetworkStatusIndicator />
-            {isAndroidApp === false ? <OfflineCachePanel workspace={ws} disabled={offlineOnly || !networkOnline} credentialReady={offlineCredentialOwnerId === ws.me.id} onCredential={(ownerId, passphrase) => { offlineCredentialRef.current = { ownerId, passphrase }; setOfflineCredentialOwnerId(ownerId); }} onLock={() => { offlineCredentialRef.current = null; setOfflineCredentialOwnerId(null); }} /> : null}
+            {isAndroidApp === false ? <Suspense fallback={null}><OfflineCachePanel workspace={ws} disabled={offlineOnly || !networkOnline} credentialReady={offlineCredentialOwnerId === ws.me.id} onCredential={(ownerId, passphrase) => { offlineCredentialRef.current = { ownerId, passphrase }; setOfflineCredentialOwnerId(ownerId); }} onLock={() => { offlineCredentialRef.current = null; setOfflineCredentialOwnerId(null); }} /></Suspense> : null}
             {views.includes("notifications") ? <button type="button" className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-line bg-card px-3 text-xs font-semibold text-navy shadow-sm" onClick={() => navigateToView("notifications")} aria-label={`${communicationCounts.notifications} unread notifications`}>
               <Bell size={16} aria-hidden="true" /><span className="hidden sm:inline">Notifications</span><span className="rounded-full bg-brass-soft px-2 py-0.5 text-[11px] font-bold text-navy">{communicationCounts.notifications > 99 ? "99+" : communicationCounts.notifications}</span>
             </button> : null}
@@ -792,6 +792,7 @@ function PortalPage() {
           {notice ? <p className="mb-4 rounded-md border border-good/30 bg-card px-3 py-2 text-sm text-good">{notice}</p> : null}
           <fieldset disabled={(offlineOnly || !networkOnline) && !["newsletters", "services", "parent-feedback"].includes(current)} className="relative z-[1] m-0 min-w-0 border-0 p-0">
             <legend className="sr-only">Portal records are read-only while offline</legend>
+            <Suspense fallback={<p className="px-4 py-10 text-center text-sm font-semibold text-navy" role="status">Opening…</p>}>
             {current === "home" ? <DashboardView {...gate} unreadNotificationCount={communicationCounts.notifications} unreadNewsletterCount={communicationCounts.newsletters} onOpenView={navigateToView} /> : null}
             {current === "calendar" ? <div className="space-y-4"><HolidayCalendar schoolName={ws.profile.name} motto={ws.profile.motto} /></div> : null}
             {current === "learners" ? <LearnersView {...gate} /> : null}
@@ -811,10 +812,11 @@ function PortalPage() {
             {current === "parent-feedback" ? <QrParentFeedbackInbox key={`${ws.me.id}:parent-feedback`} flash={flash} actorId={ws.me.id} /> : null}
             {current === "settings" ? <SettingsView {...gate} /> : null}
             {current === "results" ? <ResultsView {...gate} onOpenView={navigateToView} /> : null}
+            </Suspense>
           </fieldset>
         </main>
       </div>
-      {ws.me.active ? <div inert={open}><StaffMusicDock url={staffMusic.enabled ? staffMusic.url : ""} options={staffMusic.options || {}} /></div> : null}
+      {ws.me.active ? <div inert={open}><Suspense fallback={null}><StaffMusicDock url={staffMusic.enabled ? staffMusic.url : ""} options={staffMusic.options || {}} /></Suspense></div> : null}
       {activityMessage ? <div inert={open} className="portal-loading portal-loading-action-feedback fixed inset-0 z-[2147483000] grid min-h-[100svh] w-full place-items-center overflow-hidden px-4" data-activity-view={current} role="status" aria-live="polite" aria-atomic="true">
         <PortalLoadingBackdrop />
         <div className="portal-loading-center-shade" aria-hidden="true" />
