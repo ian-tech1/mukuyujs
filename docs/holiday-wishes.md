@@ -26,3 +26,22 @@ person, channel, slot, status/failure detail, plus 120-day summary counts
 and a Refresh button). Failed emails are highlighted; "Send today's
 wishes now" force-resends today's email without duplicating portal wishes.
 Test sends are deliberately not written to the delivery log.
+
+## Calendar tab, email domain footer & set school name (2026-12-25)
+- **📅 Calendar tab** in the main dashboard tabs (drawer) for everyone —
+  super admin, admin, teacher, parent and student (`visibleViews` includes
+  "calendar"; portal renders `HolidayCalendar` at `?view=calendar`). The
+  dashboard Overview calendar section remains as well.
+- **Every email** the system sends ends with the school name exactly as set
+  in Settings (`school_profile.name`, e.g. MUKUYU JUNIOR SECONDARY SCHOOL)
+  and **https://mukuyujs.schoolportal.eu.cc** at the bottom
+  (`src/lib/school/email-footer.ts`). Applied centrally in `sendEmail`
+  (passwords, parent codes/resets, notifications/newsletters, report and
+  timetable emails), the QR parent-feedback direct sends, backup emails
+  (manual + cron), and holiday wishes (text + HTML footer, portal body too).
+  The footer is de-duplicated if a body already ends with the domain.
+- **Holiday greeting card photo, body, test send and preview** now use the
+  set school name and motto from `school_profile` instead of a hardcoded
+  "Mukuyu Junior School" (preview reads them from the workspace profile).
+- No wishes were resent for this change — Ian verifies with the
+  "🧪 Test send to one person" option.
