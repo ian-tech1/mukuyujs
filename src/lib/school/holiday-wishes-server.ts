@@ -5,8 +5,12 @@ import { requireActor } from "@/lib/school/api";
 import { isTrueSuper } from "@/lib/school/actor";
 import { greetingFor, holidaySlot, SYSTEM_SENDER_ID, SYSTEM_SENDER_NAME, nairobiDateISO, normalizeHolidaySettings, occasionOn, occasionsForYear, type HolidaySettings } from "@/lib/school/holiday-wishes";
 import { bannerPng } from "@/lib/school/holiday-banner-png";
+import { emailFooter, emailFooterHtml, resolveSchoolName, withEmailFooter } from "@/lib/school/email-footer";
 import { captureRowAfterWrite, captureRowsAfterWrite, withSyncCapture } from "@/lib/school/domain/capture";
 
+// School name/motto exactly as set in Settings (school_profile), e.g. MUKUYU JUNIOR SECONDARY SCHOOL.
+async function loadSchoolIdentity(sql:Sql){try{const rows=await sql<{name:string;motto:string}>`select name,motto from school_profile where id=1`;
+ return{name:resolveSchoolName(rows[0]?.name),motto:(rows[0]?.motto??"").trim()||"Hard Work Pays"};}catch{return{name:resolveSchoolName(null),motto:"Hard Work Pays"};}}
 async function loadSettings(sql:Sql):Promise<HolidaySettings>{
  const rows=await sql<{settings:unknown}>`select settings from holiday_wishes_settings where id=1`;
  return normalizeHolidaySettings(rows[0]?.settings);}
@@ -42,8 +46,8 @@ export const sendHolidayWishTest=createServerFn({method:"POST"})
   else{const email=(data.email||me.email||"").trim().toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw new Error("Enter a valid test email address.");
    const rows=await sql<HolidayTestRecipient>`select id,email,full_name,role from users where lower(email)=${email} and active=true limit 1`;
    target=rows[0]??{id:"",email,full_name:me.fullName||"Friend",role:me.role};}
-  const g=greetingFor(occasion,target.full_name,target.role);
-  const title=`[TEST] ${g.title}`, body=`This is a test holiday wish from Mukuyu Junior School — please ignore.\n\n${g.body}`;
+  const school=await loadSchoolIdentity(sql);const g=greetingFor(occasion,target.full_name,target.role,school.name,school.motto);
+  const title=`[TEST] ${g.title}`, body=`This is a test holiday wish from ${school.name} — please ignore.\n\n${g.body}\n\n— ${SYSTEM_SENDER_NAME}\n\n${emailFooter(school.name)}`;
   let portal=false,emailSent=false,emailReason="";
   if(data.portal!==false&&target.id){const id=`ntf_${randomBytes(9).toString("hex")}`;
    await withSyncCapture(sql,async(tx,capture)=>{
@@ -53,18 +57,20 @@ export const sendHolidayWishTest=createServerFn({method:"POST"})
     await captureRowsAfterWrite(tx,capture,"notification_recipients",inserted.map(r=>[id,r.user_id]),{actorId:me.id,origin:"web"});});
    portal=true;}
   if(data.emailChannel!==false){if(!target.email?.includes("@"))emailReason="No email address for this person.";
-   else{const r=await emailWish(target.email,title,body,bannerPng(occasion));emailSent=r.sent;emailReason=r.sent?"":(r.reason??"failed");}}
+   else{const r=await emailWish(target.email,title,body,bannerPng(occasion,school.name,school.motto),school.name);emailSent=r.sent;emailReason=r.sent?"":(r.reason??"failed");}}
   // Deliberately no holiday_wish_deliveries row: a test must not block the real occasion send.
   return{occasion:occasion.key,occasionName:occasion.name,to:target.email||target.full_name,name:target.full_name,portal,email:emailSent,emailReason};});
 
-async function emailWish(to:string,title:string,body:string,png:Buffer){
+async function emailWish(to:string,title:string,body:string,png:Buffer,schoolName?:string){
  const key=process.env.RESEND_API_KEY, rawFrom=process.env.EMAIL_FROM||"no-reply@mukuyujss.lovie.me", addr=(rawFrom.match(/<([^>]+)>/)?.[1]||rawFrom).trim(), from=`${SYSTEM_SENDER_NAME} <${addr}>`;
  if(!key) return{sent:false,reason:"RESEND_API_KEY not configured"};
  // PNG via CID: Gmail/phones cannot open SVG attachments or data-URI SVG.
  const cid="mukuyu-holiday-greeting";
- const html=`<div style="font-family:Arial,sans-serif;max-width:640px;margin:auto"><img alt="Holiday greeting card" width="640" style="width:100%;max-width:640px;height:auto;border-radius:16px" src="cid:${cid}"/><h1>${title}</h1><p style="white-space:pre-line;font-size:16px;line-height:1.6">${body.replace(/</g,"&lt;")}</p></div>`;
+ const text=withEmailFooter(body,schoolName);
+ const htmlBody=body.trimEnd().replace(/\n\n—\n[^\n]+\nhttps:\/\/mukuyujs\.schoolportal\.eu\.cc$/,"");
+ const html=`<div style="font-family:Arial,sans-serif;max-width:640px;margin:auto"><img alt="Holiday greeting card" width="640" style="width:100%;max-width:640px;height:auto;border-radius:16px" src="cid:${cid}"/><h1>${title}</h1><p style="white-space:pre-line;font-size:16px;line-height:1.6">${htmlBody.replace(/</g,"&lt;")}</p>${emailFooterHtml(schoolName)}</div>`;
  try{const r=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:`Bearer ${key}`,"Content-Type":"application/json"},
-  body:JSON.stringify({from,to:[to],subject:title,text:body,html,attachments:[{filename:"mukuyu-holiday-greeting.png",content:png.toString("base64"),content_type:"image/png",content_id:cid}]})});
+  body:JSON.stringify({from,to:[to],subject:title,text,html,attachments:[{filename:"mukuyu-holiday-greeting.png",content:png.toString("base64"),content_type:"image/png",content_id:cid}]})});
   return r.ok?{sent:true}:{sent:false,reason:`HTTP ${r.status}`};}catch(e){return{sent:false,reason:e instanceof Error?e.message:"failed"};}}
 
 export async function runHolidayWishes(sql:Sql,now=new Date(),opts:{forceEmail?:boolean}={}){
@@ -78,8 +84,8 @@ export async function runHolidayWishes(sql:Sql,now=new Date(),opts:{forceEmail?:
  // Parents only where account successfully created/active (users row role=parent, active).
  const users=await sql<{id:string;email:string;full_name:string;role:string}>`
   select id,email,full_name,role from users where active=true and role=any(${roles}::text[]) order by role,full_name`;
- const png=bannerPng(occasion); let portal=0,email=0,failed=0;
- for(const u of users){const g0=greetingFor(occasion,u.full_name,u.role);const g={...g0,body:g0.body+`\n\n— ${SYSTEM_SENDER_NAME}`};
+ const school=await loadSchoolIdentity(sql);const png=bannerPng(occasion,school.name,school.motto); let portal=0,email=0,failed=0;
+ for(const u of users){const g0=greetingFor(occasion,u.full_name,u.role,school.name,school.motto);const g={...g0,body:g0.body+`\n\n— ${SYSTEM_SENDER_NAME}\n\n${emailFooter(school.name)}`};
   if(settings.portalEnabled){
    const claim=await sql<{user_id:string}>`insert into holiday_wish_deliveries(occasion_key,occasion_year,user_id,channel,slot)
     values(${occasion.key},${year},${u.id},'portal',${slot}) on conflict do nothing returning user_id`;
@@ -99,7 +105,7 @@ export async function runHolidayWishes(sql:Sql,now=new Date(),opts:{forceEmail?:
        returning user_id`
     : await sql<{user_id:string}>`insert into holiday_wish_deliveries(occasion_key,occasion_year,user_id,channel,status,slot)
        values(${occasion.key},${year},${u.id},'email','pending',${slot}) on conflict do nothing returning user_id`;
-   if(claim.length){const r=await emailWish(u.email,g.title,g.body,png);
+   if(claim.length){const r=await emailWish(u.email,g.title,g.body,png,school.name);
     await sql`update holiday_wish_deliveries set status=${r.sent?"sent":"failed"},detail=${r.sent?"":(r.reason??"")}
      where occasion_key=${occasion.key} and occasion_year=${year} and user_id=${u.id} and channel='email' and slot=${slot}`;
     if(r.sent)email++;else failed++;}}}

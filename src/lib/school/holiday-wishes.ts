@@ -1,3 +1,4 @@
+import { emailFooter, resolveSchoolName, DEFAULT_SCHOOL_MOTTO } from "./email-footer.ts";
 export const SYSTEM_SENDER_ID="system-automatic-notifications";
 export const SYSTEM_SENDER_NAME="SYSTEM AUTOMATIC NOTIFICATIONS";
 export type HolidayOccasion={key:string;name:string;month:number;day:number;emoji:string;headline:string;message:string;colors:[string,string]};
@@ -36,8 +37,8 @@ F("easter-monday","Easter Monday",em.getUTCMonth()+1,em.getUTCDate(),"🐣","Hap
 ...custom];}
 export function occasionOn(dateISO:string,custom:HolidayOccasion[]=[]){const[y,m,d]=dateISO.split("-").map(Number);return occasionsForYear(y,custom).find(o=>o.month===m&&o.day===d)??null;}
 export function nairobiDateISO(now=new Date()){return new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Nairobi",year:"numeric",month:"2-digit",day:"2-digit"}).format(now);}
-export function greetingFor(o:HolidayOccasion,name:string,role:string,school="Mukuyu Junior School"){const who=role==="parent"?"dear parent/guardian":role==="teacher"?"dear teacher":role==="super_admin"?"dear Super Admin":"dear admin";
-return{title:`${o.emoji} ${o.headline}`,body:`Hello ${name||who},\n\n${o.message}\n\nWith warm wishes from ${school}. Hard Work Pays.`};}
+export function greetingFor(o:HolidayOccasion,name:string,role:string,school?:string|null,motto?:string|null){const who=role==="parent"?"dear parent/guardian":role==="teacher"?"dear teacher":role==="super_admin"?"dear Super Admin":"dear admin";const schoolName=resolveSchoolName(school);const message=o.message.replaceAll("Mukuyu Junior School",schoolName);
+return{title:`${o.emoji} ${o.headline}`,body:`Hello ${name||who},\n\n${message}\n\nWith warm wishes from ${schoolName}. ${(motto??"").trim()||DEFAULT_SCHOOL_MOTTO}.`};}
 export type HolidaySettings={enabled:boolean;portalEnabled:boolean;emailEnabled:boolean;includeParents:boolean;includeTeachers:boolean;includeAdmins:boolean;backgroundEnabled:boolean;custom:HolidayOccasion[]};
 export const DEFAULT_HOLIDAY_SETTINGS:HolidaySettings={enabled:true,portalEnabled:true,emailEnabled:true,includeParents:true,includeTeachers:true,includeAdmins:true,backgroundEnabled:true,custom:[]};
 export function normalizeHolidaySettings(v:unknown):HolidaySettings{const o=(v&&typeof v==="object"?v:{}) as Partial<HolidaySettings>;return{...DEFAULT_HOLIDAY_SETTINGS,...o,custom:Array.isArray(o.custom)?o.custom.filter(c=>c&&c.key&&c.name&&c.month>=1&&c.month<=12&&c.day>=1&&c.day<=31).slice(0,50):[]};}
@@ -62,9 +63,9 @@ export function holidayCountdown(now=new Date(),custom:HolidayOccasion[]=[]){
  const target=today??up[0]??null;if(!target)return{today:null,next:null,send:nextSendSlot(now)};
  const at=today?nairobiMidnightUTC(target.dateISO)+86400_000:nairobiMidnightUTC(target.dateISO);
  return{today,next:{...target,atISO:new Date(at).toISOString(),inMs:Math.max(0,at-now.getTime()),countdown:formatCountdown(at-now.getTime())},send:nextSendSlot(now)};}
-export function previewHolidayGreeting(occasion:HolidayOccasion,name="Ian Muhandichi",role="super_admin"){
- const g=greetingFor(occasion,name,role);
- return{subject:g.title,title:g.title,body:`${g.body}\n\n— ${SYSTEM_SENDER_NAME}`,from:`${SYSTEM_SENDER_NAME} <no-reply@…>`,
+export function previewHolidayGreeting(occasion:HolidayOccasion,name="Ian Muhandichi",role="super_admin",school?:string|null,motto?:string|null){
+ const g=greetingFor(occasion,name,role,school,motto);const schoolName=resolveSchoolName(school);
+ return{subject:g.title,title:g.title,school:schoolName,motto:(motto??"").trim()||DEFAULT_SCHOOL_MOTTO,body:`${g.body}\n\n— ${SYSTEM_SENDER_NAME}\n\n${emailFooter(schoolName)}`,from:`${SYSTEM_SENDER_NAME} <no-reply@…>`,
   portalScope:`${SYSTEM_SENDER_NAME} · Holiday wishes · ${occasion.name}`,emoji:occasion.emoji,headline:occasion.headline,colors:occasion.colors};}
 export type HolidayDeliveryRow={occasion_key:string;occasion_year:number;channel:string;status:string;slot:number;detail?:string;created_at?:string;full_name?:string;email?:string;role?:string};
 export function summarizeDeliveries(rows:HolidayDeliveryRow[]){
