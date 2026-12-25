@@ -16,7 +16,7 @@ import { savePathwayScores, saveTermNote } from "@/lib/school/api";
 import { canActorAccess } from "@/lib/school/role-access";
 
 export function ReportsView({ ws, flash, refresh, beginActivity }: Gate) {
-  const canDownload = canActorAccess(ws.roleAccess, ws.me.role, "reports", "download");
+  const canDownload = canActorAccess(ws.roleAccess, ws.me, "reports", "download");
   const subjects = [...ws.subjects].sort((a, b) => a.sort - b.sort);
   const allExams = [...ws.exams].sort((a, b) => a.sort - b.sort);
   const period = useSchoolPeriod(ws);
@@ -227,6 +227,7 @@ export function ReportsView({ ws, flash, refresh, beginActivity }: Gate) {
           {canDownload ? <button className={`${btnGhost} print-action-button`} type="button" disabled={!current} onClick={() => window.print()}>Print this card</button> : null}
         </div>
       </header>
+      {!canDownload ? <p className="rounded-md border border-rose-200 bg-rose-50 p-3 text-sm font-semibold text-rose-900">🔒 Report-card downloading and printing are prevented for your account by the Super Admin. You can still view report cards on screen.</p> : null}
       {canDownload ? <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-card p-3">
         <label className="text-sm font-medium" htmlFor="report-pdf-orientation">PDF page orientation</label>
         <select id="report-pdf-orientation" className={inputClass + " max-w-48"} value={pdfOrientation} onChange={(event) => setPdfOrientation(event.target.value as "portrait" | "landscape")}>

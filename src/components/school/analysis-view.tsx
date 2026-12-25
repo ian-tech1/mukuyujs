@@ -55,7 +55,7 @@ function readAnalysisViewSettings(): { mode?: string; rankingMode?: AnalysisRank
 }
 
 export function AnalysisView({ ws, flash }: Gate) {
-  const canDownload = canActorAccess(ws.roleAccess, ws.me.role, "analysis", "download");
+  const canDownload = canActorAccess(ws.roleAccess, ws.me, "analysis", "download");
   const subjects = [...ws.subjects].sort((a, b) => a.sort - b.sort);
   const allExams = [...ws.exams].sort((a, b) => a.sort - b.sort);
   const period = useSchoolPeriod(ws);

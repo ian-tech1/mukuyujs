@@ -889,7 +889,7 @@ export const exportParentContacts = createServerFn({ method: "GET" }).handler(as
   const me = await requireActor();
   const sql = await getSql();
   const roleAccess = await readRoleAccess(sql);
-  if (!canActorAccess(roleAccess, me.role, "parentDetails", "download")) {
+  if (!canActorAccess(roleAccess, me, "parentDetails", "download")) {
     throw new Error("Parent contact downloads are locked by the Super Admin.");
   }
   const contacts = await sql<{ parentName: string; parentEmail: string; active: boolean; learnerNames: string; phoneEntered: string | null; lastVerifiedLogin: string | null }>`
@@ -1012,7 +1012,7 @@ export const getWorkspace = createServerFn({ method: "GET" }).handler(async (): 
     from marks m left join users u on u.id = m.updated_by`;
   const markRows = await markRowsPromise;
   let marks = me.role === "student" || me.role === "parent" ? markRows.filter((mark) => allowed.has(mark.learnerId)) : markRows;
-  if ((me.role === "student" || me.role === "parent") && !canActorAccess(roleAccess, me.role, "familyResults", "view")) marks = [];
+  if ((me.role === "student" || me.role === "parent") && !canActorAccess(roleAccess, me, "familyResults", "view")) marks = [];
 
   const placementRowsPromise = sql<Placement>`select learner_id as "learnerId", year_id as "yearId", grade_id as "gradeId", stream_id as "streamId" from learner_year_placements`;
   const placementRows = await placementRowsPromise;
@@ -1055,7 +1055,7 @@ export const getWorkspace = createServerFn({ method: "GET" }).handler(async (): 
       arts_sports::float8 as "artsSports", social_sciences::float8 as "socialSciences", stem::float8 as stem
     from learner_pathway_scores`;
   const [subjectTeacherSlots, noteRows, remarkRows, pathwayRows] = await Promise.all([subjectTeacherSlotsPromise, noteRowsPromise, remarkRowsPromise, pathwayRowsPromise]);
-  const familyViewAllowed = me.role !== "student" && me.role !== "parent" || canActorAccess(roleAccess, me.role, "familyResults", "view");
+  const familyViewAllowed = me.role !== "student" && me.role !== "parent" || canActorAccess(roleAccess, me, "familyResults", "view");
   const termNotes = !familyViewAllowed ? [] : me.role === "student" || me.role === "parent" ? noteRows.filter((row) => allowed.has(row.learnerId)) : noteRows;
   const subjectRemarks = !familyViewAllowed ? [] : me.role === "student" || me.role === "parent" ? remarkRows.filter((row) => allowed.has(row.learnerId)) : remarkRows;
   const pathwayScores = !familyViewAllowed ? [] : me.role === "student" || me.role === "parent" ? pathwayRows.filter((row) => allowed.has(row.learnerId)) : pathwayRows;
@@ -1104,7 +1104,7 @@ export const getWorkspace = createServerFn({ method: "GET" }).handler(async (): 
   const safeStaff = staff.map((member) => ({ ...member, role: asRole(member.role) }));
 
   let familyReports: Decorated[] | null = null;
-  if ((me.role === "student" || me.role === "parent") && canActorAccess(roleAccess, me.role, "familyResults", "view")) {
+  if ((me.role === "student" || me.role === "parent") && canActorAccess(roleAccess, me, "familyResults", "view")) {
     const everyone = await learnersAtYear(sql, profile.activeYearId);
     const everyMark = (await sql<Mark>`
       select learner_id as "learnerId", subject_id as "subjectId", exam_id as "examId", score,
@@ -2004,7 +2004,7 @@ export const childReport = createServerFn({ method: "POST" })
     const me = await requireActor();
     const sql = await getSql();
     const roleAccess = await readRoleAccess(sql);
-    if ((me.role === "parent" || me.role === "student") && !canActorAccess(roleAccess, me.role, "familyResults", "view")) throw new Error("Family results viewing is currently locked by the Super Admin.");
+    if ((me.role === "parent" || me.role === "student") && !canActorAccess(roleAccess, me, "familyResults", "view")) throw new Error("Family results viewing is currently locked by the Super Admin.");
     let ids: string[] = [];
     if (me.role === "student" && me.learnerId) ids = [me.learnerId];
     if (me.role === "parent") {
@@ -2261,7 +2261,7 @@ export const exportSchoolBackup = createServerFn({ method: "GET" }).handler(asyn
   if (!isAdmin(me.role)) throw new Error("Only school admins can export a school backup.");
   const sql = await getSql();
   const roleAccess = await readRoleAccess(sql);
-  if (!canActorAccess(roleAccess, me.role, "parentDetails", "download")) {
+  if (!canActorAccess(roleAccess, me, "parentDetails", "download")) {
     throw new Error("School backups include parent and guardian details. Parent-detail downloads are locked by the Super Admin.");
   }
   const payload = await buildSchoolBackupPayload(sql, me.email);
@@ -2638,7 +2638,7 @@ export const getParentReportOptions = createServerFn({ method: "GET" })
     if (me.role !== "parent") throw new Error("Parent report options are available only to signed-in parent accounts.");
     const sql = await getSql();
     const roleAccess = await readRoleAccess(sql);
-    if (!canActorAccess(roleAccess, me.role, "familyResults", "view")) throw new Error("Family results viewing is currently locked by the Super Admin.");
+    if (!canActorAccess(roleAccess, me, "familyResults", "view")) throw new Error("Family results viewing is currently locked by the Super Admin.");
     const linked = await sql<{ id: string; gradeId: string; streamId: string }>`select l.id, l.grade_id as "gradeId", l.stream_id as "streamId" from learners l join parent_links p on p.learner_id = l.id where p.parent_user_id = ${me.id} and l.id = ${data.learnerId} and l.status = 'active'`;
     const learner = linked[0];
     if (!learner) throw new Error("This learner is not linked to your parent account.");
