@@ -4292,7 +4292,7 @@ export const listPortalCommunications = createServerFn({ method: "GET" })
     const sql = await getSql();
     return sql<{ id: string; title: string; body: string; kind: CommunicationKind; scopeLabel: string; createdAt: string; readAt: string | null; senderId: string | null; senderName: string; senderEmail: string }>`
       select n.id, n.title, n.body, n.kind, n.scope_label as "scopeLabel", n.created_at as "createdAt",
-        nr.read_at as "readAt", n.from_user as "senderId", coalesce(u.full_name, 'School staff') as "senderName", coalesce(u.email, '') as "senderEmail"
+        nr.read_at as "readAt", n.from_user as "senderId", case when n.from_user = 'system-automatic-notifications' then 'SYSTEM AUTOMATIC NOTIFICATIONS' else coalesce(u.full_name, 'School staff') end as "senderName", coalesce(u.email, '') as "senderEmail"
       from notification_recipients nr join notifications n on n.id = nr.notification_id
       left join users u on u.id = n.from_user
       where nr.user_id = ${me.id} and (${data.kind} = 'newsletter' and n.kind = 'newsletter'
@@ -4307,7 +4307,7 @@ export const listSentCommunications = createServerFn({ method: "GET" })
     const sql = await getSql();
     return sql<{ id: string; title: string; body: string; kind: CommunicationKind; scopeLabel: string; createdAt: string; senderName: string; recipientCount: number; readCount: number }>`
       select n.id, n.title, n.body, n.kind, n.scope_label as "scopeLabel", n.created_at as "createdAt",
-        coalesce(author.full_name, 'Former user') as "senderName",
+        case when n.from_user = 'system-automatic-notifications' then 'SYSTEM AUTOMATIC NOTIFICATIONS' else coalesce(author.full_name, 'Former user') end as "senderName",
         (select count(*)::int from notification_recipients nr where nr.notification_id = n.id) as "recipientCount",
         (select count(*)::int from notification_recipients nr where nr.notification_id = n.id and nr.read_at is not null) as "readCount"
       from notifications n left join users author on author.id = n.from_user
