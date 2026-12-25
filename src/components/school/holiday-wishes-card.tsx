@@ -8,10 +8,10 @@ export function HolidayWishesCard({flash,schoolName,motto}:{flash:(m:string)=>vo
  const[people,setPeople]=useState<HolidayTestRecipient[]>([]);const[testUser,setTestUser]=useState("");const[testEmail,setTestEmail]=useState("");
  const[testOccasion,setTestOccasion]=useState("christmas");const[now,setNow]=useState(()=>new Date());
  const[log,setLog]=useState<{rows:HolidayDeliveryLogRow[];summary:{occasion_key:string;occasion_year:number;channel:string;status:string;slot:number;n:number}[];audiences:{role:string;n:number}[];note:string}|null>(null);
- const[previewRole,setPreviewRole]=useState("super_admin");const[testPortal,setTestPortal]=useState(true);const[testMail,setTestMail]=useState(true);
+ const[logPage,setLogPage]=useState(0);const[previewRole,setPreviewRole]=useState("super_admin");const[testPortal,setTestPortal]=useState(true);const[testMail,setTestMail]=useState(true);
  useEffect(()=>{getHolidayWishesSettings().then(setS).catch(e=>flash(errText(e)));
   listHolidayTestRecipients().then(setPeople).catch(()=>{});getHolidayDeliveryLog().then(setLog).catch(()=>{});
-  const t=setInterval(()=>setNow(new Date()),1000);return()=>clearInterval(t);},[]);
+  const t=setInterval(()=>{if(!document.hidden)setNow(new Date())},30000);return()=>clearInterval(t);},[]);
  const T=({k,label}:{k:keyof HolidaySettings;label:string})=>(<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(s[k])} onChange={e=>setS({...s,[k]:e.target.checked})}/>{label}</label>);
  return(<section className="rounded-xl border border-emerald-200 bg-gradient-to-r from-emerald-50 to-amber-50 p-4">
   <h2 className="font-serif text-xl text-navy">🎄 Holiday & special-day wishes</h2>
@@ -44,7 +44,8 @@ export function HolidayWishesCard({flash,schoolName,motto}:{flash:(m:string)=>vo
    {log?.note?<p className="mt-1 text-xs text-red-700">{log.note}</p>:null}
    {log?.summary?.length?<p className="mt-1 text-xs text-muted">{log.summary.map(x=>`${x.occasion_key} ${x.occasion_year} · ${x.channel} · slot ${x.slot} · ${x.status}: ${x.n}`).join("  |  ")}</p>:<p className="mt-1 text-xs text-muted">No deliveries recorded yet — they appear here after the first automatic or manual send.</p>}
    {log?.rows?.length?<div className="mt-2 max-h-64 overflow-auto"><table className="w-full text-left text-xs"><thead><tr><th className="p-1">When (EAT)</th><th className="p-1">Occasion</th><th className="p-1">Person</th><th className="p-1">Channel</th><th className="p-1">Slot</th><th className="p-1">Status</th></tr></thead>
-   <tbody>{log.rows.map((r,i)=><tr key={i} className="border-t"><td className="p-1">{r.created_at}</td><td className="p-1">{r.occasion_key} {r.occasion_year}</td><td className="p-1">{r.full_name||r.email} <span className="text-muted">({r.role.replace("_"," ")})</span></td><td className="p-1">{r.channel}</td><td className="p-1">{r.slot===1?"05:30":"17:30"}</td><td className={`p-1 font-bold ${r.status==="failed"?"text-red-700":"text-emerald-700"}`}>{r.status}{r.detail?` — ${r.detail}`:""}</td></tr>)}</tbody></table></div>:null}
+   <tbody>{log.rows.slice(logPage*20,logPage*20+20).map((r,i)=><tr key={i} className="border-t"><td className="p-1">{r.created_at}</td><td className="p-1">{r.occasion_key} {r.occasion_year}</td><td className="p-1">{r.full_name||r.email} <span className="text-muted">({r.role.replace("_"," ")})</span></td><td className="p-1">{r.channel}</td><td className="p-1">{r.slot===1?"05:30":"17:30"}</td><td className={`p-1 font-bold ${r.status==="failed"?"text-red-700":"text-emerald-700"}`}>{r.status}{r.detail?` — ${r.detail}`:""}</td></tr>)}</tbody></table></div>:null}
+   {log?.rows&&log.rows.length>20?<div className="mt-2 flex items-center gap-2 text-xs"><button className={btnClass} disabled={logPage===0} onClick={()=>setLogPage(p=>Math.max(0,p-1))}>← Prev</button><span>Page {logPage+1} of {Math.ceil(log.rows.length/20)} · {log.rows.length} deliveries</span><button className={btnClass} disabled={(logPage+1)*20>=log.rows.length} onClick={()=>setLogPage(p=>p+1)}>Next →</button></div>:null}
    <p className="mt-1 text-xs text-muted">Failed emails: fix the cause, then “Send today's wishes now” force-resends email for today's occasion (portal is never duplicated). Tests are not logged here.</p>
   </div></>);})()}
   <div className="mt-4 rounded-lg border border-amber-300 bg-white/70 p-3">
