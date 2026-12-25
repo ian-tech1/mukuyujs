@@ -13,3 +13,16 @@ Christmas season 1 Dec–26 Dec "Merry Christmas", 27–31 Dec "Merry Christmas 
 Happy New Year", 1–2 Jan "Happy New Year"; other holidays show up to 3 days
 before and on the day (exact-day occasion wins, e.g. Jamhuri Day).
 Super admin toggle: Settings → Holiday wishes → "Automatic holiday background theme".
+
+## Countdown, preview & delivery log (more improvements)
+Settings → Holiday wishes card now also shows: a live 1-second countdown to
+the next holiday (or today's holiday) and to the next automatic send check
+(05:30 / 17:30 Africa/Nairobi, with slot); active recipient counts by role
+(teachers/admins/super admin/parents with created accounts); a no-send
+greeting preview for any occasion/role (email subject, From
+"SYSTEM AUTOMATIC NOTIFICATIONS", portal scope, greeting-card colours,
+exact body); and a super-admin delivery log (latest 100 deliveries with
+person, channel, slot, status/failure detail, plus 120-day summary counts
+and a Refresh button). Failed emails are highlighted; "Send today's
+wishes now" force-resends today's email without duplicating portal wishes.
+Test sends are deliberately not written to the delivery log.
