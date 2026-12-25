@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { nairobiDateISO } from "@/lib/school/holiday-wishes";
 import { holidayThemeFor, type HolidayTheme } from "@/lib/school/holiday-theme";
 import { getHolidayBackgroundSetting } from "@/lib/school/holiday-wishes-server";
@@ -92,6 +92,17 @@ export function HolidayBackground() {
     try { if (localStorage.getItem(`mukuyu-holiday-bg-dismissed-${today}`)) { setDismissed(true); } } catch { /* ignore */ }
     getHolidayBackgroundSetting().then((r) => { if (r.backgroundEnabled) setTheme(t); }).catch(() => setTheme(t));
   }, []);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  // Pause overlay animation while the user scrolls/taps: continuous repaint
+  // over the page made phone Chrome taps feel unresponsive. Direct class
+  // toggle (no re-render), resumes shortly after interaction stops.
+  useEffect(() => {
+    let t = 0;
+    const onScroll = () => { rootRef.current?.classList.add("holiday-bg-paused"); window.clearTimeout(t); t = window.setTimeout(() => rootRef.current?.classList.remove("holiday-bg-paused"), 300); };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("touchstart", onScroll, { passive: true });
+    return () => { window.removeEventListener("scroll", onScroll); window.removeEventListener("touchstart", onScroll); window.clearTimeout(t); };
+  }, []);
   useEffect(() => {
     const onVis = () => setPaused(document.hidden);
     document.addEventListener("visibilitychange", onVis);
@@ -100,7 +111,7 @@ export function HolidayBackground() {
   if (!theme) return null;
   const glyphs = GLYPHS[theme.motif];
   return (
-    <div className={`holiday-bg${paused ? " holiday-bg-paused" : ""}`} aria-hidden="true" style={{ ["--holiday-a" as string]: theme.colors[0], ["--holiday-b" as string]: theme.colors[1] }}>
+    <div ref={rootRef} className={`holiday-bg${paused ? " holiday-bg-paused" : ""}`} aria-hidden="true" style={{ ["--holiday-a" as string]: theme.colors[0], ["--holiday-b" as string]: theme.colors[1] }}>
       <div className="holiday-bg-garland">{Array.from({ length: 16 }, (_, i) => <span key={i} style={{ animationDelay: `${(i % 7) * 0.28}s` }} />)}</div>
       <div className="holiday-bg-flow" aria-hidden="true">
         {[0, 1, 2, 3].map((col) => (
