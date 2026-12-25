@@ -51,8 +51,8 @@ export function ScannedParentDashboard({code,learnerName,schoolName,motto}:{code
     </button>)}
    </div>
    {/* Pill section tabs, like Overview / Performance / Data quality */}
-   <nav className="flex gap-2 overflow-x-auto pb-1" aria-label="Parent dashboard sections">
-    {cards.map(c=><button key={c.key} type="button" onClick={()=>setTab(c.key)} aria-current={tab===c.key?"location":undefined} className={`shrink-0 rounded-full px-4 py-2.5 text-sm font-semibold ${tab===c.key?"bg-navy text-paper shadow-sm":"bg-paper text-navy hover:bg-info/10"}`}>{c.icon} {c.title}</button>)}
+   <nav className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Parent dashboard sections">
+    {cards.map(c=><button key={c.key} type="button" onClick={()=>setTab(c.key)} aria-current={tab===c.key?"location":undefined} className={`flex min-h-16 items-center justify-center gap-2 rounded-xl border-4 border-red-600 px-3 py-3 text-center text-base font-extrabold leading-tight shadow-md transition hover:-translate-y-0.5 hover:shadow-lg focus:outline-none focus:ring-4 focus:ring-red-300 sm:text-lg ${tab===c.key?"bg-navy text-paper ring-2 ring-red-600/40":"bg-white text-navy hover:bg-red-50"}`}><span aria-hidden className="text-xl">{c.icon}</span><span>{c.title}</span></button>)}
    </nav>
    {msg&&<p className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm font-semibold text-emerald-900" role="status">✅ {msg}</p>}
    {err&&<p className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm font-semibold text-bad" role="alert">⚠️ {err}</p>}
