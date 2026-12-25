@@ -3,7 +3,7 @@ import { btnClass } from "@/components/school/gate";
 import { errText } from "@/components/school/error-text";
 import { getHolidayWishesSettings, saveHolidayWishesSettings, sendHolidayWishesNow, listHolidayTestRecipients, sendHolidayWishTest, getHolidayDeliveryLog, type HolidayTestRecipient, type HolidayDeliveryLogRow } from "@/lib/school/holiday-wishes-server";
 import { DEFAULT_HOLIDAY_SETTINGS, occasionsForYear, todayTomorrowHoliday, holidayCountdown, formatCountdown, previewHolidayGreeting, type HolidaySettings } from "@/lib/school/holiday-wishes";
-export function HolidayWishesCard({flash}:{flash:(m:string)=>void}){
+export function HolidayWishesCard({flash,schoolName,motto}:{flash:(m:string)=>void;schoolName?:string;motto?:string}){
  const[s,setS]=useState<HolidaySettings>(DEFAULT_HOLIDAY_SETTINGS);const[busy,setBusy]=useState(false);
  const[people,setPeople]=useState<HolidayTestRecipient[]>([]);const[testUser,setTestUser]=useState("");const[testEmail,setTestEmail]=useState("");
  const[testOccasion,setTestOccasion]=useState("christmas");const[now,setNow]=useState(()=>new Date());
@@ -26,7 +26,7 @@ export function HolidayWishesCard({flash}:{flash:(m:string)=>void}){
    <button className={btnClass} disabled={busy} onClick={async()=>{setBusy(true);try{setS(await saveHolidayWishesSettings({data:s}));flash("Holiday wishes settings saved.");}catch(e){flash(errText(e));}finally{setBusy(false);}}}>Save settings</button>
    <button className={btnClass} disabled={busy} onClick={async()=>{setBusy(true);try{const r=await sendHolidayWishesNow();flash(r.occasion?`Sent ${r.occasion}: ${r.portal} portal, ${r.email} email.`:"No holiday occasion today — nothing sent.");}catch(e){flash(errText(e));}finally{setBusy(false);}}}>Send today's wishes now</button>
   </div>
-  {(()=>{const cd=holidayCountdown(now,s.custom);const occ=occasionsForYear(now.getFullYear(),s.custom).find(o=>o.key===testOccasion)??occasionsForYear(now.getFullYear(),s.custom)[0];const pv=occ?previewHolidayGreeting(occ,"Ian Muhandichi",previewRole):null;return(<>
+  {(()=>{const cd=holidayCountdown(now,s.custom);const occ=occasionsForYear(now.getFullYear(),s.custom).find(o=>o.key===testOccasion)??occasionsForYear(now.getFullYear(),s.custom)[0];const pv=occ?previewHolidayGreeting(occ,"Ian Muhandichi",previewRole,schoolName,motto):null;return(<>
   <div className="mt-3 grid gap-2 sm:grid-cols-2">
    <div className="rounded-lg border border-red-200 bg-white/70 p-3 text-sm"><b className="text-red-700">⏳ Countdown</b><br/>{cd.today?<>Today is <b>{cd.today.occasion.emoji} {cd.today.occasion.name}</b> — wishes auto-send 05:30 &amp; 17:30.</>:cd.next?<>Next: <b>{cd.next.occasion.emoji} {cd.next.occasion.name}</b> ({cd.next.dateISO}) in <b className="text-red-700">{cd.next.countdown}</b></>:"No upcoming holiday found."}<br/><span className="text-xs text-muted">Next automatic send check: {cd.send.label} (Africa/Nairobi) — in {formatCountdown(cd.send.inMs)} · slot {cd.send.slot}</span></div>
    <div className="rounded-lg border border-emerald-200 bg-white/70 p-3 text-sm"><b className="text-navy">👥 Who will receive wishes</b><br/>{log?.audiences?.length?log.audiences.map(a=>`${a.role.replace("_"," ")}: ${a.n}`).join(" · "):"Loading recipient counts…"}<br/><span className="text-xs text-muted">Active accounts only; parents must have successfully created accounts. Toggles above filter audiences.</span></div>
@@ -35,7 +35,7 @@ export function HolidayWishesCard({flash}:{flash:(m:string)=>void}){
    <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-serif text-base text-navy">👀 Preview greeting (no send)</h3>
    <label className="text-sm">Preview as <select className="ml-1 rounded border p-1" value={previewRole} onChange={e=>setPreviewRole(e.target.value)}><option value="super_admin">Super admin</option><option value="admin">Admin</option><option value="teacher">Teacher</option><option value="parent">Parent</option></select></label></div>
    <p className="mt-1 text-xs text-muted">Uses the occasion selected in the test box below. Email subject: <b>{pv.subject}</b> · From: {pv.from}<br/>Portal: {pv.portalScope}</p>
-   <div className="mt-2 overflow-hidden rounded-xl text-white" style={{background:`linear-gradient(120deg,${pv.colors[0]},${pv.colors[1]})`}}><div className="p-4 text-center"><div className="text-4xl">{pv.emoji}</div><div className="font-serif text-2xl font-bold">{pv.headline}</div><div className="text-sm">Mukuyu Junior School · Hard Work Pays</div></div></div>
+   <div className="mt-2 overflow-hidden rounded-xl text-white" style={{background:`linear-gradient(120deg,${pv.colors[0]},${pv.colors[1]})`}}><div className="p-4 text-center"><div className="text-4xl">{pv.emoji}</div><div className="font-serif text-2xl font-bold">{pv.headline}</div><div className="text-sm">{pv.school} · {pv.motto}</div></div></div>
    <pre className="mt-2 whitespace-pre-wrap rounded bg-paper p-3 font-sans text-sm">{pv.body}</pre>
   </div>}
   <div className="mt-3 rounded-lg border border-slate-300 bg-white/70 p-3">
