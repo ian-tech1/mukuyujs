@@ -1,4 +1,4 @@
-import { Suspense, lazy, memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ScannedReportHeader } from "@/components/school/scanned-report-header";
 import { getPublicParentDashboard, requestParentLoginCode, submitParentContactUpdate, verifyParentLoginCode } from "@/lib/school/api";
 import { todayTomorrowHoliday } from "@/lib/school/holiday-wishes";
@@ -22,12 +22,13 @@ export function ScannedParentDashboard({code,learnerName,schoolName,motto}:{code
  const [visited,setVisited]=useState<ReadonlySet<Tab>>(()=>new Set<Tab>()); const dashRef=useRef<HTMLElement|null>(null);
  // Tap feedback (button colour) is urgent; mounting the heavy panel is a
  // transition so Chrome paints the tap first instead of freezing on it.
- const openTab=useCallback((t:Tab)=>{setTab(t);startTransition(()=>setVisited(v=>v.has(t)?v:new Set(v).add(t)))},[]);
+ const openTab=useCallback((t:Tab)=>{setTab(t);setVisited(v=>v.has(t)?v:new Set(v).add(t))},[]);
  // Mount the default Calendar panel only when the dashboard nears the
  // viewport — mounting it on page load blocked taps on phone Chrome.
- useEffect(()=>{const el=dashRef.current;if(!el||typeof IntersectionObserver==="undefined"){startTransition(()=>setVisited(v=>new Set(v).add("calendar")));return}
-  const io=new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting)){startTransition(()=>setVisited(v=>v.has("calendar")?v:new Set(v).add("calendar")));io.disconnect()}},{rootMargin:"600px"});
-  io.observe(el);return()=>io.disconnect()},[]);
+ useEffect(()=>{const mount=()=>setVisited(v=>v.has("calendar")?v:new Set(v).add("calendar"));
+  const el=dashRef.current;if(!el||typeof IntersectionObserver==="undefined"){mount();return}
+  const io=new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting)){mount();io.disconnect()}},{rootMargin:"600px"});
+  io.observe(el);const fallback=window.setTimeout(mount,2500);return()=>{io.disconnect();clearTimeout(fallback)}},[]);
  const [notices,setNotices]=useState<Notice[]|null>(null);
  const [name,setName]=useState(""),[phone,setPhone]=useState(""),[email,setEmail]=useState(""),[otp,setOtp]=useState(""),[sent,setSent]=useState(false),[busy,setBusy]=useState(false),[msg,setMsg]=useState(""),[err,setErr]=useState("");
  const [rel,setRel]=useState("Parent"),[note,setNote]=useState("");
@@ -62,7 +63,7 @@ export function ScannedParentDashboard({code,learnerName,schoolName,motto}:{code
    await submitParentContactUpdate({data:{code,parentName:name,phone,email,relationship:rel,note}});setMsg("Request sent to the school office. They will add/update your contact details.");
  }catch(x){setErr(errText(x))}finally{setBusy(false)}}
  const h=headings[tab];
- return <section ref={dashRef} id="parent-dashboard" style={{contentVisibility:"auto",containIntrinsicSize:"auto 900px"}} className="mt-5 scroll-mt-4 overflow-hidden rounded-3xl border border-line bg-[#f7f1e3] shadow-card print:hidden" aria-label="Parent dashboard">
+ return <section ref={dashRef} id="parent-dashboard" className="mt-5 scroll-mt-4 overflow-hidden rounded-3xl border border-line bg-[#f7f1e3] shadow-card print:hidden" aria-label="Parent dashboard">
   {/* Same navy dashboard header band as the top of the scanned report page */}
   <ScannedReportHeader rounded={false} headingLevel={2} eyebrow="Parent dashboard" learnerName={learnerName} schoolName={schoolName} subtitle={`Calendar & term dates, parent account, school notices and contact updates${motto?` · ${motto}`:""}.`} />
   <div className="space-y-4 p-4 sm:p-5">
