@@ -38,6 +38,15 @@ type NativeWindow = Window & {
 
 export type CachedModule<T> = { data: T; savedAt: string };
 
+/** True only inside the Android app (Room bridge present). On the plain
+ * website there is no Room, so "Room did not confirm" warnings must not
+ * show — online data is simply live, not an offline-readiness error. */
+export function hasNativeModuleCache(): boolean {
+  if (typeof window === "undefined") return false;
+  const nativeWindow = window as NativeWindow;
+  return Boolean(nativeWindow.MukuyuDownloads?.cacheAuthorizedModule && nativeWindow.__MUKUYU_WORKSPACE_CACHE_NONCE);
+}
+
 export function cacheNativeModule<T>(actorId: string, key: NativeModuleKey, data: T): boolean {
   if (!MODULE_KEYS.includes(key) || !actorId || typeof window === "undefined") return false;
   const nativeWindow = window as NativeWindow;

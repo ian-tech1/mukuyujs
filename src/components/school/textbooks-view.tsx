@@ -103,19 +103,27 @@ export function TextbooksView({ ws, flash }: Gate) {
   const learners = workspace?.learners ?? [];
   const gradeOptions = [...new Map(learners.map((learner) => [learner.gradeId, learner.gradeName]))]
     .map(([id, name]) => ({ id, name }));
-  const streamOptions = [...new Map(learners
+  // Same stream name exists in every grade (NORTH/SOUTH) — merge by name so
+  // the dropdown/chips show each stream once, not once per grade.
+  const streamKey = (name: string) => name.trim().toUpperCase();
+  const streamOptions = [...learners
     .filter((learner) => gradeFilter === "all" || learner.gradeId === gradeFilter)
-    .map((learner) => [learner.streamId, learner.streamName]))]
-    .map(([id, name]) => ({ id, name }));
+    .reduce((byName, learner) => {
+      const key = streamKey(learner.streamName);
+      const entry = byName.get(key) ?? { id: key, name: learner.streamName, streamIds: [] as string[] };
+      if (!entry.streamIds.includes(learner.streamId)) entry.streamIds.push(learner.streamId);
+      byName.set(key, entry);
+      return byName;
+    }, new Map<string, { id: string; name: string; streamIds: string[] }>()).values()];
   const classOptions = [...new Map(learners
     .filter((learner) => gradeFilter === "all" || learner.gradeId === gradeFilter)
-    .filter((learner) => streamFilter === "all" || learner.streamId === streamFilter)
+    .filter((learner) => streamFilter === "all" || streamKey(learner.streamName) === streamFilter)
     .map((learner) => [`${learner.gradeId}::${learner.streamId}`, `${learner.gradeName} · ${learner.streamName}`]))]
     .map(([id, name]) => ({ id, name }));
   const normalizedLearnerSearch = learnerSearch.trim().toLowerCase();
   const filteredLearners = learners.filter((learner) =>
     (gradeFilter === "all" || learner.gradeId === gradeFilter) &&
-    (streamFilter === "all" || learner.streamId === streamFilter) &&
+    (streamFilter === "all" || streamKey(learner.streamName) === streamFilter) &&
     (classFilter === "all" || `${learner.gradeId}::${learner.streamId}` === classFilter) &&
     `${learner.fullName} ${learner.gradeName} ${learner.streamName}`
       .toLowerCase()
@@ -423,7 +431,7 @@ export function TextbooksView({ ws, flash }: Gate) {
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="mr-1 text-xs font-semibold text-muted">Streams</span>
                     {streamOptions.map((stream) => {
-                      const ids = learners.filter((learner) => learner.streamId === stream.id && (gradeFilter === "all" || learner.gradeId === gradeFilter)).map((learner) => learner.id);
+                      const ids = learners.filter((learner) => stream.streamIds.includes(learner.streamId) && (gradeFilter === "all" || learner.gradeId === gradeFilter)).map((learner) => learner.id);
                       const count = ids.filter((id) => selectedLearnerSet.has(id)).length;
                       return <button key={stream.id} type="button" aria-pressed={count === ids.length}
                         className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${count === ids.length ? "border-info bg-info/10 text-info" : "border-line bg-card text-navy"}`}

@@ -281,7 +281,16 @@ function label(role: string, isDeputy?: boolean) {
 }
 
 function Assignments({ userId, ws, refresh, flash }: { userId: string } & Gate) {
-  const mine = ws.assignments.filter((assignment) => assignment.userId === userId);
+  const mineAll = ws.assignments.filter((assignment) => assignment.userId === userId);
+  // Identical duplicate assignment rows collapse into one line with a count;
+  // Remove deletes one copy at a time. No records are hidden permanently.
+  const mine = [...mineAll.reduce((byKey, assignment) => {
+    const key = [assignment.kind, assignment.gradeId, assignment.streamId ?? "", assignment.subjectId ?? ""].join("::");
+    const entry = byKey.get(key) ?? { assignment, count: 0 };
+    entry.count += 1;
+    byKey.set(key, entry);
+    return byKey;
+  }, new Map<string, { assignment: (typeof mineAll)[number]; count: number }>()).values()];
   const [kind, setKind] = useState("subject_teacher");
   const [gradeId, setGradeId] = useState(ws.grades[0]?.id ?? "");
   const [streamId, setStreamId] = useState("");
@@ -289,9 +298,9 @@ function Assignments({ userId, ws, refresh, flash }: { userId: string } & Gate) 
   const streams = ws.streams.filter((stream) => stream.gradeId === gradeId);
   return (
     <div className="mt-3 space-y-2">
-      {mine.map((assignment) => (
+      {mine.map(({ assignment, count }) => (
         <p key={assignment.id} className="flex items-center justify-between text-sm">
-          <span>{assignment.kind.replaceAll("_", " ")} · {ws.grades.find((grade) => grade.id === assignment.gradeId)?.name ?? "Any grade"} · {ws.streams.find((stream) => stream.id === assignment.streamId)?.name ?? "All streams"} · {ws.subjects.find((subject) => subject.id === assignment.subjectId)?.name ?? ""}</span>
+          <span>{assignment.kind.replaceAll("_", " ")} · {ws.grades.find((grade) => grade.id === assignment.gradeId)?.name ?? "Any grade"} · {ws.streams.find((stream) => stream.id === assignment.streamId)?.name ?? "All streams"} · {ws.subjects.find((subject) => subject.id === assignment.subjectId)?.name ?? ""}{count > 1 ? ` · duplicate ×${count}` : ""}</span>
           <button className="text-bad" type="button" onClick={async () => { try { await removeAssignment({ data: { id: assignment.id } }); flash("Role successfully removed."); await refresh(); } catch (error) { flash(errText(error), true); } }}>Remove</button>
         </p>
       ))}
