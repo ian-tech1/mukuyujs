@@ -1,6 +1,10 @@
 # Scanned report parent dashboard
 Below every scanned (QR) report card: Parent dashboard tabs — Calendar & term dates (full holiday calendar), Create parent account (phone REQUIRED, email code, learner prefilled), Notifications & newsletters (parent/all/class scoped only, no personal notices), Update contact details (request to office via Parents Feedback inbox, phone required).
 Phone enforced client + server (`parent-phone.ts`) for account creation and contact requests.
-Portal link: prominent 🌐 Access the school portal / website button + footer link to https://mukuyujs.schoolportal.eu.cc (new tab), sign-in-as-PARENTS guidance.
 
-Order on scanned report page: report card → ✉️ Write email / message to teachers (immediately after report card, print-hidden) → Parent dashboard (calendar/account/notifications/contact).
+## Dashboard style (2026-12-25)
+
+Restyled like the main portal Overview dashboard: navy gradient header band (school name, welcome + learner, red bold Today holiday, gold portal button to mukuyujs.schoolportal.eu.cc), 4 summary/quick-action cards (Calendar with next holiday, Create account — phone required, Notices count, Contact), pill section tabs (Overview-style), and card panels with brass eyebrow + serif heading per section. All functions unchanged: calendar/term dates, parent account with required phone, notifications/newsletters, contact update request.
+
+## Top header on every scanned report page (2026-12-25)
+The same navy dashboard header band now also appears at the very top of each scanned (QR) report page, above Previous report cards/downloads/report card: eyebrow "Scanned report card · <school name as set>", "Welcome, parent of <learner>" with red bold Today/Tomorrow holiday, term/year + grade/stream + motto, and the gold portal button to mukuyujs.schoolportal.eu.cc. Shared component `scanned-report-header.tsx` (also used by the parent dashboard below, so both match exactly); print-hidden so the printed report card is unchanged. Order below the report card is unchanged: Write email/message to teachers first, then Parent dashboard.
