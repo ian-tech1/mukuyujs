@@ -57,3 +57,28 @@ timetables), QR parent-feedback direct sends, and backup emails. Portal
 notifications still show SYSTEM AUTOMATIC NOTIFICATIONS; holiday body still
 signed SYSTEM AUTOMATIC NOTIFICATIONS above the school-name/domain footer.
 No wishes/emails were resent for this change — Ian verifies via test-send.
+
+## Colourful calendar: month/year shifting + downloads (2026-12-25)
+Ian's screenshot showed the calendar with empty space below it. The calendar
+now fills that space and is much more visible/colourful for everyone
+(super admin, admin, teacher, parent, student — dashboard Overview section
+and the 📅 Calendar tab):
+- **School name** (as set in Settings, e.g. MUKUYU JUNIOR SECONDARY SCHOOL)
+  at the top and bottom of the calendar, with mukuyujs.schoolportal.eu.cc.
+- **Month + year shifting buttons** at the top AND bottom: « previous year,
+  ‹ previous month, next month ›, next year », a red ● Today button, plus
+  month and year dropdown pickers.
+- **Clickable year strip**: all 12 months in their own colours with holiday
+  counts (🎉), current month ringed in gold.
+- **Colourful grid**: gradient header that changes per month, navy/red
+  weekday headers, weekend shading, every holiday day filled with its own
+  occasion gradient + emoji + name, today solid red, selected day gold-ringed.
+- **Tap any day** for its detail panel; "Holidays in <month>" list and
+  clickable "Coming holidays" jump straight to that month/day; legend included.
+- **Download options** for the year being viewed: 📱 Phone/Google (.ics,
+  imports into phone/Google/Outlook calendars), 📊 Excel (.csv), and
+  🖨 Print / Save PDF (colourful printable page with school name, motto and
+  domain; falls back to a downloadable .html if popups are blocked).
+- Pure helpers in `holiday-wishes.ts` (`shiftCalendarMonth/Year`,
+  `occasionsInMonth`, `holidayCountsByMonth`, `buildHolidayCalendarIcs/Csv/
+  PrintHtml`) are unit-tested. No wishes/emails were resent for this change.

@@ -73,3 +73,62 @@ export function summarizeDeliveries(rows:HolidayDeliveryRow[]){
  return{total:rows.length,portal:rows.filter(r=>r.channel==="portal").length,email:rows.filter(r=>r.channel==="email").length,
   sent:rows.filter(r=>r.status==="sent").length,failed:rows.filter(r=>r.status==="failed").length,pending:rows.filter(r=>r.status==="pending").length,
   byOccasion:by(r=>`${r.occasion_key} ${r.occasion_year}`),bySlot:by(r=>`slot ${r.slot}`)};}
+
+// ---- Calendar navigation + downloads (2026-12-25) ----
+// Pure helpers so the colourful calendar UI, its month/year shifting and the
+// downloadable calendar files are unit-tested without a browser.
+export const CALENDAR_MONTH_NAMES=["January","February","March","April","May","June","July","August","September","October","November","December"] as const;
+/** Shift a "YYYY-MM" month by n months (negative = backwards), crossing years. */
+export function shiftCalendarMonth(ym:string,n:number){const[y,m]=ym.split("-").map(Number);const d=new Date(Date.UTC(y,(m-1)+n,1));return d.toISOString().slice(0,7);}
+/** Shift a "YYYY-MM" month by whole years, keeping the month. */
+export function shiftCalendarYear(ym:string,n:number){return shiftCalendarMonth(ym,n*12);}
+export function calendarMonthLabel(ym:string){const[y,m]=ym.split("-").map(Number);return `${CALENDAR_MONTH_NAMES[m-1]} ${y}`;}
+/** Holidays of one month, sorted by day — fills the space under the grid. */
+export function occasionsInMonth(year:number,month:number,custom:HolidayOccasion[]=[]){
+ return occasionsForYear(year,custom).filter(o=>o.month===month).sort((a,b)=>a.day-b.day)
+  .map(o=>({occasion:o,dateISO:`${year}-${String(month).padStart(2,"0")}-${String(o.day).padStart(2,"0")}`}));}
+/** Holiday count per month of a year — powers the clickable year strip. */
+export function holidayCountsByMonth(year:number,custom:HolidayOccasion[]=[]){
+ const counts=Array.from({length:12},()=>0);
+ for(const o of occasionsForYear(year,custom))counts[o.month-1]++;
+ return counts;}
+const icsEscape=(v:string)=>v.replace(/\\/g,"\\\\").replace(/;/g,"\\;").replace(/,/g,"\\,").replace(/\r?\n/g,"\\n");
+const icsDate=(iso:string)=>iso.replaceAll("-","");
+function icsNextDay(iso:string){const d=new Date(iso+"T12:00:00Z");d.setUTCDate(d.getUTCDate()+1);return icsDate(d.toISOString().slice(0,10));}
+/** Downloadable .ics for a whole year — imports into Google/Apple/Outlook/phone calendars. */
+export function buildHolidayCalendarIcs(year:number,school?:string|null,custom:HolidayOccasion[]=[]){
+ const schoolName=resolveSchoolName(school);
+ const lines=["BEGIN:VCALENDAR","VERSION:2.0",`PRODID:-//${icsEscape(schoolName)}//Holidays//EN`,"CALSCALE:GREGORIAN","METHOD:PUBLISH",`X-WR-CALNAME:${icsEscape(schoolName)} Holidays ${year}`,"X-WR-TIMEZONE:Africa/Nairobi"];
+ for(const o of occasionsForYear(year,custom).slice().sort((a,b)=>a.month-b.month||a.day-b.day)){
+  const iso=`${year}-${String(o.month).padStart(2,"0")}-${String(o.day).padStart(2,"0")}`;
+  lines.push("BEGIN:VEVENT",`UID:${o.key}-${year}@mukuyujs.schoolportal.eu.cc`,`DTSTAMP:${year}0101T000000Z`,
+   `DTSTART;VALUE=DATE:${icsDate(iso)}`,`DTEND;VALUE=DATE:${icsNextDay(iso)}`,
+   `SUMMARY:${icsEscape(`${o.emoji} ${o.name} — ${schoolName}`)}`,
+   `DESCRIPTION:${icsEscape(`${o.headline} ${o.message} Wishes are sent automatically at 05:30 and 17:30 (Africa/Nairobi) from ${SYSTEM_SENDER_NAME}. https://mukuyujs.schoolportal.eu.cc`)}`,
+   "TRANSP:TRANSPARENT","END:VEVENT");}
+ lines.push("END:VCALENDAR");
+ return lines.join("\r\n")+"\r\n";}
+/** Downloadable CSV (opens in Excel/Sheets) for a whole year. */
+export function buildHolidayCalendarCsv(year:number,school?:string|null,custom:HolidayOccasion[]=[]){
+ const schoolName=resolveSchoolName(school);
+ const cell=(v:string)=>`"${v.replaceAll('"','""')}"`;
+ const rows=[["Date","Day","Holiday","Greeting","School","Portal"].map(cell).join(",")];
+ for(const o of occasionsForYear(year,custom).slice().sort((a,b)=>a.month-b.month||a.day-b.day)){
+  const iso=`${year}-${String(o.month).padStart(2,"0")}-${String(o.day).padStart(2,"0")}`;
+  const weekday=new Date(iso+"T12:00:00Z").toLocaleDateString("en-KE",{weekday:"long",timeZone:"UTC"});
+  rows.push([iso,weekday,`${o.emoji} ${o.name}`,o.headline,schoolName,"https://mukuyujs.schoolportal.eu.cc"].map(cell).join(","));}
+ return rows.join("\r\n")+"\r\n";}
+const htmlEscape=(v:string)=>v.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+/** Colourful printable calendar page (Print / Save as PDF, or download). */
+export function buildHolidayCalendarPrintHtml(year:number,school?:string|null,motto?:string|null,custom:HolidayOccasion[]=[]){
+ const schoolName=resolveSchoolName(school);const mottoText=(motto??"").trim()||DEFAULT_SCHOOL_MOTTO;
+ const months=CALENDAR_MONTH_NAMES.map((name,i)=>{
+  const items=occasionsInMonth(year,i+1,custom);
+  const rows=items.length?items.map(({occasion:o,dateISO})=>`<li><span class="d" style="background:linear-gradient(135deg,${o.colors[0]},${o.colors[1]})">${o.day}</span> ${o.emoji} <strong>${htmlEscape(o.name)}</strong> <small>${dateISO}</small></li>`).join(""):`<li class="none">No holiday this month</li>`;
+  return `<section><h2>${name} ${year}</h2><ul>${rows}</ul></section>`;}).join("");
+ return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${htmlEscape(schoolName)} — Holidays &amp; Events Calendar ${year}</title>
+<style>body{font-family:Georgia,serif;margin:32px;color:#172554}header{text-align:center;background:linear-gradient(135deg,#0b2a5b,#14532d 55%,#b91c1c);color:#fff;border-radius:16px;padding:24px}h1{margin:0;font-size:28px}header p{margin:6px 0 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-top:20px}section{border:2px solid #e5e0d5;border-radius:14px;padding:14px}h2{margin:0 0 10px;color:#7f1d1d}ul{list-style:none;margin:0;padding:0}li{padding:6px 0;border-bottom:1px dashed #e5e0d5}.d{display:inline-block;min-width:26px;text-align:center;color:#fff;font-weight:bold;border-radius:8px;padding:2px 4px;margin-right:6px}small{color:#666}.none{color:#888}footer{text-align:center;margin-top:24px;color:#444}@media print{body{margin:12px}}</style></head>
+<body><header><h1>📅 ${htmlEscape(schoolName)}</h1><p><strong>Holidays &amp; Events Calendar ${year}</strong> · ${htmlEscape(mottoText)}</p><p>Wishes are sent automatically twice on each holiday — 05:30 &amp; 17:30 (Africa/Nairobi)</p></header>
+<div class="grid">${months}</div>
+<footer>—<br><strong>${htmlEscape(schoolName)}</strong><br>https://mukuyujs.schoolportal.eu.cc</footer>
+<script>window.addEventListener("load",()=>setTimeout(()=>window.print(),300))</script></body></html>`;}

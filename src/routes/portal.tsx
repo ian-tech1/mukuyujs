@@ -793,7 +793,7 @@ function PortalPage() {
           <fieldset disabled={(offlineOnly || !networkOnline) && !["newsletters", "services", "parent-feedback"].includes(current)} className="relative z-[1] m-0 min-w-0 border-0 p-0">
             <legend className="sr-only">Portal records are read-only while offline</legend>
             {current === "home" ? <DashboardView {...gate} unreadNotificationCount={communicationCounts.notifications} unreadNewsletterCount={communicationCounts.newsletters} onOpenView={navigateToView} /> : null}
-            {current === "calendar" ? <div className="space-y-4"><HolidayCalendar /></div> : null}
+            {current === "calendar" ? <div className="space-y-4"><HolidayCalendar schoolName={ws.profile.name} motto={ws.profile.motto} /></div> : null}
             {current === "learners" ? <LearnersView {...gate} /> : null}
             {current === "marks" ? <MarksView {...gate} /> : null}
             {current === "analysis" ? <AnalysisView {...gate} /> : null}
