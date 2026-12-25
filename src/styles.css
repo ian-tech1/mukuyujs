@@ -2307,3 +2307,20 @@ html[data-portal-motion="reduced"] .welcome-static.welcome-hero::after {
   outline: 3px solid #f4ca72;
   outline-offset: 3px;
 }
+
+/* Automatic holiday background (Christmas/New Year season + all holidays) */
+.holiday-bg{position:fixed;inset:0;z-index:70;pointer-events:none;overflow:hidden}
+.holiday-bg-garland{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;padding:0 6px}
+.holiday-bg-garland span{width:9px;height:9px;border-radius:999px;background:var(--holiday-b,#c9a227);box-shadow:0 0 10px 2px var(--holiday-b,#c9a227);animation:holiday-twinkle 1.8s ease-in-out infinite alternate}
+.holiday-bg-garland span:nth-child(3n){background:var(--holiday-a,#14532d);box-shadow:0 0 10px 2px var(--holiday-a,#14532d)}
+.holiday-bg-garland span:nth-child(3n+1){background:#fff7e0;box-shadow:0 0 10px 2px #ffe9a8}
+@keyframes holiday-twinkle{from{opacity:.35;transform:translateY(0)}to{opacity:1;transform:translateY(3px)}}
+.holiday-bg-particle{position:absolute;top:-4vh;color:#fff;text-shadow:0 0 6px var(--holiday-b,#c9a227),0 1px 2px rgba(0,0,0,.35);animation:holiday-fall linear infinite;will-change:transform}
+@keyframes holiday-fall{to{transform:translate3d(var(--drift,0),108vh,0) rotate(300deg)}}
+.holiday-bg-corner{position:absolute;right:10px;bottom:64px;font-size:64px;opacity:.28;filter:drop-shadow(0 6px 14px rgba(0,0,0,.35))}
+.holiday-bg-ribbon{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);pointer-events:auto;display:flex;align-items:center;gap:.7rem;max-width:min(92vw,34rem);padding:.55rem .9rem;border-radius:999px;color:#fff;background:linear-gradient(90deg,var(--holiday-a,#14532d),var(--holiday-b,#b91c1c));box-shadow:0 12px 32px rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.45)}
+.holiday-bg-ribbon strong{display:block;font-size:.92rem;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.holiday-bg-ribbon small{display:block;font-size:.7rem;opacity:.92;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.holiday-bg-ribbon button{pointer-events:auto;border:0;background:rgba(255,255,255,.22);color:#fff;width:1.5rem;height:1.5rem;border-radius:999px;font-size:1rem;line-height:1}
+@media (prefers-reduced-motion:reduce){.holiday-bg-particle,.holiday-bg-garland span{animation:none}}
+html[data-portal-motion="reduced"] .holiday-bg-particle,html[data-portal-motion="reduced"] .holiday-bg-garland span{animation:none}
