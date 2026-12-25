@@ -14,6 +14,7 @@ import { Route as PortalRouteImport } from './routes/portal'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as ApiAppVersionRouteImport } from './routes/api/app-version'
 import { Route as ApiCronBackupRouteImport } from './routes/api/cron-backup'
+import { Route as ApiCronHolidayWishesRouteImport } from './routes/api/cron-holiday-wishes'
 import { Route as ApiCronNativeSyncMaintenanceRouteImport } from './routes/api/cron-native-sync-maintenance'
 import { Route as ApiDesktopHealthRouteImport } from './routes/api/desktop-health'
 import { Route as ApiOfflineSyncIndexRouteImport } from './routes/api/offline-sync/index'
@@ -59,6 +60,11 @@ const ApiAppVersionRoute = ApiAppVersionRouteImport.update({
 const ApiCronBackupRoute = ApiCronBackupRouteImport.update({
   id: '/api/cron-backup',
   path: '/api/cron-backup',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCronHolidayWishesRoute = ApiCronHolidayWishesRouteImport.update({
+  id: '/api/cron-holiday-wishes',
+  path: '/api/cron-holiday-wishes',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiCronNativeSyncMaintenanceRoute =
@@ -182,6 +188,7 @@ export interface FileRoutesByFullPath {
   '/setup': typeof SetupRoute
   '/api/app-version': typeof ApiAppVersionRoute
   '/api/cron-backup': typeof ApiCronBackupRoute
+  '/api/cron-holiday-wishes': typeof ApiCronHolidayWishesRoute
   '/api/cron-native-sync-maintenance': typeof ApiCronNativeSyncMaintenanceRoute
   '/api/desktop-health': typeof ApiDesktopHealthRoute
   '/api/offline-sync/enroll': typeof ApiOfflineSyncEnrollRoute
@@ -210,6 +217,7 @@ export interface FileRoutesByTo {
   '/setup': typeof SetupRoute
   '/api/app-version': typeof ApiAppVersionRoute
   '/api/cron-backup': typeof ApiCronBackupRoute
+  '/api/cron-holiday-wishes': typeof ApiCronHolidayWishesRoute
   '/api/cron-native-sync-maintenance': typeof ApiCronNativeSyncMaintenanceRoute
   '/api/desktop-health': typeof ApiDesktopHealthRoute
   '/api/offline-sync/enroll': typeof ApiOfflineSyncEnrollRoute
@@ -239,6 +247,7 @@ export interface FileRoutesById {
   '/setup': typeof SetupRoute
   '/api/app-version': typeof ApiAppVersionRoute
   '/api/cron-backup': typeof ApiCronBackupRoute
+  '/api/cron-holiday-wishes': typeof ApiCronHolidayWishesRoute
   '/api/cron-native-sync-maintenance': typeof ApiCronNativeSyncMaintenanceRoute
   '/api/desktop-health': typeof ApiDesktopHealthRoute
   '/api/offline-sync/enroll': typeof ApiOfflineSyncEnrollRoute
@@ -269,6 +278,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/api/app-version'
     | '/api/cron-backup'
+    | '/api/cron-holiday-wishes'
     | '/api/cron-native-sync-maintenance'
     | '/api/desktop-health'
     | '/api/offline-sync/enroll'
@@ -297,6 +307,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/api/app-version'
     | '/api/cron-backup'
+    | '/api/cron-holiday-wishes'
     | '/api/cron-native-sync-maintenance'
     | '/api/desktop-health'
     | '/api/offline-sync/enroll'
@@ -325,6 +336,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/api/app-version'
     | '/api/cron-backup'
+    | '/api/cron-holiday-wishes'
     | '/api/cron-native-sync-maintenance'
     | '/api/desktop-health'
     | '/api/offline-sync/enroll'
@@ -354,6 +366,7 @@ export interface RootRouteChildren {
   SetupRoute: typeof SetupRoute
   ApiAppVersionRoute: typeof ApiAppVersionRoute
   ApiCronBackupRoute: typeof ApiCronBackupRoute
+  ApiCronHolidayWishesRoute: typeof ApiCronHolidayWishesRoute
   ApiCronNativeSyncMaintenanceRoute: typeof ApiCronNativeSyncMaintenanceRoute
   ApiDesktopHealthRoute: typeof ApiDesktopHealthRoute
   ApiOfflineSyncEnrollRoute: typeof ApiOfflineSyncEnrollRoute
@@ -412,6 +425,13 @@ declare module '@tanstack/react-router' {
       path: '/api/cron-backup'
       fullPath: '/api/cron-backup'
       preLoaderRoute: typeof ApiCronBackupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/cron-holiday-wishes': {
+      id: '/api/cron-holiday-wishes'
+      path: '/api/cron-holiday-wishes'
+      fullPath: '/api/cron-holiday-wishes'
+      preLoaderRoute: typeof ApiCronHolidayWishesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/cron-native-sync-maintenance': {
@@ -570,6 +590,7 @@ const rootRouteChildren: RootRouteChildren = {
   SetupRoute: SetupRoute,
   ApiAppVersionRoute: ApiAppVersionRoute,
   ApiCronBackupRoute: ApiCronBackupRoute,
+  ApiCronHolidayWishesRoute: ApiCronHolidayWishesRoute,
   ApiCronNativeSyncMaintenanceRoute: ApiCronNativeSyncMaintenanceRoute,
   ApiDesktopHealthRoute: ApiDesktopHealthRoute,
   ApiOfflineSyncEnrollRoute: ApiOfflineSyncEnrollRoute,
