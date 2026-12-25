@@ -150,9 +150,9 @@ export function PublicReport({ code }: { code: string }) {
     <main id="main-content" tabIndex={-1} className="min-h-screen bg-paper px-4 py-6">
       <div className="mx-auto max-w-5xl">
         {/* Same navy dashboard header style at the top of every scanned report page. */}
-        <ScannedReportHeader eyebrow="Scanned report card" learnerName={data.row.learner.fullName} schoolName={data.profile.name} subtitle={`${data.profile.termName} ${data.profile.academicYear} · ${data.grade.name}${data.stream?.name ? ` ${data.stream.name}` : ""} · Official scanned report card${data.profile.motto ? ` · ${data.profile.motto}` : ""}.`} />
+        <ScannedReportHeader showMenu eyebrow="Scanned report card" learnerName={data.row.learner.fullName} schoolName={data.profile.name} subtitle={`${data.profile.termName} ${data.profile.academicYear} · ${data.grade.name}${data.stream?.name ? ` ${data.stream.name}` : ""} · Official scanned report card${data.profile.motto ? ` · ${data.profile.motto}` : ""}.`} />
         <p className="mb-3 text-center text-sm text-muted print:hidden">Official result slip · {data.profile.termName} {data.profile.academicYear} · code {code}. This page is open. It does not list other learners.</p>
-        <section className="mb-4 rounded-xl border-2 border-info/30 bg-card p-4 shadow-sm print:hidden" aria-labelledby="previous-reports-heading">
+        <section id="previous-reports" className="mb-4 scroll-mt-4 rounded-xl border-2 border-info/30 bg-card p-4 shadow-sm print:hidden" aria-labelledby="previous-reports-heading">
           <h2 id="previous-reports-heading" className="font-serif text-xl font-bold text-navy">Previous report cards</h2>
           <p className="mt-1 text-sm text-muted">Select an academic year and term to view this learner’s earlier report card. The report updates automatically after each selection.</p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -178,10 +178,10 @@ export function PublicReport({ code }: { code: string }) {
           orientation={pdfOrientation}
           onOrientation={setPdfOrientation}
         /></div> : null}
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-info/20 bg-white p-3 shadow-sm print:hidden"><p className="text-sm text-muted">Keep a copy for your family records. Your report is generated for this learner only.</p><div className="flex gap-2"><button type="button" onClick={downloadReport} disabled={downloading || (isCombined && !exportChoices.length)} className={btnDownload.blue}>{downloading ? "Preparing PDF…" : "Download report card (PDF)"}</button><button type="button" onClick={() => window.print()} className="print-action-button rounded-lg border border-navy/20 px-4 py-2 text-sm font-bold text-navy">Print / Save as PDF</button></div></div>
+        <div id="download-report" className="mb-4 flex scroll-mt-4 flex-wrap items-center justify-between gap-3 rounded-xl border border-info/20 bg-white p-3 shadow-sm print:hidden"><p className="text-sm text-muted">Keep a copy for your family records. Your report is generated for this learner only.</p><div className="flex gap-2"><button type="button" onClick={downloadReport} disabled={downloading || (isCombined && !exportChoices.length)} className={btnDownload.blue}>{downloading ? "Preparing PDF…" : "Download report card (PDF)"}</button><button type="button" onClick={() => window.print()} className="print-action-button rounded-lg border border-navy/20 px-4 py-2 text-sm font-bold text-navy">Print / Save as PDF</button></div></div>
         {data.profile.whatsappGroupEnabled && data.profile.whatsappGroupUrl ? <a className="mb-4 block rounded-xl border-2 border-[#128C7E] bg-[#25D366] px-4 py-4 text-center text-base font-extrabold text-white shadow-lg ring-2 ring-[#25D366]/30 transition hover:brightness-95" aria-label={data.profile.whatsappGroupLabel || `Tap to join ${data.profile.name} WhatsApp group`} href={data.profile.whatsappGroupUrl} target="_blank" rel="noreferrer"><span className="block text-xs uppercase tracking-widest text-white/90">School community</span><span className="mt-1 block">{data.profile.whatsappGroupLabel || `Tap to join ${data.profile.name} WhatsApp group`}</span></a> : null}
         {isCombined && !exportChoices.length ? <p className="mb-4 rounded-lg border border-line bg-white p-4 text-sm text-muted">Choose at least one term and exam to build this combined report card.</p> : null}
-        {!isCombined || exportChoices.length ? <ReportSheet
+        {!isCombined || exportChoices.length ? <div id="scanned-report-card" className="scroll-mt-4"><ReportSheet
           profile={data.profile}
           grade={data.grade}
           stream={data.stream}
@@ -197,9 +197,9 @@ export function PublicReport({ code }: { code: string }) {
           showDates={!isCombined}
           markOptions={activeMarkOptions}
           onMarkOptionsChange={setMarkOptions}
-        /> : null}
+        /></div> : null}
         {/* Write email/message to teachers comes immediately after the report card, before the parent dashboard. */}
-        {(!isCombined || exportChoices.length) ? <><QrParentFeedback code={code} learnerName={data.row.learner.fullName} gradeName={data.grade.name} streamName={data.stream?.name ?? "Stream not listed"} settings={data.feedbackSettings} teachers={data.feedbackTeachers} /><ScannedParentDashboard code={code} learnerName={data.row.learner.fullName} schoolName={data.profile.name} motto={data.profile.motto} /></> : null}
+        {(!isCombined || exportChoices.length) ? <><div id="write-teachers" className="scroll-mt-4"><QrParentFeedback code={code} learnerName={data.row.learner.fullName} gradeName={data.grade.name} streamName={data.stream?.name ?? "Stream not listed"} settings={data.feedbackSettings} teachers={data.feedbackTeachers} /></div><ScannedParentDashboard code={code} learnerName={data.row.learner.fullName} schoolName={data.profile.name} motto={data.profile.motto} /></> : null}
       </div>
     </main>
   );

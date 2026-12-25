@@ -14,6 +14,7 @@ export function ScannedParentDashboard({code,learnerName,schoolName,motto}:{code
  const [notices,setNotices]=useState<Notice[]|null>(null);
  const [name,setName]=useState(""),[phone,setPhone]=useState(""),[email,setEmail]=useState(""),[otp,setOtp]=useState(""),[sent,setSent]=useState(false),[busy,setBusy]=useState(false),[msg,setMsg]=useState(""),[err,setErr]=useState("");
  const [rel,setRel]=useState("Parent"),[note,setNote]=useState("");
+ useEffect(()=>{const f=(e:Event)=>{const t=(e as CustomEvent).detail as Tab;if(["calendar","account","notices","contact"].includes(t))setTab(t)};window.addEventListener("mukuyu-parent-tab",f);return()=>window.removeEventListener("mukuyu-parent-tab",f)},[]);
  useEffect(()=>{if(tab==="notices"&&notices===null)getPublicParentDashboard({data:{code}}).then(r=>setNotices(r.notices)).catch(()=>setNotices([]))},[tab,code,notices]);
  const hol=todayTomorrowHoliday();
  const cards:{key:Tab;icon:string;title:string;sub:string;accent:string}[]=[
@@ -36,7 +37,7 @@ export function ScannedParentDashboard({code,learnerName,schoolName,motto}:{code
    await submitParentContactUpdate({data:{code,parentName:name,phone,email,relationship:rel,note}});setMsg("Request sent to the school office. They will add/update your contact details.");
  }catch(x){setErr(errText(x))}finally{setBusy(false)}}
  const h=headings[tab];
- return <section className="mt-5 overflow-hidden rounded-3xl border border-line bg-[#f7f1e3] shadow-card print:hidden" aria-label="Parent dashboard">
+ return <section id="parent-dashboard" className="mt-5 scroll-mt-4 overflow-hidden rounded-3xl border border-line bg-[#f7f1e3] shadow-card print:hidden" aria-label="Parent dashboard">
   {/* Same navy dashboard header band as the top of the scanned report page */}
   <ScannedReportHeader rounded={false} headingLevel={2} eyebrow="Parent dashboard" learnerName={learnerName} schoolName={schoolName} subtitle={`Calendar & term dates, parent account, school notices and contact updates${motto?` · ${motto}`:""}.`} />
   <div className="space-y-4 p-4 sm:p-5">

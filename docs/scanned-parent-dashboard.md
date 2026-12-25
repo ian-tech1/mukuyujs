@@ -8,3 +8,15 @@ Restyled like the main portal Overview dashboard: navy gradient header band (sch
 
 ## Top header on every scanned report page (2026-12-25)
 The same navy dashboard header band now also appears at the very top of each scanned (QR) report page, above Previous report cards/downloads/report card: eyebrow "Scanned report card · <school name as set>", "Welcome, parent of <learner>" with red bold Today/Tomorrow holiday, term/year + grade/stream + motto, and the gold portal button to mukuyujs.schoolportal.eu.cc. Shared component `scanned-report-header.tsx` (also used by the parent dashboard below, so both match exactly); print-hidden so the printed report card is unchanged. Order below the report card is unchanged: Write email/message to teachers first, then Parent dashboard.
+
+## Dashboard menu (3 short lines, top left)
+
+The top scanned-report header now has the dashboard ☰ button (three short
+lines) at the top left, like the main portal drawer. It opens a navy
+dashboard menu: Report card, Previous report cards, Download / print,
+Write email / message to teachers, Parent dashboard, Calendar & term
+dates, Create parent account (phone required), Notifications &
+newsletters, Update contact details, and Access the school portal
+(mukuyujs.schoolportal.eu.cc). Dashboard-section items open the parent
+dashboard on that tab. Quick-link pills for the first five sit under the
+header. Menu and header are print-hidden; printed report unchanged.
