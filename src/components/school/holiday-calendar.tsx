@@ -29,6 +29,7 @@ export function HolidayCalendar({ schoolName, motto }: { schoolName?: string | n
   const now = new Date(), today = nairobiDateISO(now);
   const [ym, setYm] = useState(today.slice(0, 7));
   const [selected, setSelected] = useState(today);
+  const [exportTab, setExportTab] = useState<"download" | "print">("download");
   const [y, m] = ym.split("-").map(Number);
   const name = resolveSchoolName(schoolName);
   const occ = useMemo(() => occasionsForYear(y), [y]);
@@ -47,6 +48,36 @@ export function HolidayCalendar({ schoolName, motto }: { schoolName?: string | n
     const win = window.open("", "_blank");
     if (win) { win.document.write(html); win.document.close(); }
     else downloadFile(`${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-holidays-${y}.html`, html, "text/html");
+  };
+  const downloadPdf = async () => {
+    const { jsPDF } = await import("jspdf");
+    const doc = new jsPDF({ unit: "mm", format: "a4" });
+    const byIso = new Map(occ.map((o) => [`${y}-${String(o.month).padStart(2, "0")}-${String(o.day).padStart(2, "0")}`, o]));
+    CALENDAR_MONTH_NAMES.forEach((monthName, i) => {
+      if (i) doc.addPage();
+      doc.setFillColor(11, 42, 91); doc.rect(0, 0, 210, 26, "F");
+      doc.setTextColor(255, 255, 255); doc.setFontSize(13); doc.text(name, 105, 10, { align: "center" });
+      doc.setFontSize(16); doc.text(`${monthName} ${y}`, 105, 19, { align: "center" });
+      const firstDay = new Date(Date.UTC(y, i, 1)).getUTCDay();
+      const days = new Date(Date.UTC(y, i + 1, 0)).getUTCDate();
+      const cw = 26, ch = 22, x0 = 14, y0 = 34;
+      ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].forEach((d, k) => { doc.setFillColor(11, 42, 91); doc.rect(x0 + k * cw, y0, cw - 1, 8, "F"); doc.setFontSize(10); doc.text(d, x0 + k * cw + cw / 2, y0 + 5.5, { align: "center" }); });
+      for (let d = 1; d <= days; d++) {
+        const pos = firstDay + d - 1, col = pos % 7, row = Math.floor(pos / 7);
+        const x = x0 + col * cw, yy = y0 + 10 + row * ch;
+        const iso = `${y}-${String(i + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+        const o = byIso.get(iso);
+        if (o) { doc.setFillColor(185, 28, 28); doc.setTextColor(255, 255, 255); }
+        else if (col === 0 || col === 6) { doc.setFillColor(254, 242, 242); doc.setTextColor(185, 28, 28); }
+        else { doc.setFillColor(250, 248, 242); doc.setTextColor(23, 37, 84); }
+        doc.rect(x, yy, cw - 1, ch - 1, "F");
+        doc.setFontSize(13); doc.text(String(d), x + 3, yy + 7);
+        if (o) { doc.setFontSize(6.5); doc.text(doc.splitTextToSize(o.name, cw - 4), x + 2, yy + 12); }
+      }
+      doc.setTextColor(23, 37, 84); doc.setFontSize(9);
+      doc.text(`${name} · https://mukuyujs.schoolportal.eu.cc`, 105, 288, { align: "center" });
+    });
+    doc.save(`${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-calendar-${y}.pdf`);
   };
   return (
     <section className="overflow-hidden rounded-2xl border-2 border-amber-300 bg-card shadow-card" aria-label="Holiday and events calendar">
@@ -79,13 +110,24 @@ export function HolidayCalendar({ schoolName, motto }: { schoolName?: string | n
           <button type="button" className={navBtn} onClick={() => go(shiftCalendarYear(ym, 1))} aria-label="Next year">{y + 1} »</button>
           <button type="button" className="rounded-full bg-red-600 px-3 py-1.5 text-sm font-bold text-white shadow transition hover:bg-red-500" onClick={() => { setYm(today.slice(0, 7)); setSelected(today); }}>● Today</button>
         </div>
-        {/* Download options */}
-        <div className="mt-3 flex flex-wrap items-center justify-center gap-2" aria-label="Download calendar">
-          <span className="text-sm font-bold text-amber-200">⬇ Download {y} calendar:</span>
-          <button type="button" className={dlBtn} style={{ background: "#14532d" }} onClick={() => downloadFile(`${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-holidays-${y}.ics`, buildHolidayCalendarIcs(y, name), "text/calendar")}>📱 Phone / Google (.ics)</button>
-          <button type="button" className={dlBtn} style={{ background: "#0b2a5b" }} onClick={() => downloadFile(`${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-holidays-${y}.csv`, buildHolidayCalendarCsv(y, name), "text/csv")}>📊 Excel (.csv)</button>
-          <button type="button" className={dlBtn} style={{ background: "#b91c1c" }} onClick={printCalendar}>🖨 Print / Save PDF</button>
+        {/* One tab for downloading, one tab for printing */}
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-2" role="tablist" aria-label="Calendar export">
+          <button type="button" role="tab" aria-selected={exportTab === "download"} className={exportTab === "download" ? "rounded-full bg-amber-400 px-4 py-1.5 text-sm font-bold text-navy shadow" : navBtn} onClick={() => setExportTab("download")}>⬇ Download tab</button>
+          <button type="button" role="tab" aria-selected={exportTab === "print"} className={exportTab === "print" ? "rounded-full bg-amber-400 px-4 py-1.5 text-sm font-bold text-navy shadow" : navBtn} onClick={() => setExportTab("print")}>🖨 Print tab</button>
         </div>
+        {exportTab === "download" ? (
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-2" aria-label="Download calendar">
+            <span className="text-sm font-bold text-amber-200">⬇ Download {y} calendar (all dates):</span>
+            <button type="button" className={dlBtn} style={{ background: "#b91c1c" }} onClick={downloadPdf}>📄 Download PDF</button>
+            <button type="button" className={dlBtn} style={{ background: "#14532d" }} onClick={() => downloadFile(`${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-holidays-${y}.ics`, buildHolidayCalendarIcs(y, name), "text/calendar")}>📱 Phone / Google (.ics)</button>
+            <button type="button" className={dlBtn} style={{ background: "#0b2a5b" }} onClick={() => downloadFile(`${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-calendar-${y}.csv`, buildHolidayCalendarCsv(y, name), "text/csv")}>📊 Excel all dates (.csv)</button>
+          </div>
+        ) : (
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-2" aria-label="Print calendar">
+            <span className="text-sm font-bold text-amber-200">🖨 Print {y} calendar (all dates, holidays highlighted):</span>
+            <button type="button" className={dlBtn} style={{ background: "#b91c1c" }} onClick={printCalendar}>🖨 Print calendar</button>
+          </div>
+        )}
       </div>
       <div className="p-4">
         {/* Clickable year strip: every month, with its holiday count */}
