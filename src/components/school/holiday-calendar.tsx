@@ -3,7 +3,7 @@ import {
   CALENDAR_MONTH_NAMES, buildHolidayCalendarCsv, buildHolidayCalendarIcs,
   buildHolidayCalendarPrintHtml, calendarMonthLabel, holidayCountsByMonth,
   nairobiDateISO, occasionsForYear, occasionsInMonth, shiftCalendarMonth,
-  shiftCalendarYear, todayTomorrowHoliday, upcomingOccasions,
+  shiftCalendarYear, todayTomorrowHoliday, upcomingOccasions, calendarPageLayout, type CalendarMonthsPerPage,
 } from "@/lib/school/holiday-wishes";
 import { resolveSchoolName } from "@/lib/school/email-footer";
 import {
@@ -34,6 +34,8 @@ export function HolidayCalendar({ schoolName, motto }: { schoolName?: string | n
   const [ym, setYm] = useState(today.slice(0, 7));
   const [selected, setSelected] = useState(today);
   const [exportTab, setExportTab] = useState<"download" | "print">("download");
+  const [downloadYear, setDownloadYear] = useState(Number(today.slice(0, 4)));
+  const [monthsPerPage, setMonthsPerPage] = useState<CalendarMonthsPerPage>(4);
   const [y, m] = ym.split("-").map(Number);
   const name = resolveSchoolName(schoolName);
   const occ = useMemo(() => occasionsForYear(y), [y]);
@@ -54,42 +56,84 @@ export function HolidayCalendar({ schoolName, motto }: { schoolName?: string | n
   const navBtn = "rounded-full bg-white/90 px-3 py-1.5 text-sm font-bold text-navy shadow transition hover:bg-white focus:outline-none focus:ring-2 focus:ring-amber-300";
   const dlBtn = "rounded-full px-3 py-1.5 text-sm font-bold text-white shadow transition hover:brightness-110 focus:outline-none focus:ring-2 focus:ring-amber-300";
   const printCalendar = () => {
-    const html = buildHolidayCalendarPrintHtml(y, name, motto);
+    const html = buildHolidayCalendarPrintHtml(downloadYear, name, motto, [], monthsPerPage);
     const win = window.open("", "_blank");
     if (win) { win.document.write(html); win.document.close(); }
-    else downloadFile(`${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-holidays-${y}.html`, html, "text/html");
+    else downloadFile(`${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-holidays-${downloadYear}.html`, html, "text/html");
   };
   const downloadPdf = async () => {
     const { jsPDF } = await import("jspdf");
-    const doc = new jsPDF({ unit: "mm", format: "a4" });
-    const byIso = new Map(occ.map((o) => [`${y}-${String(o.month).padStart(2, "0")}-${String(o.day).padStart(2, "0")}`, o]));
-    CALENDAR_MONTH_NAMES.forEach((monthName, i) => {
-      if (i) doc.addPage();
-      doc.setFillColor(11, 42, 91); doc.rect(0, 0, 210, 26, "F");
-      doc.setTextColor(255, 255, 255); doc.setFontSize(13); doc.text(name, 105, 10, { align: "center" });
-      doc.setFontSize(16); doc.text(`${monthName} ${y}`, 105, 19, { align: "center" });
-      const firstDay = new Date(Date.UTC(y, i, 1)).getUTCDay();
-      const days = new Date(Date.UTC(y, i + 1, 0)).getUTCDate();
-      const cw = 26, ch = 22, x0 = 14, y0 = 34;
-      ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].forEach((d, k) => { doc.setFillColor(11, 42, 91); doc.rect(x0 + k * cw, y0, cw - 1, 8, "F"); doc.setFontSize(10); doc.text(d, x0 + k * cw + cw / 2, y0 + 5.5, { align: "center" }); });
-      for (let d = 1; d <= days; d++) {
-        const pos = firstDay + d - 1, col = pos % 7, row = Math.floor(pos / 7);
-        const x = x0 + col * cw, yy = y0 + 10 + row * ch;
-        const iso = `${y}-${String(i + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-        const o = byIso.get(iso);
-        if (o) { doc.setFillColor(185, 28, 28); doc.setTextColor(255, 255, 255); }
-        else if (col === 0 || col === 6) { doc.setFillColor(254, 242, 242); doc.setTextColor(185, 28, 28); }
-        else { doc.setFillColor(250, 248, 242); doc.setTextColor(23, 37, 84); }
-        doc.rect(x, yy, cw - 1, ch - 1, "F");
-        doc.setFontSize(13); doc.text(String(d), x + 3, yy + 7);
-        if (o) { doc.setFontSize(6.5); doc.text(doc.splitTextToSize(o.name, cw - 4), x + 2, yy + 12); }
-        const te = termEventsForYear(y).filter((e) => e.dateISO === iso);
-        if (te.length) { doc.setFontSize(5.5); doc.setTextColor(o ? 255 : 185, o ? 255 : 28, o ? 255 : 28); doc.text(doc.splitTextToSize(te.map((e) => e.label.replace(/^\S+ /, "")).join(" · "), cw - 4).slice(0, 2), x + 2, yy + (o ? 17 : 12)); }
+    const dy = downloadYear, layout = calendarPageLayout(monthsPerPage);
+    const doc = new jsPDF({ unit: "mm", format: "a4", orientation: layout.orientation, compress: true });
+    doc.setProperties({ title: `${name} Calendar ${dy}`, subject: `Holidays, events and Kenya school term dates ${dy}`, author: name, keywords: "calendar,holidays,term dates,Kenya" });
+    const dOcc = occasionsForYear(dy);
+    const byIso = new Map(dOcc.map((o) => [`${dy}-${String(o.month).padStart(2, "0")}-${String(o.day).padStart(2, "0")}`, o]));
+    const termByIso = new Map<string, string[]>();
+    for (const e of termEventsForYear(dy)) termByIso.set(e.dateISO, [...(termByIso.get(e.dateISO) ?? []), e.label.replace(/^\S+ /, "")]);
+    const W = layout.orientation === "landscape" ? 297 : 210, H = layout.orientation === "landscape" ? 210 : 297;
+    const margin = 8, headerH = 18, footerY = H - 6, gap = 4;
+    const cellW = (W - margin * 2 - gap * (layout.columns - 1)) / layout.columns;
+    const cellH = (footerY - 4 - (margin + headerH + 3) - gap * (layout.rows - 1)) / layout.rows;
+    const hex = (h: string) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)] as const;
+    for (let page = 0; page < layout.pages; page++) {
+      if (page) doc.addPage("a4", layout.orientation);
+      // High-quality vector header: navy/green/red bands + gold rule (no raster, crisp at any zoom/print).
+      doc.setFillColor(11, 42, 91); doc.rect(0, 0, W, headerH, "F");
+      doc.setFillColor(20, 83, 45); doc.rect(W * 0.55, 0, W * 0.25, headerH, "F");
+      doc.setFillColor(185, 28, 28); doc.rect(W * 0.8, 0, W * 0.2, headerH, "F");
+      doc.setFillColor(201, 162, 39); doc.rect(0, headerH, W, 1.2, "F");
+      doc.setTextColor(255, 255, 255); doc.setFont("helvetica", "bold"); doc.setFontSize(13);
+      doc.text(name, W / 2, 8, { align: "center" });
+      doc.setFontSize(10); doc.text(`Holidays, Events & School Term Dates ${dy}  ·  ${motto?.trim() || "HARD WORK PAYS"}`, W / 2, 14.5, { align: "center" });
+      for (let slot = 0; slot < monthsPerPage; slot++) {
+        const i = page * monthsPerPage + slot, col = slot % layout.columns, row = Math.floor(slot / layout.columns);
+        const x0 = margin + col * (cellW + gap), y0 = margin + headerH + 3 + row * (cellH + gap);
+        const [gr, gg, gb] = hex(["#0b2a5b","#9d174d","#7c3aed","#14532d","#14532d","#7f1d1d","#0ea5e9","#b45309","#14532d","#7f1d1d","#312e81","#14532d"][i]);
+        doc.setFillColor(gr, gg, gb); doc.roundedRect(x0, y0, cellW, 9, 2, 2, "F");
+        doc.setTextColor(255, 255, 255); doc.setFontSize(monthsPerPage === 4 ? 12 : 14);
+        doc.text(`${CALENDAR_MONTH_NAMES[i]} ${dy}`, x0 + cellW / 2, y0 + 6.2, { align: "center" });
+        const firstDay = new Date(Date.UTC(dy, i, 1)).getUTCDay(), days = new Date(Date.UTC(dy, i + 1, 0)).getUTCDate();
+        const cw = cellW / 7, gridY = y0 + 10, listH = monthsPerPage === 4 ? 20 : 26, ch = (cellH - 10 - listH) / 6.6;
+        ["Su","Mo","Tu","We","Th","Fr","Sa"].forEach((d, k) => { doc.setFillColor(k === 0 || k === 6 ? 185 : 11, k === 0 || k === 6 ? 28 : 42, k === 0 || k === 6 ? 28 : 91); doc.rect(x0 + k * cw, gridY, cw - 0.4, 5, "F"); doc.setTextColor(255,255,255); doc.setFontSize(7.5); doc.text(d, x0 + k * cw + cw / 2, gridY + 3.6, { align: "center" }); });
+        for (let d = 1; d <= days; d++) {
+          const pos = firstDay + d - 1, c = pos % 7, r = Math.floor(pos / 7), x = x0 + c * cw, yy = gridY + 5.6 + r * ch;
+          const iso = `${dy}-${String(i + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`, o = byIso.get(iso), te = termByIso.get(iso);
+          if (o) { const [hr, hg, hb] = hex(o.colors[0]); doc.setFillColor(hr, hg, hb); doc.setTextColor(255,255,255); }
+          else if (c === 0 || c === 6) { doc.setFillColor(254, 242, 242); doc.setTextColor(185, 28, 28); }
+          else { doc.setFillColor(250, 248, 242); doc.setTextColor(23, 37, 84); }
+          doc.roundedRect(x, yy, cw - 0.4, ch - 0.4, 1, 1, "F");
+          if (te?.length) { doc.setDrawColor(201, 162, 39); doc.setLineWidth(0.7); doc.roundedRect(x + 0.35, yy + 0.35, cw - 1.1, ch - 1.1, 1, 1, "S"); }
+          doc.setFontSize(monthsPerPage === 4 ? 9 : 11); doc.text(String(d), x + cw / 2, yy + ch / 2 + 1.4, { align: "center" });
+        }
+        // Holiday + term-date list under each month (readable, not crammed into cells).
+        const lines: string[] = [];
+        for (const o of dOcc.filter((o) => o.month === i + 1)) lines.push(`${o.day} ${o.name}`);
+        for (const e of termEventsForYear(dy).filter((e) => e.dateISO.startsWith(`${dy}-${String(i + 1).padStart(2, "0")}-`))) lines.push(`${Number(e.dateISO.slice(8))} ${e.label.replace(/^\S+ /, "")}`);
+        doc.setTextColor(23, 37, 84); doc.setFont("helvetica", "normal"); doc.setFontSize(monthsPerPage === 4 ? 6.8 : 8);
+        doc.text(doc.splitTextToSize(lines.join("  ·  ") || "No holiday this month", cellW - 2).slice(0, monthsPerPage === 4 ? 4 : 5), x0 + 1, y0 + cellH - listH + 8);
+        doc.setFont("helvetica", "bold");
       }
-      doc.setTextColor(23, 37, 84); doc.setFontSize(9);
-      doc.text(`${name} · https://mukuyujs.schoolportal.eu.cc`, 105, 288, { align: "center" });
-    });
-    doc.save(`${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-calendar-${y}.pdf`);
+      doc.setTextColor(23, 37, 84); doc.setFontSize(8);
+      doc.text(`${name} · https://mukuyujs.schoolportal.eu.cc · Page ${page + 1} of ${layout.pages}`, W / 2, footerY, { align: "center" });
+    }
+    // Final compact term-dates page (junior + senior) when published for the chosen year.
+    const ty = termYear(dy);
+    if (ty) {
+      doc.addPage("a4", "portrait"); doc.setFillColor(11, 42, 91); doc.rect(0, 0, 210, 22, "F");
+      doc.setTextColor(255,255,255); doc.setFontSize(14); doc.text(name, 105, 9, { align: "center" });
+      doc.setFontSize(12); doc.text(`Kenya School Term Dates ${dy}`, 105, 17, { align: "center" });
+      let yy = 30; doc.setTextColor(23, 37, 84); doc.setFont("helvetica", "normal"); doc.setFontSize(8);
+      doc.text(doc.splitTextToSize(ty.source, 190), 10, yy); yy += 12;
+      for (const level of ["junior", "senior"] as const) {
+        const periods = termPeriodsForYear(dy, level); if (!periods.length) continue;
+        doc.setFillColor(11, 42, 91); doc.rect(10, yy - 5, 190, 8, "F"); doc.setTextColor(255,255,255); doc.setFont("helvetica", "bold"); doc.setFontSize(10);
+        doc.text(TERM_LEVEL_LABEL[level], 12, yy + 0.5); yy += 8; doc.setTextColor(23,37,84); doc.setFontSize(9);
+        for (const p of periods) { doc.setFont("helvetica", p.kind === "term" ? "bold" : "normal"); doc.text(`${p.label}: ${formatTermDate(p.start)} to ${formatTermDate(p.end)} (${p.duration})`, 12, yy); yy += 6; }
+        yy += 5;
+      }
+      doc.setFontSize(8); doc.text(`${name} · https://mukuyujs.schoolportal.eu.cc`, 105, 288, { align: "center" });
+    }
+    doc.save(`${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-calendar-${dy}-${monthsPerPage}-per-page.pdf`);
   };
   return (
     <section className="overflow-hidden rounded-2xl border-2 border-amber-300 bg-card shadow-card" aria-label="Holiday and events calendar">
@@ -129,14 +173,18 @@ export function HolidayCalendar({ schoolName, motto }: { schoolName?: string | n
         </div>
         {exportTab === "download" ? (
           <div className="mt-2 flex flex-wrap items-center justify-center gap-2" aria-label="Download calendar">
-            <span className="text-sm font-bold text-amber-200">⬇ Download {y} calendar (all dates):</span>
+            <label className="text-sm font-bold text-amber-200">Year <select aria-label="Download calendar year" className="rounded-full bg-white px-2 py-1 font-bold text-navy" value={downloadYear} onChange={(e) => setDownloadYear(Number(e.target.value))}>{Array.from({ length: 11 }, (_, i) => Number(today.slice(0, 4)) - 5 + i).map((yr) => <option key={yr} value={yr}>{yr}</option>)}</select></label>
+            <label className="text-sm font-bold text-amber-200">Months per page <select aria-label="Months per page" className="rounded-full bg-white px-2 py-1 font-bold text-navy" value={monthsPerPage} onChange={(e) => setMonthsPerPage(Number(e.target.value) as CalendarMonthsPerPage)}><option value={4}>4 per page (3 pages)</option><option value={2}>2 per page (6 pages)</option></select></label>
+            <span className="text-sm font-bold text-amber-200">⬇ Download {downloadYear} calendar (all dates + 🏫 term dates):</span>
             <button type="button" className={dlBtn} style={{ background: "#b91c1c" }} onClick={downloadPdf}>📄 Download PDF</button>
-            <button type="button" className={dlBtn} style={{ background: "#14532d" }} onClick={() => downloadFile(`${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-holidays-${y}.ics`, buildHolidayCalendarIcs(y, name), "text/calendar")}>📱 Phone / Google (.ics)</button>
-            <button type="button" className={dlBtn} style={{ background: "#0b2a5b" }} onClick={() => downloadFile(`${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-calendar-${y}.csv`, buildHolidayCalendarCsv(y, name), "text/csv")}>📊 Excel all dates (.csv)</button>
+            <button type="button" className={dlBtn} style={{ background: "#14532d" }} onClick={() => downloadFile(`${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-holidays-${downloadYear}.ics`, buildHolidayCalendarIcs(downloadYear, name), "text/calendar")}>📱 Phone / Google (.ics)</button>
+            <button type="button" className={dlBtn} style={{ background: "#0b2a5b" }} onClick={() => downloadFile(`${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-calendar-${downloadYear}.csv`, buildHolidayCalendarCsv(downloadYear, name), "text/csv")}>📊 Excel all dates (.csv)</button>
           </div>
         ) : (
           <div className="mt-2 flex flex-wrap items-center justify-center gap-2" aria-label="Print calendar">
-            <span className="text-sm font-bold text-amber-200">🖨 Print {y} calendar (all dates, holidays highlighted):</span>
+            <label className="text-sm font-bold text-amber-200">Year <select aria-label="Print calendar year" className="rounded-full bg-white px-2 py-1 font-bold text-navy" value={downloadYear} onChange={(e) => setDownloadYear(Number(e.target.value))}>{Array.from({ length: 11 }, (_, i) => Number(today.slice(0, 4)) - 5 + i).map((yr) => <option key={yr} value={yr}>{yr}</option>)}</select></label>
+            <label className="text-sm font-bold text-amber-200">Months per page <select aria-label="Print months per page" className="rounded-full bg-white px-2 py-1 font-bold text-navy" value={monthsPerPage} onChange={(e) => setMonthsPerPage(Number(e.target.value) as CalendarMonthsPerPage)}><option value={4}>4 per page (3 pages)</option><option value={2}>2 per page (6 pages)</option></select></label>
+            <span className="text-sm font-bold text-amber-200">🖨 Print {downloadYear} calendar — {monthsPerPage} months per page (all dates + 🏫 term dates):</span>
             <button type="button" className={dlBtn} style={{ background: "#b91c1c" }} onClick={printCalendar}>🖨 Print calendar</button>
           </div>
         )}
