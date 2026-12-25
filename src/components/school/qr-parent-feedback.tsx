@@ -27,11 +27,11 @@ export function QrParentFeedback({ code, learnerName, gradeName, streamName, set
     } catch (reason) { setError(errText(reason)); }
     finally { setBusy(false); }
   }
-  return <section className="qr-feedback-card mt-5 rounded-3xl border border-teal-200 p-5 shadow-card sm:p-7" aria-labelledby="qr-feedback-title">
+  return <section className="qr-feedback-card mt-5 rounded-3xl border border-teal-200 p-5 shadow-card print:hidden sm:p-7" aria-labelledby="qr-feedback-title">
     <div className="qr-feedback-glow" aria-hidden="true" />
     <div className="relative z-10">
       <p className="text-xs font-bold uppercase tracking-[.2em] text-teal-800">Family voice · private school message</p>
-      <h2 id="qr-feedback-title" className="mt-1 font-serif text-2xl font-bold text-navy">Write to your child’s teachers</h2>
+      <h2 id="qr-feedback-title" className="mt-1 font-serif text-2xl font-bold text-navy">✉️ Write email / message to teachers</h2>
       <p className="qr-feedback-welcome mt-2 min-h-6 text-sm text-teal-950" aria-live="polite">{welcomeLines[welcomeIndex]}</p>
       <div className="mt-4 flex flex-wrap gap-2 text-xs"><span className="rounded-full bg-white/80 px-3 py-1.5 font-semibold text-navy">Learner: {learnerName}</span><span className="rounded-full bg-white/80 px-3 py-1.5 text-navy">{gradeName} · {streamName}</span></div>
       {complete ? <div className="mt-5 rounded-2xl border border-emerald-300 bg-emerald-50 p-4" role="status"><strong className="text-emerald-900">Thank you — your message has been received.</strong><p className="mt-1 text-sm text-emerald-900">The learner and class details were attached automatically. {deliveryNote} {settings?.autoreplyEnabled ? "If you provided an email and school email delivery is configured, a receipt will be sent." : "The school team will review it."}</p><button type="button" className="mt-3 text-sm font-bold text-teal-900 underline" onClick={() => { setComplete(false); setDeliveryNote(""); }}>Send another message</button></div> : <form className="mt-5 grid gap-3 sm:grid-cols-2" onSubmit={submit}>

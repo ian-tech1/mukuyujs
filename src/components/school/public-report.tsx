@@ -195,7 +195,8 @@ export function PublicReport({ code }: { code: string }) {
           markOptions={activeMarkOptions}
           onMarkOptionsChange={setMarkOptions}
         /> : null}
-        {(!isCombined || exportChoices.length) ? <><ScannedParentDashboard code={code} learnerName={data.row.learner.fullName} schoolName={data.profile.name} motto={data.profile.motto} /><QrParentFeedback code={code} learnerName={data.row.learner.fullName} gradeName={data.grade.name} streamName={data.stream?.name ?? "Stream not listed"} settings={data.feedbackSettings} teachers={data.feedbackTeachers} /></> : null}
+        {/* Write email/message to teachers comes immediately after the report card, before the parent dashboard. */}
+        {(!isCombined || exportChoices.length) ? <><QrParentFeedback code={code} learnerName={data.row.learner.fullName} gradeName={data.grade.name} streamName={data.stream?.name ?? "Stream not listed"} settings={data.feedbackSettings} teachers={data.feedbackTeachers} /><ScannedParentDashboard code={code} learnerName={data.row.learner.fullName} schoolName={data.profile.name} motto={data.profile.motto} /></> : null}
       </div>
     </main>
   );

@@ -1,7 +1,6 @@
 # Scanned report parent dashboard
 Below every scanned (QR) report card: Parent dashboard tabs — Calendar & term dates (full holiday calendar), Create parent account (phone REQUIRED, email code, learner prefilled), Notifications & newsletters (parent/all/class scoped only, no personal notices), Update contact details (request to office via Parents Feedback inbox, phone required).
 Phone enforced client + server (`parent-phone.ts`) for account creation and contact requests.
+Portal link: prominent 🌐 Access the school portal / website button + footer link to https://mukuyujs.schoolportal.eu.cc (new tab), sign-in-as-PARENTS guidance.
 
-## Dashboard style (2026-12-25)
-
-Restyled like the main portal Overview dashboard: navy gradient header band (school name, welcome + learner, red bold Today holiday, gold portal button to mukuyujs.schoolportal.eu.cc), 4 summary/quick-action cards (Calendar with next holiday, Create account — phone required, Notices count, Contact), pill section tabs (Overview-style), and card panels with brass eyebrow + serif heading per section. All functions unchanged: calendar/term dates, parent account with required phone, notifications/newsletters, contact update request.
+Order on scanned report page: report card → ✉️ Write email / message to teachers (immediately after report card, print-hidden) → Parent dashboard (calendar/account/notifications/contact).
