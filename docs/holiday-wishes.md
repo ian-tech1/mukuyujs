@@ -82,3 +82,29 @@ and the 📅 Calendar tab):
 - Pure helpers in `holiday-wishes.ts` (`shiftCalendarMonth/Year`,
   `occasionsInMonth`, `holidayCountsByMonth`, `buildHolidayCalendarIcs/Csv/
   PrintHtml`) are unit-tested. No wishes/emails were resent for this change.
+
+## Kenya school term dates on the calendar (2026-12-25)
+Ian asked for school term dates for every year they are available, searched
+from Ministry of Education / education sources. New `src/lib/school/term-dates.ts`
+holds published years (add a year there when the Ministry circular appears;
+calendar/downloads/print pick it up automatically, unpublished years show a
+"not published yet" note):
+- **2027 (junior vs senior split)** — Ministry circular REF:
+  MOE.HQS/3/13/3/ VOL III, 19 Oct 2026 (PS John L. Ololtuaa), republished in
+  full by Teachers Arena/Education Board, reported by Education News, The
+  Kenya Times, Pulse Kenya, CBC Guide, Teachers Updates (all agree). No 2027
+  circular PDF found on education.go.ke itself. Junior: Term 1 4 Jan–9 Apr
+  (14 wks), half-term 19–28 Feb, April holiday 10 Apr–2 May, Term 2 3 May–
+  30 Jul, half-term 9–20 Jun, August holiday 31 Jul–29 Aug, Term 3 30 Aug–
+  5 Nov, KPSEA/KILEA/KJSEA/KPLEA 1–5 Nov, December holiday 8 Nov–3 Jan 2028.
+  Senior: Term 1 4 Jan–2 Apr (13 wks), April holiday 3 Apr–2 May, Terms 2/3
+  same as junior, KCSE 8–26 Nov, December holiday 6 Nov–3 Jan 2028.
+- **2026 (one calendar, all levels)** — Ministry circular 9 Oct 2025 (PS
+  Julius Bitok); Term 1 opening Mon 5 Jan 2026 per Ministry press release
+  2 Jan 2026 (education.go.ke; circular table prints 6 Jan). Term 1 5 Jan–
+  2 Apr, Term 2 27 Apr–31 Jul, Term 3 24 Aug–23 Oct, KPSEA/KJSEA/KCSE
+  Oct–Nov, December holiday 26 Oct–1 Jan 2027.
+Shown for everyone on the 📅 Calendar tab: 🏫 opening/closing markers in the
+grid, month list, selected-day detail, "School term now" (junior + senior),
+full junior/senior term tables with source note, and included in PDF, print
+page, .ics and CSV downloads. No wishes/emails resent.
