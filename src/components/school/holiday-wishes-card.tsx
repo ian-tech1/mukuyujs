@@ -15,7 +15,7 @@ export function HolidayWishesCard({flash,schoolName,motto}:{flash:(m:string)=>vo
  const T=({k,label}:{k:keyof HolidaySettings;label:string})=>(<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(s[k])} onChange={e=>setS({...s,[k]:e.target.checked})}/>{label}</label>);
  return(<section className="rounded-xl border border-emerald-200 bg-gradient-to-r from-emerald-50 to-amber-50 p-4">
   <h2 className="font-serif text-xl text-navy">🎄 Holiday & special-day wishes</h2>
-  <p className="mt-1 text-sm text-muted">Automatically sends a beautiful greeting card to the portal Notifications and by email on Christmas, New Year, Easter and Kenyan public holidays — to teachers, admins, the super admin and parents with active accounts. Sent automatically twice on the holiday — 05:30 and 17:30 (Africa/Nairobi) — from SYSTEM AUTOMATIC NOTIFICATIONS.</p>
+  <p className="mt-1 text-sm text-muted">Automatically sends a beautiful greeting card to the portal Notifications and by email on Christmas, New Year, Easter and Kenyan public holidays — to teachers, admins, the super admin and parents with active accounts. Sent automatically twice on the holiday — 05:30 and 17:30 (Africa/Nairobi) — from SYSTEM AUTOMATIC NOTIFICATIONS in the portal; the email From header shows the school name as set in Settings.</p>
   <div className="mt-3 grid gap-2 sm:grid-cols-2">
    <T k="enabled" label="Automatic holiday wishes on"/><T k="portalEnabled" label="Send to portal notifications"/>
    <T k="emailEnabled" label="Send by email with greeting photo"/><T k="includeTeachers" label="Teachers"/>
