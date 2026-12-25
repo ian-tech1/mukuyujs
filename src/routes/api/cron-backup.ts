@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { getSql } from "@/lib/db";
 import { buildSchoolBackupPayload } from "@/lib/school/api";
 import { sendSchoolBackupEmail } from "@/lib/school/backup-email";
+import { encodeBackupForStorage } from "@/lib/school/backup-storage";
 import { randomBytes } from "node:crypto";
 
 function cadenceDue(cadence: string, date = new Date()) {
@@ -22,7 +23,7 @@ export const Route = createFileRoute("/api/cron-backup")({
         const sql = await getSql();
         const payload = await buildSchoolBackupPayload(sql, "vercel-cron");
         const id = `bak_${randomBytes(9).toString("hex")}`;
-        await sql`insert into office_backups (id, kind, note, payload, created_by) values (${id}, 'scheduled', 'Automatic daily database snapshot; email_status=pending', ${JSON.stringify(payload)}, 'vercel-cron')`;
+        await sql`insert into office_backups (id, kind, note, payload, created_by) values (${id}, 'scheduled', 'Automatic daily database snapshot; email_status=pending', ${encodeBackupForStorage(payload)}, 'vercel-cron')`;
         await sql`delete from office_backups where kind = 'scheduled' and id not in (select id from office_backups where kind = 'scheduled' order by created_at desc limit 30)`;
 
         const settings = await sql<{ enabled: boolean; recipient_email: string; cadence: string }>`select enabled, recipient_email, cadence from scheduled_backup_settings where id=1`;
@@ -38,7 +39,8 @@ export const Route = createFileRoute("/api/cron-backup")({
           } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(config.recipient_email.trim())) {
             reason = "The saved backup recipient email is missing or invalid.";
           } else {
-            const result = await sendSchoolBackupEmail(config.recipient_email.trim().toLowerCase(), payload, id, "scheduled");
+            const schoolRows = await sql<{ name: string }>`select name from school_profile where id = 1`;
+            const result = await sendSchoolBackupEmail(config.recipient_email.trim().toLowerCase(), payload, id, "scheduled", schoolRows[0]?.name);
             emailSent = result.sent;
             if (result.sent) {
               emailStatus = "sent";
