@@ -1,5 +1,5 @@
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { AuthProvider } from "@/lib/auth/provider";
 import { PreviewHostBridge } from "@/components/preview-host-bridge";
 import { HolidayBackground } from "@/components/school/holiday-background";
@@ -44,7 +44,7 @@ export const Route = createRootRoute({
         <AuthProvider>
           <Outlet />
         </AuthProvider>
-        <HolidayBackground />
+        <DeferredHolidayBackground />
         <DownloadActivityOverlay />
         <Scripts />
       </body>
@@ -52,6 +52,19 @@ export const Route = createRootRoute({
   ),
 });
 
+
+// Holiday animation mounts after first paint/idle so it never competes with
+// the scanned report (or login) loading on a slow phone connection.
+function DeferredHolidayBackground() {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const idle = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+    if (idle) { const id = idle(() => setReady(true), { timeout: 2500 }); return () => (window as unknown as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback?.(id); }
+    const t = window.setTimeout(() => setReady(true), 1200);
+    return () => window.clearTimeout(t);
+  }, []);
+  return ready ? <HolidayBackground /> : null;
+}
 
 function AppearanceBootstrap() {
   useEffect(() => {
