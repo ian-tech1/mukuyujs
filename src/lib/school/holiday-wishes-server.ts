@@ -104,3 +104,21 @@ export async function runHolidayWishes(sql:Sql,now=new Date(),opts:{forceEmail?:
      where occasion_key=${occasion.key} and occasion_year=${year} and user_id=${u.id} and channel='email' and slot=${slot}`;
     if(r.sent)email++;else failed++;}}}
  return{date,occasion:occasion.key,slot,sender:SYSTEM_SENDER_NAME,recipients:users.length,portal,email,failed};}
+
+export type HolidayDeliveryLogRow={occasion_key:string;occasion_year:number;channel:string;status:string;slot:number;detail:string;created_at:string;full_name:string;email:string;role:string};
+export const getHolidayDeliveryLog=createServerFn({method:"GET"}).handler(async()=>{
+ const me=await requireActor(); if(!isTrueSuper(me)) throw new Error("Only the super admin can view the holiday delivery log.");
+ const sql=await getSql();
+ try{
+  const rows=await sql<HolidayDeliveryLogRow>`select d.occasion_key,d.occasion_year,d.channel,d.status,d.slot,d.detail,
+   to_char(d.created_at at time zone 'Africa/Nairobi','YYYY-MM-DD HH24:MI') as created_at,
+   coalesce(u.full_name,'') as full_name,coalesce(u.email,'') as email,coalesce(u.role,'') as role
+   from holiday_wish_deliveries d left join users u on u.id=d.user_id
+   order by d.created_at desc limit 100`;
+  const summary=await sql<{occasion_key:string;occasion_year:number;channel:string;status:string;slot:number;n:number}>`
+   select occasion_key,occasion_year,channel,status,slot,count(*)::int as n from holiday_wish_deliveries
+   where created_at>now()-interval '120 days' group by 1,2,3,4,5 order by occasion_year desc,occasion_key,channel,slot`;
+  const audiences=await sql<{role:string;n:number}>`select role,count(*)::int as n from users
+   where active=true and role in ('teacher','admin','super_admin','parent') group by role order by role`;
+  return{rows,summary,audiences,note:""};
+ }catch(e){return{rows:[] as HolidayDeliveryLogRow[],summary:[],audiences:[],note:e instanceof Error?e.message:"Delivery log unavailable (migration 0067/0068 may not have run yet)."};}});

@@ -22,12 +22,15 @@ export function easterSunday(year:number){const a=year%19,b=Math.floor(year/100)
 export function occasionsForYear(year:number,custom:HolidayOccasion[]=[]):HolidayOccasion[]{const e=easterSunday(year);const gf=new Date(Date.UTC(year,e.month-1,e.day-2)),em=new Date(Date.UTC(year,e.month-1,e.day+1));
 const nthSunday=(month:number,n:number)=>{const first=new Date(Date.UTC(year,month-1,1));return 1+((7-first.getUTCDay())%7)+(n-1)*7;};
  const islamic=(im:number,id:number)=>{const fmt=new Intl.DateTimeFormat("en-u-ca-islamic",{timeZone:"UTC",month:"numeric",day:"numeric"});for(let d=new Date(Date.UTC(year,0,1));d.getUTCFullYear()===year;d.setUTCDate(d.getUTCDate()+1)){if(fmt.format(d)===`${im}/${id}`)return{month:d.getUTCMonth()+1,day:d.getUTCDate()};}return null;};
- const fitr=islamic(10,1),adha=islamic(12,10);
+ const fitr=islamic(10,1),adha=islamic(12,10),ramadan=islamic(9,1),mawlid=islamic(3,12),hijri=islamic(1,1);
  return [...KENYA_HOLIDAYS,
 F("mothers-day","Mother's Day",5,nthSunday(5,2),"💐","Happy Mother's Day!","To all our wonderful mothers and guardians — thank you for your love, sacrifice and support.",["#9d174d","#c9a227"]),
 F("fathers-day","Father's Day",6,nthSunday(6,3),"👔","Happy Father's Day!","To all our wonderful fathers and guardians — thank you for your guidance, strength and support.",["#0b2a5b","#14532d"]),
 ...(fitr?[F("eid-al-fitr","Eid al-Fitr",fitr.month,fitr.day,"🌙","Eid Mubarak!","Wishing you and your family peace, joy and blessings on Eid al-Fitr.",["#14532d","#c9a227"])]:[]),
 ...(adha?[F("eid-al-adha","Eid al-Adha",adha.month,adha.day,"🌙","Eid Mubarak!","Wishing you and your family peace, joy and blessings on Eid al-Adha.",["#0b2a5b","#c9a227"])]:[]),
+...(ramadan?[F("ramadan","Ramadan Begins",ramadan.month,ramadan.day,"🌙","Ramadan Mubarak!","Wishing our Muslim families a blessed Ramadan of peace, reflection and kindness.",["#14532d","#c9a227"])]:[]),
+...(mawlid?[F("mawlid","Mawlid al-Nabi",mawlid.month,mawlid.day,"🌙","Blessed Mawlid!","Wishing our Muslim families peace and blessings on Mawlid al-Nabi.",["#0b2a5b","#c9a227"])]:[]),
+...(hijri?[F("islamic-new-year","Islamic New Year",hijri.month,hijri.day,"🌙","Happy Islamic New Year!","Wishing our Muslim families a blessed new year of peace and success.",["#14532d","#0b2a5b"])]:[]),
 F("good-friday","Good Friday",gf.getUTCMonth()+1,gf.getUTCDate(),"✝️","Blessed Good Friday","Wishing you a peaceful and reflective Good Friday with your family.",["#312e81","#c9a227"]),
 F("easter-monday","Easter Monday",em.getUTCMonth()+1,em.getUTCDate(),"🐣","Happy Easter!","Wishing you and your family a joyful Easter filled with hope, renewal and happiness.",["#7c3aed","#f59e0b"]),
 ...custom];}
@@ -39,3 +42,33 @@ export type HolidaySettings={enabled:boolean;portalEnabled:boolean;emailEnabled:
 export const DEFAULT_HOLIDAY_SETTINGS:HolidaySettings={enabled:true,portalEnabled:true,emailEnabled:true,includeParents:true,includeTeachers:true,includeAdmins:true,backgroundEnabled:true,custom:[]};
 export function normalizeHolidaySettings(v:unknown):HolidaySettings{const o=(v&&typeof v==="object"?v:{}) as Partial<HolidaySettings>;return{...DEFAULT_HOLIDAY_SETTINGS,...o,custom:Array.isArray(o.custom)?o.custom.filter(c=>c&&c.key&&c.name&&c.month>=1&&c.month<=12&&c.day>=1&&c.day<=31).slice(0,50):[]};}
 export function holidaySlot(now=new Date()):1|2{const h=Number(new Intl.DateTimeFormat("en-GB",{timeZone:"Africa/Nairobi",hour:"2-digit",hourCycle:"h23"}).format(now));return h<12?1:2;}
+
+export function upcomingOccasions(now=new Date(),days=60,custom:HolidayOccasion[]=[]){const today=nairobiDateISO(now);const out:{occasion:HolidayOccasion;dateISO:string;inDays:number;label:string}[]=[];for(let i=0;i<=days;i++){const d=new Date(today+"T12:00:00Z");d.setUTCDate(d.getUTCDate()+i);const iso=d.toISOString().slice(0,10);const o=occasionOn(iso,custom);if(o)out.push({occasion:o,dateISO:iso,inDays:i,label:i===0?"Today":i===1?"Tomorrow":`In ${i} days`});}return out;}
+export function todayTomorrowHoliday(now=new Date(),custom:HolidayOccasion[]=[]){const u=upcomingOccasions(now,1,custom);return{today:u.find(x=>x.inDays===0)??null,tomorrow:u.find(x=>x.inDays===1)??null,next:upcomingOccasions(now,366,custom)[0]??null};}
+
+// --- Countdown, next auto-send slot, preview & delivery-log helpers ---
+export const HOLIDAY_SEND_TIMES=["05:30","17:30"] as const; // Africa/Nairobi (UTC+3, no DST)
+const nairobiMidnightUTC=(dateISO:string)=>{const[y,m,d]=dateISO.split("-").map(Number);return Date.UTC(y,m-1,d)-3*3600_000;};
+export function formatCountdown(ms:number){if(ms<=0)return"now";const s=Math.floor(ms/1000),d=Math.floor(s/86400),h=Math.floor(s%86400/3600),mi=Math.floor(s%3600/60),se=s%60;
+ return d>0?`${d}d ${h}h ${mi}m`:h>0?`${h}h ${String(mi).padStart(2,"0")}m ${String(se).padStart(2,"0")}s`:`${mi}m ${String(se).padStart(2,"0")}s`;}
+export function nextSendSlot(now=new Date()){const today=nairobiDateISO(now);
+ for(const[slot,time]of[[1,"05:30"],[2,"17:30"]]as const){const[h,mi]=time.split(":").map(Number);const at=nairobiMidnightUTC(today)+(h*60+mi)*60_000;
+  if(at>now.getTime())return{slot:slot as 1|2,time,dateISO:today,atISO:new Date(at).toISOString(),inMs:at-now.getTime(),label:`Today ${time}`};}
+ const d=new Date(today+"T12:00:00Z");d.setUTCDate(d.getUTCDate()+1);const iso=d.toISOString().slice(0,10);
+ const at=nairobiMidnightUTC(iso)+(5*60+30)*60_000;
+ return{slot:1 as 1|2,time:"05:30",dateISO:iso,atISO:new Date(at).toISOString(),inMs:at-now.getTime(),label:`Tomorrow 05:30`};}
+export function holidayCountdown(now=new Date(),custom:HolidayOccasion[]=[]){
+ const up=upcomingOccasions(now,366,custom);const today=up.find(x=>x.inDays===0)??null;
+ const target=today??up[0]??null;if(!target)return{today:null,next:null,send:nextSendSlot(now)};
+ const at=today?nairobiMidnightUTC(target.dateISO)+86400_000:nairobiMidnightUTC(target.dateISO);
+ return{today,next:{...target,atISO:new Date(at).toISOString(),inMs:Math.max(0,at-now.getTime()),countdown:formatCountdown(at-now.getTime())},send:nextSendSlot(now)};}
+export function previewHolidayGreeting(occasion:HolidayOccasion,name="Ian Muhandichi",role="super_admin"){
+ const g=greetingFor(occasion,name,role);
+ return{subject:g.title,title:g.title,body:`${g.body}\n\n— ${SYSTEM_SENDER_NAME}`,from:`${SYSTEM_SENDER_NAME} <no-reply@…>`,
+  portalScope:`${SYSTEM_SENDER_NAME} · Holiday wishes · ${occasion.name}`,emoji:occasion.emoji,headline:occasion.headline,colors:occasion.colors};}
+export type HolidayDeliveryRow={occasion_key:string;occasion_year:number;channel:string;status:string;slot:number;detail?:string;created_at?:string;full_name?:string;email?:string;role?:string};
+export function summarizeDeliveries(rows:HolidayDeliveryRow[]){
+ const by=(f:(r:HolidayDeliveryRow)=>string)=>rows.reduce<Record<string,number>>((a,r)=>{const k=f(r);a[k]=(a[k]??0)+1;return a;},{});
+ return{total:rows.length,portal:rows.filter(r=>r.channel==="portal").length,email:rows.filter(r=>r.channel==="email").length,
+  sent:rows.filter(r=>r.status==="sent").length,failed:rows.filter(r=>r.status==="failed").length,pending:rows.filter(r=>r.status==="pending").length,
+  byOccasion:by(r=>`${r.occasion_key} ${r.occasion_year}`),bySlot:by(r=>`slot ${r.slot}`)};}
