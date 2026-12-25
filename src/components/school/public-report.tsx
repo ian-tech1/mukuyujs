@@ -1,14 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { btnDownload } from "@/components/school/download-button";
 import { ReportRangeOptions } from "@/components/school/report-range-options";
 import { Link } from "@tanstack/react-router";
 import { ReportSheet } from "@/components/school/report-sheet";
 import { SchoolLogo } from "@/components/school/logo";
 import { getPublicReport } from "@/lib/school/api";
-import { QrParentFeedback } from "@/components/school/qr-parent-feedback";
-import { ScannedParentDashboard } from "@/components/school/scanned-parent-dashboard";
+// Below-the-report sections load after the report card paints, not before it.
+const QrParentFeedback = lazy(() => import("@/components/school/qr-parent-feedback").then((m) => ({ default: m.QrParentFeedback })));
+const ScannedParentDashboard = lazy(() => import("@/components/school/scanned-parent-dashboard").then((m) => ({ default: m.ScannedParentDashboard })));
 import { ScannedReportHeader } from "@/components/school/scanned-report-header";
-import { downloadReportPdf, qrFor } from "@/lib/school/pdf";
 import { liveReportLinks, logoDataUrl } from "@/lib/school/brand";
 import { buildReportExamChoices, reportChoicesForDownload, reportTermIds, type ReportDownloadScope } from "@/lib/school/report-period";
 import { reportProfileForDownload } from "@/lib/school/report-card-download";
@@ -29,6 +29,9 @@ export function PublicReport({ code }: { code: string }) {
   const [data, setData] = useState<PublicReportData | null>(null);
   const [markOptions, setMarkOptions] = useState<{ showMarkLevels: boolean; showMarkPoints: boolean } | null>(null);
   const [downloading, setDownloading] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  const loadedKeyRef = useRef("");
+  const inFlightKeyRef = useRef("");
   const [downloadScope, setDownloadScope] = useState<ReportDownloadScope>("current");
   const [selectedExportTerms, setSelectedExportTerms] = useState<string[]>([]);
   const [selectedExportExamKeys, setSelectedExportExamKeys] = useState<string[]>([]);
@@ -44,8 +47,16 @@ export function PublicReport({ code }: { code: string }) {
     let live = true;
     const combined = downloadScope !== "current";
     if (combined && (!effectiveYearId || !exportTermIds.length || !exportChoices.length)) return () => { live = false; };
-    setState("loading");
-    setData(null);
+    // Load ONCE: the first response fills in year/term, which used to retrigger
+    // this effect, blank the report and show the full loading screen a second
+    // time. The initial (blank) request and the filled-in active year/term are
+    // the same report, so both keys are marked loaded.
+    const requestKey = combined ? [code, effectiveYearId, termId, downloadScope, exportTermIds.join(","), exportChoices.map((choice) => choice.key).join(","), showTermNames].join("|") : [code, effectiveYearId, termId, downloadScope].join("|");
+    if (loadedKeyRef.current === requestKey || inFlightKeyRef.current === requestKey) return () => { live = false; };
+    inFlightKeyRef.current = requestKey;
+    // Only the very first load shows the full loading screen; later
+    // year/term changes keep the report on screen with a small note.
+    if (!data) setState("loading"); else setUpdating(true);
     getPublicReport({ data: {
       code,
       yearId: effectiveYearId || undefined,
@@ -54,6 +65,7 @@ export function PublicReport({ code }: { code: string }) {
     } })
       .then((result) => {
         if (!live) return;
+        loadedKeyRef.current = requestKey;
         if (result && "status" in result && result.status === "disabled") {
           setData(null);
           setState("blocked");
@@ -67,6 +79,11 @@ export function PublicReport({ code }: { code: string }) {
             exams: result.reportPeriods?.exams || [],
             termAssessments: result.reportPeriods?.termAssessments || [],
           });
+          // Mark the filled-in key as already loaded so setting year/term
+          // below does not fetch (and reload the screen) again.
+          if (!effectiveYearId && !termId && !combined) {
+            loadedKeyRef.current = [code, result.profile.activeYearId, result.profile.activeTermId, downloadScope].join("|");
+          }
           setDefaultYearId((current) => current || result.profile.activeYearId);
           setYearId((current) => current || result.profile.activeYearId);
           setTermId((current) => current || result.profile.activeTermId);
@@ -74,30 +91,21 @@ export function PublicReport({ code }: { code: string }) {
         setState(result ? "ready" : "missing");
       })
       .catch(() => {
-        if (live) { setData(null); setState("missing"); }
+        if (live && !data) { setData(null); setState("missing"); }
+      })
+      .finally(() => {
+        if (inFlightKeyRef.current === requestKey) inFlightKeyRef.current = "";
+        if (live) setUpdating(false);
       });
     return () => {
       live = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code, effectiveYearId, termId, downloadScope, exportTermIds, exportChoices, showTermNames]);
 
   if (state === "loading") {
     return (
-      <main id="main-content" tabIndex={-1} className="portal-loading grid min-h-screen place-items-center bg-paper px-6">
-        <div className="portal-loading-aurora" aria-hidden="true" />
-        <div className="portal-loading-ribbon-field" aria-hidden="true">
-          <span className="portal-loading-ribbon portal-loading-ribbon-one" />
-          <span className="portal-loading-ribbon portal-loading-ribbon-two" />
-          <span className="portal-loading-ribbon portal-loading-ribbon-three" />
-          <span className="portal-loading-ribbon portal-loading-ribbon-four" />
-          <span className="portal-loading-ribbon-orb portal-loading-ribbon-orb-one" />
-          <span className="portal-loading-ribbon-orb portal-loading-ribbon-orb-two" />
-        </div>
-        <div className="portal-loading-rays" aria-hidden="true" />
-        <div className="portal-loading-atom" aria-hidden="true" />
-        <div className="portal-loading-orbit-glints" aria-hidden="true" />
-        <div className="portal-loading-stars" aria-hidden="true" />
-        <div className="portal-loading-dust" aria-hidden="true" />
+      <main id="main-content" tabIndex={-1} className="portal-loading portal-loading-light grid min-h-screen place-items-center bg-paper px-6">
         <div className="portal-loading-card text-center" role="status" aria-live="polite">
           <p className="portal-loading-kicker">MUKUYU JUNIOR SCHOOL · LEARNER REPORTS</p>
           <span className="portal-loading-orbit" aria-hidden="true"><SchoolLogo className="size-20" /></span>
@@ -135,6 +143,7 @@ export function PublicReport({ code }: { code: string }) {
     setDownloading(true);
     try {
       const url = liveReportLinks(data.profile.reportPrimaryDomain || data.profile.publicBaseUrl, data.profile.reportBackupDomain || "", code)[0];
+      const { downloadReportPdf, qrFor } = await import("@/lib/school/pdf");
       const qr = data.profile.showQr ? await qrFor(url) : "";
       const safeName = data.row.learner.fullName.trim().replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase() || "learner";
       const logo = await logoDataUrl(data.profile.logoData || "");
@@ -151,6 +160,7 @@ export function PublicReport({ code }: { code: string }) {
       <div className="mx-auto max-w-5xl">
         {/* Same navy dashboard header style at the top of every scanned report page. */}
         <ScannedReportHeader showMenu eyebrow="Scanned report card" learnerName={data.row.learner.fullName} schoolName={data.profile.name} subtitle={`${data.profile.termName} ${data.profile.academicYear} · ${data.grade.name}${data.stream?.name ? ` ${data.stream.name}` : ""} · Official scanned report card${data.profile.motto ? ` · ${data.profile.motto}` : ""}.`} />
+        {updating ? <p className="mb-3 text-center text-sm font-semibold text-info print:hidden" role="status">Updating report…</p> : null}
         <p className="mb-3 text-center text-sm text-muted print:hidden">Official result slip · {data.profile.termName} {data.profile.academicYear} · code {code}. This page is open. It does not list other learners.</p>
         <section id="previous-reports" className="mb-4 scroll-mt-4 rounded-xl border-2 border-info/30 bg-card p-4 shadow-sm print:hidden" aria-labelledby="previous-reports-heading">
           <h2 id="previous-reports-heading" className="font-serif text-xl font-bold text-navy">Previous report cards</h2>
@@ -199,7 +209,7 @@ export function PublicReport({ code }: { code: string }) {
           onMarkOptionsChange={setMarkOptions}
         /></div> : null}
         {/* Write email/message to teachers comes immediately after the report card, before the parent dashboard. */}
-        {(!isCombined || exportChoices.length) ? <><div id="write-teachers" className="scroll-mt-4"><QrParentFeedback code={code} learnerName={data.row.learner.fullName} gradeName={data.grade.name} streamName={data.stream?.name ?? "Stream not listed"} settings={data.feedbackSettings} teachers={data.feedbackTeachers} /></div><ScannedParentDashboard code={code} learnerName={data.row.learner.fullName} schoolName={data.profile.name} motto={data.profile.motto} /></> : null}
+        {(!isCombined || exportChoices.length) ? <Suspense fallback={null}><div id="write-teachers" className="scroll-mt-4"><QrParentFeedback code={code} learnerName={data.row.learner.fullName} gradeName={data.grade.name} streamName={data.stream?.name ?? "Stream not listed"} settings={data.feedbackSettings} teachers={data.feedbackTeachers} /></div><ScannedParentDashboard code={code} learnerName={data.row.learner.fullName} schoolName={data.profile.name} motto={data.profile.motto} /></Suspense> : null}
       </div>
     </main>
   );
