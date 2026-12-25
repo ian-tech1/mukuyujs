@@ -2382,3 +2382,11 @@ html[data-portal-motion="reduced"] .holiday-bg-tree,html[data-portal-motion="red
 .holiday-bg-tree{animation-duration:40s}
 .holiday-bg-ribbon{box-shadow:none}
 }
+
+/* Parent tabs blank/slow fix (2026-12-25): on phones the fixed animated
+   overlay repainted over the whole page and starved taps; keep the moving
+   tree, make snow/flow static faint decoration. Desktop unchanged. */
+@media (max-width:640px){
+.holiday-bg-particle,.holiday-bg-flow-col{animation:none}
+.holiday-bg-tree-svg{animation:none}
+}
