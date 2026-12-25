@@ -56,7 +56,7 @@ export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChang
       {ws.me.role === "super_admin" ? <ParentLoginAuditCard flash={flash} /> : null}
       {ws.me.role === "super_admin" ? <DesktopSyncAdminCard flash={flash} /> : null}
       {ws.me.role === "super_admin" ? <NativeSyncAdminCard flash={flash} staff={ws.staff} /> : null}
-      {ws.me.role === "super_admin" ? <HolidayWishesCard flash={flash} /> : null}
+      {ws.me.role === "super_admin" ? <HolidayWishesCard flash={flash} schoolName={ws.profile.name} motto={ws.profile.motto} /> : null}
       {ws.me.role === "super_admin" ? <AdmissionNumberFormatCard flash={flash} /> : null}
       {ws.me.role === "super_admin" ? <SchoolNameCard name={ws.profile.name} flash={flash} refresh={refresh} /> : null}
       {ws.me.role === "super_admin" ? <WelcomePageCard flash={flash} refresh={refresh} beginActivity={beginActivity} onWelcomeChange={onWelcomeChange} /> : null}

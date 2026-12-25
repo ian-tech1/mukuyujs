@@ -7,6 +7,7 @@ import { PortalLoadingBackdrop } from "@/components/school/portal-loading-backdr
 import { InstallAppPrompt } from "@/components/school/install-app-prompt";
 import { AnalysisView } from "@/components/school/analysis-view";
 import { DashboardView } from "@/components/school/dashboard-view";
+import { HolidayCalendar } from "@/components/school/holiday-calendar";
 import { LearnersView } from "@/components/school/learners-view";
 import { MailView } from "@/components/school/mail-view";
 import { CommunicationsView } from "@/components/school/communications-view";
@@ -38,6 +39,7 @@ import { isNativeAndroidApp } from "@/lib/pwa-install";
 
 const LABELS: Record<string, string> = {
   home: "Overview",
+  calendar: "📅 Calendar",
   learners: "Learners",
   marks: "Enter marks",
   analysis: "Analysis",
@@ -59,6 +61,7 @@ const LABELS: Record<string, string> = {
 
 const ACTIVITY_NOTES: Record<string, string> = {
   home: "Gathering schoolwide results, learner counts and progress.",
+  calendar: "Loading holidays and events calendar.",
   learners: "Opening learner registers and class records.",
   marks: "Preparing the marks-entry workspace.",
   analysis: "Bringing together assessment trends and insights.",
@@ -790,6 +793,7 @@ function PortalPage() {
           <fieldset disabled={(offlineOnly || !networkOnline) && !["newsletters", "services", "parent-feedback"].includes(current)} className="relative z-[1] m-0 min-w-0 border-0 p-0">
             <legend className="sr-only">Portal records are read-only while offline</legend>
             {current === "home" ? <DashboardView {...gate} unreadNotificationCount={communicationCounts.notifications} unreadNewsletterCount={communicationCounts.newsletters} onOpenView={navigateToView} /> : null}
+            {current === "calendar" ? <div className="space-y-4"><HolidayCalendar /></div> : null}
             {current === "learners" ? <LearnersView {...gate} /> : null}
             {current === "marks" ? <MarksView {...gate} /> : null}
             {current === "analysis" ? <AnalysisView {...gate} /> : null}

@@ -25,6 +25,7 @@ import { resolveSubjectHeader } from "@/lib/school/subject-header";
 import { reportCardColors } from "@/lib/school/report-card-presentation";
 import { DEFAULT_REPORT_BACKUP_DOMAIN, DEFAULT_REPORT_PRIMARY_DOMAIN, normalizeReportDomain, reportLinksEmailText } from "@/lib/school/report-link";
 import { sendSchoolBackupEmail } from "@/lib/school/backup-email";
+import { emailFooter, resolveSchoolName, withEmailFooter } from "@/lib/school/email-footer";
 import { MAX_EXPANDED_BACKUP_JSON_BYTES, MAX_GZIPPED_BACKUP_BASE64_CHARS, MAX_GZIPPED_BACKUP_BYTES, MAX_WEB_BACKUP_JSON_BYTES } from "@/lib/school/backup-format";
 import { isValidSchoolAppIconDataUrl } from "@/lib/school/app-icon";
 import { nextQrFeedbackStatus } from "@/lib/school/qr-feedback-status";
@@ -1558,11 +1559,22 @@ export const saveMarks = createServerFn({ method: "POST" })
   });
 
 async function schoolPortalDomains(sql: Awaited<ReturnType<typeof getSql>>) {
-  const rows = await sql<{ report_primary_domain: string; report_backup_domain: string }>`select report_primary_domain, report_backup_domain from school_profile where id = 1`;
+  const rows = await sql<{ name: string; report_primary_domain: string; report_backup_domain: string }>`select name, report_primary_domain, report_backup_domain from school_profile where id = 1`;
   return {
+    // School name exactly as set in Settings, e.g. MUKUYU JUNIOR SECONDARY SCHOOL.
+    name: resolveSchoolName(rows[0]?.name),
     primary: normalizeReportDomain(rows[0]?.report_primary_domain, DEFAULT_REPORT_PRIMARY_DOMAIN),
     backup: normalizeReportDomain(rows[0]?.report_backup_domain, DEFAULT_REPORT_BACKUP_DOMAIN),
   };
+}
+
+async function schoolDisplayName(sql: Awaited<ReturnType<typeof getSql>>) {
+  try {
+    const rows = await sql<{ name: string }>`select name from school_profile where id = 1`;
+    return resolveSchoolName(rows[0]?.name);
+  } catch {
+    return resolveSchoolName(null);
+  }
 }
 
 async function schoolPortalUrl(sql: Awaited<ReturnType<typeof getSql>>) {
@@ -1570,8 +1582,10 @@ async function schoolPortalUrl(sql: Awaited<ReturnType<typeof getSql>>) {
 }
 
 async function schoolPortalEmailFooter(sql: Awaited<ReturnType<typeof getSql>>) {
-  const { primary, backup } = await schoolPortalDomains(sql);
-  return `Portal: ${primary}\nBackup portal (use if the first link is unavailable): ${backup}`;
+  const { name, primary, backup } = await schoolPortalDomains(sql);
+  // Every email ends with the set school name and mukuyujs.schoolportal.eu.cc.
+  const extra = primary && !primary.includes("mukuyujs.schoolportal.eu.cc") ? `\nPortal: ${primary}` : "";
+  return `${emailFooter(name, backup)}${extra}`;
 }
 
 async function parentReportLinks(sql: Awaited<ReturnType<typeof getSql>>, parentUserId: string) {
@@ -2101,7 +2115,7 @@ export const submitQrParentFeedback = createServerFn({ method: "POST" })
       const teacherRows = await sql<{ email: string; fullName: string }>`select email,full_name as "fullName" from users where id = any(${teacherIds}::text[]) and active=true and coalesce(trim(email),'')<>''`;
       for (const teacher of teacherRows) {
         try {
-          const response = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ from: process.env.EMAIL_FROM, to: [teacher.email], subject: `Parent message about ${learner.fullName}`, text: `Dear ${teacher.fullName},\n\nA parent has sent a message about ${learner.fullName} (${learner.gradeName} · ${learner.streamName}). Sign in to the Mukuyu school portal and open the Parents Feedback tab to read and respond.\n\nParent: ${parentName}${email ? `\nReply email: ${email}` : ""}\n\n${message}\n\nThis notification contains confidential learner information. Please handle it securely.` }) });
+          const response = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ from: process.env.EMAIL_FROM, to: [teacher.email], subject: `Parent message about ${learner.fullName}`, text: withEmailFooter(`Dear ${teacher.fullName},\n\nA parent has sent a message about ${learner.fullName} (${learner.gradeName} · ${learner.streamName}). Sign in to the Mukuyu school portal and open the Parents Feedback tab to read and respond.\n\nParent: ${parentName}${email ? `\nReply email: ${email}` : ""}\n\n${message}\n\nThis notification contains confidential learner information. Please handle it securely.`, await schoolDisplayName(sql)) }) });
           if (response.ok) teacherEmailsSent += 1;
         } catch { /* Inbox persistence remains authoritative when email is unavailable. */ }
       }
@@ -2109,7 +2123,7 @@ export const submitQrParentFeedback = createServerFn({ method: "POST" })
     let autoReplySent = false;
     if (settings.autoreply_enabled && email && process.env.RESEND_API_KEY && process.env.EMAIL_FROM) {
       try {
-        const response = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ from: process.env.EMAIL_FROM, to: [email], subject: `We received your message about ${learner.fullName}`, text: `Dear ${parentName},\n\nThank you for contacting the school. Your message about ${learner.fullName} (${learner.gradeName} ${learner.streamName}) has been received by the school. A member of staff will follow up if needed.\n\nPlease do not reply with sensitive information.` }) });
+        const response = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ from: process.env.EMAIL_FROM, to: [email], subject: `We received your message about ${learner.fullName}`, text: withEmailFooter(`Dear ${parentName},\n\nThank you for contacting the school. Your message about ${learner.fullName} (${learner.gradeName} ${learner.streamName}) has been received by the school. A member of staff will follow up if needed.\n\nPlease do not reply with sensitive information.`, await schoolDisplayName(sql)) }) });
         autoReplySent = response.ok;
       } catch { autoReplySent = false; }
     }
@@ -2153,7 +2167,7 @@ export const replyQrParentFeedback = createServerFn({ method: "POST" })
     let emailSent = false;
     if (row.email && process.env.RESEND_API_KEY && process.env.EMAIL_FROM) {
       try {
-        const response = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ from: process.env.EMAIL_FROM, to: [row.email], subject: `Reply from the school about ${row.learnerName}`, text: `Dear ${row.parentName},\n\n${reply}\n\nSchool office` }) });
+        const response = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ from: process.env.EMAIL_FROM, to: [row.email], subject: `Reply from the school about ${row.learnerName}`, text: withEmailFooter(`Dear ${row.parentName},\n\n${reply}\n\nSchool office`, await schoolDisplayName(sql)) }) });
         emailSent = response.ok;
       } catch { emailSent = false; }
     }
@@ -2225,7 +2239,7 @@ export const sendBackupEmailNow = createServerFn({ method: "POST" }).handler(asy
   await sql`insert into office_backups (id, kind, note, payload, created_by) values (${id}, 'scheduled', 'Manual backup email test; email_status=pending', ${JSON.stringify(payload)}, ${me.id})`;
   await sql`delete from office_backups where kind = 'scheduled' and id not in (select id from office_backups where kind = 'scheduled' order by created_at desc limit 30)`;
 
-  const result = await sendSchoolBackupEmail(recipientEmail, payload, id, "test");
+  const result = await sendSchoolBackupEmail(recipientEmail, payload, id, "test", await schoolDisplayName(sql));
   const status = result.sent ? "sent" : "failed";
   const note = `Manual backup email test; email_status=${status}${result.reason ? `; reason=${result.reason}` : ""}`;
   await sql`update office_backups set note=${note} where id=${id}`;
@@ -3155,9 +3169,20 @@ export const resetStudentPassword = createServerFn({ method: "POST" })
 
 type EmailAttachment = { filename: string; content: string };
 
+let cachedSchoolName: { name: string; at: number } | null = null;
+async function currentSchoolName() {
+  if (cachedSchoolName && Date.now() - cachedSchoolName.at < 60_000) return cachedSchoolName.name;
+  let name = resolveSchoolName(null);
+  try { name = await schoolDisplayName(await getSql()); } catch { /* keep fallback */ }
+  cachedSchoolName = { name, at: Date.now() };
+  return name;
+}
+
 async function sendEmail(to: string, subject: string, body: string, attachments: EmailAttachment[] = []) {
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.EMAIL_FROM || "Mukuyu School Portal <no-reply@mukuyujss.lovie.me>";
+  // Ian's rule: every email ends with the set school name + mukuyujs.schoolportal.eu.cc.
+  body = withEmailFooter(body, await currentSchoolName());
   if (!apiKey) return { sent: false, reason: "No email service configured (set RESEND_API_KEY)" };
   try {
     const res = await fetch("https://api.resend.com/emails", {

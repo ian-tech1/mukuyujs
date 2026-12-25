@@ -724,11 +724,11 @@ export function canDeleteTextbookAssignment(
 }
 
 export function visibleViews(me: Me, policy: RoleAccessPolicy): string[] {
-  if (me.role === "student") return [...(canActorAccess(policy, me.role, "familyResults", "view") ? ["results"] : []), "textbooks", "documents", "notifications", "newsletters", "timetable", "services", "settings"];
-  if (me.role === "parent") return [...(canActorAccess(policy, me.role, "familyResults", "view") ? ["results"] : []), "documents", "notifications", "newsletters", "timetable", "services", "settings"];
+  if (me.role === "student") return [...(canActorAccess(policy, me.role, "familyResults", "view") ? ["results"] : []), "textbooks", "calendar", "documents", "notifications", "newsletters", "timetable", "services", "settings"];
+  if (me.role === "parent") return [...(canActorAccess(policy, me.role, "familyResults", "view") ? ["results"] : []), "calendar", "documents", "notifications", "newsletters", "timetable", "services", "settings"];
   const views = ["home"];
   if (me.role === "teacher" || isAdmin(me.role)) views.push("textbooks");
-  views.push("learners", "marks", "timetable", "services", "documents", "parent-feedback", "notifications", "newsletters");
+  views.push("calendar", "learners", "marks", "timetable", "services", "documents", "parent-feedback", "notifications", "newsletters");
   if (canActorAccess(policy, me.role, "analysis", "view")) views.push("analysis");
   if (canActorAccess(policy, me.role, "reports", "view")) views.push("reports");
   if (canActorAccess(policy, me.role, "marklists", "view")) views.push("marklists");

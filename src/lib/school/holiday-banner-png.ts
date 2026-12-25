@@ -226,7 +226,7 @@ function encodePng(cv: Canvas): Buffer {
 }
 
 /** Greeting-card photo as PNG bytes (1200x630), safe to attach/inline in email. */
-export function bannerPng(o: HolidayOccasion, school = "Mukuyu Junior School"): Buffer {
+export function bannerPng(o: HolidayOccasion, school = "MUKUYU JUNIOR SECONDARY SCHOOL", motto = "Hard Work Pays"): Buffer {
   const cv = new Canvas(W * SS, H * SS);
   const c1 = hex(o.colors[0]), c2 = hex(o.colors[1]);
   for (let y = 0; y < cv.h; y++) for (let x = 0; x < cv.w; x++)
@@ -255,6 +255,6 @@ export function bannerPng(o: HolidayOccasion, school = "Mukuyu Junior School"): 
   cv.text(headline, (W / 2) * SS + 2 * SS, 318 * SS + 2 * SS, hs, [0, 0, 0]); // shadow
   cv.text(headline, (W / 2) * SS, 318 * SS, hs, [255, 255, 255]);
   cv.text(school, (W / 2) * SS, 448 * SS, fit(school, 6 * SS), [255, 247, 214]);
-  cv.text("Hard Work Pays", (W / 2) * SS, 522 * SS, 5 * SS, [255, 255, 255]);
+  cv.text(motto || "Hard Work Pays", (W / 2) * SS, 522 * SS, fit(motto || "Hard Work Pays", 5 * SS), [255, 255, 255]);
   return encodePng(cv.downscale(SS));
 }
