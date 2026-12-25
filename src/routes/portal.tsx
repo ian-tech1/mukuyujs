@@ -1,6 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 import { Bell, Menu, Newspaper, Palette, SlidersHorizontal, X } from "lucide-react";
 import { SchoolLogo } from "@/components/school/logo";
 import { PortalLoadingBackdrop } from "@/components/school/portal-loading-backdrop";
@@ -345,6 +344,9 @@ function PortalPage() {
     if (activityTimerRef.current !== null) window.clearTimeout(activityTimerRef.current);
     activityTimerRef.current = null;
     setActivityMessage(message);
+    // Safety cap: an activity overlay must never hang the portal if the
+    // underlying action stalls or its finish callback is missed.
+    if (durationMs <= 0) durationMs = 12_000;
     if (durationMs > 0) {
       activityTimerRef.current = window.setTimeout(() => {
         if (activityTokenRef.current !== token) return;
@@ -528,7 +530,9 @@ function PortalPage() {
   }, [displaySettingsOpen]);
 
   const flash = useCallback((message: string, bad?: boolean) => {
-    showActivity(message, 650);
+    // No full-screen overlay for a flash message: it blocked taps for 650ms
+    // after every save and made tabs feel unresponsive. The inline
+    // notice/error banner below the header carries the message.
     if (bad) {
       setError(message);
       setNotice("");
@@ -542,7 +546,7 @@ function PortalPage() {
       setNotice("");
       noticeTimerRef.current = null;
     }, 4200);
-  }, [showActivity]);
+  }, []);
 
   function updateDisplay(patch: Partial<LocalDisplayPreferences>) {
     const next = { ...display, ...patch };
@@ -625,6 +629,11 @@ function PortalPage() {
     window.requestAnimationFrame(() => navigationMenuButtonRef.current?.focus());
   }
   function navigateToView(item: string) {
+    // A stuck activity overlay must never block switching tabs.
+    if (activityTimerRef.current !== null) window.clearTimeout(activityTimerRef.current);
+    activityTimerRef.current = null;
+    activityTokenRef.current += 1;
+    setActivityMessage("");
     if (item === current) {
       if (open) closeNavigationDrawer();
       return;
@@ -637,7 +646,9 @@ function PortalPage() {
       reducedMotion: systemReducedMotion,
     });
     if (showTabOpeningBackground) {
-      flushSync(() => setTabOpeningView(item));
+      // No flushSync: forcing a synchronous render of the heavy loader
+      // delayed the tap response on phones.
+      setTabOpeningView(item);
     }
     if (open) closeNavigationDrawer();
     setDisplaySettingsOpen(false);
@@ -655,7 +666,7 @@ function PortalPage() {
     tabOpeningTimerRef.current = window.setTimeout(() => {
       setTabOpeningView(null);
       tabOpeningTimerRef.current = null;
-    }, 650);
+    }, 300);
   }
 
   const gate = { ws, refresh, flash, beginActivity, onWelcomeChange: (settings: { enabled: boolean; url: string }) => setStaffMusic({ ...settings, options: parseMusicSetting(settings.url || "").options }) };
@@ -817,7 +828,7 @@ function PortalPage() {
         </main>
       </div>
       {ws.me.active ? <div inert={open}><Suspense fallback={null}><StaffMusicDock url={staffMusic.enabled ? staffMusic.url : ""} options={staffMusic.options || {}} /></Suspense></div> : null}
-      {activityMessage ? <div inert={open} className="portal-loading portal-loading-action-feedback fixed inset-0 z-[2147483000] grid min-h-[100svh] w-full place-items-center overflow-hidden px-4" data-activity-view={current} role="status" aria-live="polite" aria-atomic="true">
+      {activityMessage ? <div inert={open} className="portal-loading portal-loading-action-feedback pointer-events-none fixed inset-0 z-[2147483000] grid min-h-[100svh] w-full place-items-center overflow-hidden px-4" data-activity-view={current} role="status" aria-live="polite" aria-atomic="true">
         <PortalLoadingBackdrop />
         <div className="portal-loading-center-shade" aria-hidden="true" />
         <section className="portal-loading-card portal-loading-action-card text-center">
