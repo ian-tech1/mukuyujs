@@ -2,6 +2,7 @@ import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-r
 import { useEffect } from "react";
 import { AuthProvider } from "@/lib/auth/provider";
 import { PreviewHostBridge } from "@/components/preview-host-bridge";
+import { HolidayBackground } from "@/components/school/holiday-background";
 import { DownloadActivityOverlay } from "@/components/school/download-activity-overlay";
 import { getWelcomePage } from "@/lib/school/api";
 import { PORTAL_BACKDROP_THEME_IDS, type AppearancePalette } from "@/lib/school/model";
@@ -43,6 +44,7 @@ export const Route = createRootRoute({
         <AuthProvider>
           <Outlet />
         </AuthProvider>
+        <HolidayBackground />
         <DownloadActivityOverlay />
         <Scripts />
       </body>
