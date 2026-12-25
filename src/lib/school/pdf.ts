@@ -8,6 +8,7 @@ import { REPORT_CARD_SPEC, reportCardColumns } from "@/lib/school/report-card-pd
 import { reportCardColors, reportLevelColor, reportLevelColorMap, reportMarkSegments, type ReportCardColors } from "@/lib/school/report-card-presentation";
 import { reportCardPdfMessages } from "@/lib/school/report-card-pdf-messages";
 import { reportLinks, selectReportCardLinks } from "@/lib/school/report-link";
+import { notifyDownloadReady } from "./download-file.ts";
 
 type DrawInput = {
   profile: Profile;
@@ -172,7 +173,7 @@ export async function renderReportPdf(pages: DrawInput[], orientation: "landscap
 
 export async function downloadReportPdf(fileName: string, pages: DrawInput[], orientation: "landscape" | "portrait" = "landscape") {
   const doc = await renderReportPdf(pages, orientation);
-  doc.save(fileName);
+  doc.save(fileName); notifyDownloadReady();
 }
 
 type MeritPdfLetterheadBlock = {
@@ -989,7 +990,7 @@ export async function downloadMarklist(options: {
       [5, 14, 45, 89, ...subjects.map((_, index) => subjectStart - 3 + index * subjectGap), tableRight].forEach((x) => doc.line(x, headY - 5, x, tableBottom));
     }
   });
-  doc.save(options.fileName);
+  doc.save(options.fileName); notifyDownloadReady();
 }
 
 export async function qrFor(text: string) {
@@ -1596,7 +1597,7 @@ export async function downloadMeritListPdf(options: {
     doc.setTextColor(110, 110, 110);
     doc.text(`${options.profile.name} · ${options.title} · Page ${page} of ${pages}`, pageW / 2, pageH - 5, { align: "center" });
   }
-  doc.save(options.fileName);
+  doc.save(options.fileName); notifyDownloadReady();
 }
 
 /** Subject-level class merit list showing a mark and performance level for every subject and learner. */
@@ -1731,7 +1732,7 @@ export async function downloadSubjectLevelMeritListPdf(options: {
     doc.setTextColor(100, 100, 100);
     doc.text(`Page ${page} of ${pageCount}`, pageW - left, pageH - 4, { align: "right" });
   }
-  doc.save(options.fileName);
+  doc.save(options.fileName); notifyDownloadReady();
 }
 
 function drawMeritAnalyticsPages(doc: import("jspdf").jsPDF, analytics: MeritPdfAnalytics, letterhead: (sectionNumber: number, sectionCount: number) => number, pageW: number, pageH: number, left: number, levelColors: Record<string, string> = {}) {
