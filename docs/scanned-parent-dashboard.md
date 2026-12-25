@@ -20,3 +20,11 @@ newsletters, Update contact details, and Access the school portal
 (mukuyujs.schoolportal.eu.cc). Dashboard-section items open the parent
 dashboard on that tab. Quick-link pills for the first five sit under the
 header. Menu and header are print-hidden; printed report unchanged.
+
+## Highly visible tabs (2026-12-25)
+
+The 4 parent-dashboard section tabs (Calendar & term dates, Create
+parent account, Notifications & newsletters, Update contact details)
+are now large extra-bold rectangles, each surrounded by a thick red
+border (`border-4 border-red-600`), in a 2-column grid on phones
+(4 across on desktop) so none is cut off. Active tab stays navy.
