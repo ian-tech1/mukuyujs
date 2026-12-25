@@ -1,4 +1,4 @@
-import { Suspense, lazy, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ScannedReportHeader } from "@/components/school/scanned-report-header";
 import { getPublicParentDashboard, requestParentLoginCode, submitParentContactUpdate, verifyParentLoginCode } from "@/lib/school/api";
 import { todayTomorrowHoliday } from "@/lib/school/holiday-wishes";
@@ -19,17 +19,26 @@ const CalendarPanel = memo(function CalendarPanel({ schoolName, motto }: { schoo
 // summary/quick-action cards, pill section tabs and card panels.
 export function ScannedParentDashboard({code,learnerName,schoolName,motto}:{code:string;learnerName:string;schoolName?:string;motto?:string}){
  const [tab,setTab]=useState<Tab>("calendar");
- const [visited,setVisited]=useState<ReadonlySet<Tab>>(()=>new Set<Tab>(["calendar"]));
- const openTab=useCallback((t:Tab)=>{setTab(cur=>cur===t?cur:t);setVisited(v=>v.has(t)?v:new Set(v).add(t))},[]);
+ const [visited,setVisited]=useState<ReadonlySet<Tab>>(()=>new Set<Tab>()); const dashRef=useRef<HTMLElement|null>(null);
+ // Tap feedback (button colour) is urgent; mounting the heavy panel is a
+ // transition so Chrome paints the tap first instead of freezing on it.
+ const openTab=useCallback((t:Tab)=>{setTab(t);startTransition(()=>setVisited(v=>v.has(t)?v:new Set(v).add(t)))},[]);
+ // Mount the default Calendar panel only when the dashboard nears the
+ // viewport — mounting it on page load blocked taps on phone Chrome.
+ useEffect(()=>{const el=dashRef.current;if(!el||typeof IntersectionObserver==="undefined"){startTransition(()=>setVisited(v=>new Set(v).add("calendar")));return}
+  const io=new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting)){startTransition(()=>setVisited(v=>v.has("calendar")?v:new Set(v).add("calendar")));io.disconnect()}},{rootMargin:"600px"});
+  io.observe(el);return()=>io.disconnect()},[]);
  const [notices,setNotices]=useState<Notice[]|null>(null);
  const [name,setName]=useState(""),[phone,setPhone]=useState(""),[email,setEmail]=useState(""),[otp,setOtp]=useState(""),[sent,setSent]=useState(false),[busy,setBusy]=useState(false),[msg,setMsg]=useState(""),[err,setErr]=useState("");
  const [rel,setRel]=useState("Parent"),[note,setNote]=useState("");
  useEffect(()=>{const f=(e:Event)=>{const t=(e as CustomEvent).detail as Tab;if(["calendar","account","notices","contact"].includes(t))openTab(t)};window.addEventListener("mukuyu-parent-tab",f);return()=>window.removeEventListener("mukuyu-parent-tab",f)},[openTab]);
  const noticesReq=useRef<Promise<void>|null>(null);
  const loadNotices=useCallback(()=>{if(notices!==null||noticesReq.current)return;noticesReq.current=getPublicParentDashboard({data:{code}}).then(r=>setNotices(r.notices)).catch(()=>setNotices([])).finally(()=>{noticesReq.current=null})},[code,notices]);
- useEffect(()=>{let id=0;const run=()=>{loadNotices();void import("@/components/school/holiday-calendar").catch(()=>{})};
+ useEffect(()=>{const conn=(navigator as unknown as {connection?:{saveData?:boolean;effectiveType?:string}}).connection;
+ if(conn?.saveData||(conn?.effectiveType&&conn.effectiveType!=="4g"))return; // slow phone data: prefetch steals bandwidth + main thread from taps
+ let id=0;const run=()=>{loadNotices();void import("@/components/school/holiday-calendar").catch(()=>{})};
  const ric=(window as unknown as {requestIdleCallback?:(cb:()=>void,o?:{timeout:number})=>number}).requestIdleCallback;
- if(ric)id=ric(run,{timeout:4000});else id=window.setTimeout(run,2500);
+ if(ric)id=ric(run,{timeout:8000});else id=window.setTimeout(run,6000);
  return()=>{const cic=(window as unknown as {cancelIdleCallback?:(n:number)=>void}).cancelIdleCallback;if(cic&&ric)cic(id);else clearTimeout(id)}},[loadNotices]);
  useEffect(()=>{if(tab==="notices")loadNotices()},[tab,loadNotices]);
  const hol=useMemo(()=>todayTomorrowHoliday(),[]);
@@ -53,13 +62,13 @@ export function ScannedParentDashboard({code,learnerName,schoolName,motto}:{code
    await submitParentContactUpdate({data:{code,parentName:name,phone,email,relationship:rel,note}});setMsg("Request sent to the school office. They will add/update your contact details.");
  }catch(x){setErr(errText(x))}finally{setBusy(false)}}
  const h=headings[tab];
- return <section id="parent-dashboard" className="mt-5 scroll-mt-4 overflow-hidden rounded-3xl border border-line bg-[#f7f1e3] shadow-card print:hidden" aria-label="Parent dashboard">
+ return <section ref={dashRef} id="parent-dashboard" style={{contentVisibility:"auto",containIntrinsicSize:"auto 900px"}} className="mt-5 scroll-mt-4 overflow-hidden rounded-3xl border border-line bg-[#f7f1e3] shadow-card print:hidden" aria-label="Parent dashboard">
   {/* Same navy dashboard header band as the top of the scanned report page */}
   <ScannedReportHeader rounded={false} headingLevel={2} eyebrow="Parent dashboard" learnerName={learnerName} schoolName={schoolName} subtitle={`Calendar & term dates, parent account, school notices and contact updates${motto?` · ${motto}`:""}.`} />
   <div className="space-y-4 p-4 sm:p-5">
    {/* Summary / quick-action cards, like dashboard stat cards */}
    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-    {cards.map(c=><button key={c.key} type="button" onPointerDown={()=>openTab(c.key)} onClick={(e)=>{if(e.detail===0)openTab(c.key)}} onPointerEnter={c.key==="notices"?loadNotices:undefined} onFocus={c.key==="notices"?loadNotices:undefined} aria-current={tab===c.key?"page":undefined} className={`touch-manipulation select-none rounded-2xl border bg-card p-3 text-left shadow-card active:scale-[0.98] ${tab===c.key?"border-navy ring-2 ring-navy/30":"border-line"}`}>
+    {cards.map(c=><button key={c.key} type="button" onClick={()=>openTab(c.key)} aria-current={tab===c.key?"page":undefined} className={`touch-manipulation select-none rounded-2xl border bg-card p-3 text-left shadow-card active:scale-[0.98] ${tab===c.key?"border-navy ring-2 ring-navy/30":"border-line"}`}>
       <span className={`flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br ${c.accent} text-xl shadow`} aria-hidden>{c.icon}</span>
       <span className="mt-2 block font-serif text-base font-bold leading-tight text-navy">{c.title}</span>
       <span className="mt-0.5 block text-xs text-muted">{c.sub}</span>
@@ -68,7 +77,7 @@ export function ScannedParentDashboard({code,learnerName,schoolName,motto}:{code
    </div>
    {/* Pill section tabs, like Overview / Performance / Data quality */}
    <nav className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Parent dashboard sections">
-    {cards.map(c=><button key={c.key} type="button" onPointerDown={()=>openTab(c.key)} onClick={(e)=>{if(e.detail===0)openTab(c.key)}} onPointerEnter={c.key==="notices"?loadNotices:undefined} onFocus={c.key==="notices"?loadNotices:undefined} aria-current={tab===c.key?"location":undefined} className={`flex min-h-16 touch-manipulation select-none items-center justify-center gap-2 rounded-xl border-4 border-red-600 px-3 py-3 text-center text-base font-extrabold leading-tight shadow-md active:scale-[0.98] focus:outline-none focus:ring-4 focus:ring-red-300 sm:text-lg ${tab===c.key?"bg-navy text-paper ring-2 ring-red-600/40":"bg-white text-navy hover:bg-red-50"}`}><span aria-hidden className="text-xl">{c.icon}</span><span>{c.title}</span></button>)}
+    {cards.map(c=><button key={c.key} type="button" onClick={()=>openTab(c.key)} aria-current={tab===c.key?"location":undefined} className={`flex min-h-16 touch-manipulation select-none items-center justify-center gap-2 rounded-xl border-4 border-red-600 px-3 py-3 text-center text-base font-extrabold leading-tight shadow-md active:scale-[0.98] focus:outline-none focus:ring-4 focus:ring-red-300 sm:text-lg ${tab===c.key?"bg-navy text-paper ring-2 ring-red-600/40":"bg-white text-navy hover:bg-red-50"}`}><span aria-hidden className="text-xl">{c.icon}</span><span>{c.title}</span></button>)}
    </nav>
    {msg&&<p className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm font-semibold text-emerald-900" role="status">✅ {msg}</p>}
    {err&&<p className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm font-semibold text-bad" role="alert">⚠️ {err}</p>}
@@ -77,7 +86,7 @@ export function ScannedParentDashboard({code,learnerName,schoolName,motto}:{code
     <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brass">{h.eyebrow}</p>
     <h3 className="mt-1 font-serif text-2xl text-navy">{h.title}</h3>
     <p className="mb-4 mt-1 max-w-2xl text-sm text-muted">{h.sub}</p>
-  {visited.has("calendar")&&<div hidden={tab!=="calendar"}><CalendarPanel schoolName={schoolName} motto={motto}/></div>}
+  {tab==="calendar"&&!visited.has("calendar")&&<p className="p-4 text-sm text-muted">Loading calendar &amp; term dates…</p>}{visited.has("calendar")&&<div hidden={tab!=="calendar"}><CalendarPanel schoolName={schoolName} motto={motto}/></div>}
   {visited.has("account")&&<div hidden={tab!=="account"}><form className="grid gap-3 sm:grid-cols-2" onSubmit={account}>
     <label className="text-sm font-semibold text-navy">Your full name<input required className={inputClass+" mt-1 block w-full"} value={name} onChange={e=>setName(e.target.value)}/></label>
     <label className="text-sm font-semibold text-navy">Phone number <span className="text-red-700">(required — not optional)</span><input required type="tel" autoComplete="tel" placeholder="07XX XXX XXX" className={inputClass+" mt-1 block w-full"} value={phone} onChange={e=>setPhone(e.target.value)}/></label>

@@ -2371,3 +2371,14 @@ html[data-portal-motion="reduced"] .holiday-bg-tree,html[data-portal-motion="red
 .holiday-bg-tree-light,.holiday-bg-tree-star,.holiday-bg-tree-bell,.holiday-bg-tree-shadow{animation:none}
 .holiday-bg-corner{filter:none}
 }
+
+/* Phone Chrome tab response (2026-12-25 round 3): further cut fixed-overlay
+   paint on small screens — no garland row, max 4 particles, slower flow/tree,
+   no ribbon shadow. Snow, flowing name and moving tree remain visible. */
+@media (max-width:640px){
+.holiday-bg-garland{display:none}
+.holiday-bg-particle:nth-of-type(n+5){display:none}
+.holiday-bg-flow-col{animation-duration:64s}
+.holiday-bg-tree{animation-duration:40s}
+.holiday-bg-ribbon{box-shadow:none}
+}

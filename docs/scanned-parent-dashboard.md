@@ -55,3 +55,23 @@ click still works), notices/calendar prefetch on idle or on tab
 hover/focus, and on phones the holiday overlay drops filters/shadows/
 per-light animations and shows fewer particles while keeping the snow,
 flowing name and moving tree (transform/opacity only).
+
+## Phone Chrome not responding (2026-12-25 round 3)
+
+Ian: tabs not responding in Chrome on his phone (desktop test was
+instant). Causes: (1) the heavy Calendar panel mounted on page load
+(default tab) even though the dashboard is far below the fold, blocking
+the main thread/hydration on a low-end phone; (2) `pointerdown` fired
+when a scroll gesture started, mounting heavy panels mid-scroll and
+freezing taps; (3) idle prefetch of the calendar chunk + notices stole
+slow mobile bandwidth/main thread; (4) the fixed animated holiday
+overlay repainted continuously during scroll/taps. Fixes: Calendar
+panel mounts only when the dashboard nears the viewport
+(IntersectionObserver) or its tab is tapped; plain `onClick` activation
+(`touch-manipulation`, no tap delay) with tap feedback urgent and panel
+mount in `startTransition`; prefetch skipped on save-data/non-4g and
+delayed; overlay animation pauses during scroll/touch (direct class
+toggle, no re-render) and on phones drops the garland, keeps max 4
+particles, slower flow/tree. Dashboard section uses
+`content-visibility:auto`. Red thick-rectangle tabs, dashboard style,
+phone-required and portal link unchanged.
