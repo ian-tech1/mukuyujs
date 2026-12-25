@@ -1,14 +1,17 @@
 import { useEffect, useState } from "react";
 import { btnClass } from "@/components/school/gate";
 import { errText } from "@/components/school/error-text";
-import { getHolidayWishesSettings, saveHolidayWishesSettings, sendHolidayWishesNow, listHolidayTestRecipients, sendHolidayWishTest, type HolidayTestRecipient } from "@/lib/school/holiday-wishes-server";
-import { DEFAULT_HOLIDAY_SETTINGS, KENYA_HOLIDAYS, occasionsForYear, type HolidaySettings } from "@/lib/school/holiday-wishes";
+import { getHolidayWishesSettings, saveHolidayWishesSettings, sendHolidayWishesNow, listHolidayTestRecipients, sendHolidayWishTest, getHolidayDeliveryLog, type HolidayTestRecipient, type HolidayDeliveryLogRow } from "@/lib/school/holiday-wishes-server";
+import { DEFAULT_HOLIDAY_SETTINGS, occasionsForYear, todayTomorrowHoliday, holidayCountdown, formatCountdown, previewHolidayGreeting, type HolidaySettings } from "@/lib/school/holiday-wishes";
 export function HolidayWishesCard({flash}:{flash:(m:string)=>void}){
  const[s,setS]=useState<HolidaySettings>(DEFAULT_HOLIDAY_SETTINGS);const[busy,setBusy]=useState(false);
  const[people,setPeople]=useState<HolidayTestRecipient[]>([]);const[testUser,setTestUser]=useState("");const[testEmail,setTestEmail]=useState("");
- const[testOccasion,setTestOccasion]=useState("christmas");const[testPortal,setTestPortal]=useState(true);const[testMail,setTestMail]=useState(true);
+ const[testOccasion,setTestOccasion]=useState("christmas");const[now,setNow]=useState(()=>new Date());
+ const[log,setLog]=useState<{rows:HolidayDeliveryLogRow[];summary:{occasion_key:string;occasion_year:number;channel:string;status:string;slot:number;n:number}[];audiences:{role:string;n:number}[];note:string}|null>(null);
+ const[previewRole,setPreviewRole]=useState("super_admin");const[testPortal,setTestPortal]=useState(true);const[testMail,setTestMail]=useState(true);
  useEffect(()=>{getHolidayWishesSettings().then(setS).catch(e=>flash(errText(e)));
-  listHolidayTestRecipients().then(setPeople).catch(()=>{});},[]);
+  listHolidayTestRecipients().then(setPeople).catch(()=>{});getHolidayDeliveryLog().then(setLog).catch(()=>{});
+  const t=setInterval(()=>setNow(new Date()),1000);return()=>clearInterval(t);},[]);
  const T=({k,label}:{k:keyof HolidaySettings;label:string})=>(<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(s[k])} onChange={e=>setS({...s,[k]:e.target.checked})}/>{label}</label>);
  return(<section className="rounded-xl border border-emerald-200 bg-gradient-to-r from-emerald-50 to-amber-50 p-4">
   <h2 className="font-serif text-xl text-navy">🎄 Holiday & special-day wishes</h2>
@@ -18,11 +21,32 @@ export function HolidayWishesCard({flash}:{flash:(m:string)=>void}){
    <T k="emailEnabled" label="Send by email with greeting photo"/><T k="includeTeachers" label="Teachers"/>
    <T k="includeAdmins" label="Admins & super admin"/><T k="includeParents" label="Parents with created accounts"/><T k="backgroundEnabled" label="Automatic holiday background theme"/>
   </div>
-  <p className="mt-3 text-xs text-muted">{KENYA_HOLIDAYS.map(h=>`${h.emoji} ${h.name}`).join(" · ")} · ✝️ Good Friday · 🐣 Easter Monday</p>
+  <p className="mt-3 text-xs text-muted">{(()=>{const tt=todayTomorrowHoliday(new Date(),s.custom);return <><b className="text-red-700">{tt.today?`🔴 Today: ${tt.today.occasion.emoji} ${tt.today.occasion.name} — wishes auto-send 05:30 & 17:30`:tt.tomorrow?`Tomorrow: ${tt.tomorrow.occasion.emoji} ${tt.tomorrow.occasion.name}`:tt.next?`Next holiday: ${tt.next.occasion.emoji} ${tt.next.occasion.name} (${tt.next.dateISO})`:""}</b><br/>{occasionsForYear(new Date().getFullYear(),s.custom).map(h=>`${h.emoji} ${h.name}`).join(" · ")}</>;})()}</p>
   <div className="mt-3 flex flex-wrap gap-2">
    <button className={btnClass} disabled={busy} onClick={async()=>{setBusy(true);try{setS(await saveHolidayWishesSettings({data:s}));flash("Holiday wishes settings saved.");}catch(e){flash(errText(e));}finally{setBusy(false);}}}>Save settings</button>
    <button className={btnClass} disabled={busy} onClick={async()=>{setBusy(true);try{const r=await sendHolidayWishesNow();flash(r.occasion?`Sent ${r.occasion}: ${r.portal} portal, ${r.email} email.`:"No holiday occasion today — nothing sent.");}catch(e){flash(errText(e));}finally{setBusy(false);}}}>Send today's wishes now</button>
   </div>
+  {(()=>{const cd=holidayCountdown(now,s.custom);const occ=occasionsForYear(now.getFullYear(),s.custom).find(o=>o.key===testOccasion)??occasionsForYear(now.getFullYear(),s.custom)[0];const pv=occ?previewHolidayGreeting(occ,"Ian Muhandichi",previewRole):null;return(<>
+  <div className="mt-3 grid gap-2 sm:grid-cols-2">
+   <div className="rounded-lg border border-red-200 bg-white/70 p-3 text-sm"><b className="text-red-700">⏳ Countdown</b><br/>{cd.today?<>Today is <b>{cd.today.occasion.emoji} {cd.today.occasion.name}</b> — wishes auto-send 05:30 &amp; 17:30.</>:cd.next?<>Next: <b>{cd.next.occasion.emoji} {cd.next.occasion.name}</b> ({cd.next.dateISO}) in <b className="text-red-700">{cd.next.countdown}</b></>:"No upcoming holiday found."}<br/><span className="text-xs text-muted">Next automatic send check: {cd.send.label} (Africa/Nairobi) — in {formatCountdown(cd.send.inMs)} · slot {cd.send.slot}</span></div>
+   <div className="rounded-lg border border-emerald-200 bg-white/70 p-3 text-sm"><b className="text-navy">👥 Who will receive wishes</b><br/>{log?.audiences?.length?log.audiences.map(a=>`${a.role.replace("_"," ")}: ${a.n}`).join(" · "):"Loading recipient counts…"}<br/><span className="text-xs text-muted">Active accounts only; parents must have successfully created accounts. Toggles above filter audiences.</span></div>
+  </div>
+  {pv&&occ&&<div className="mt-3 rounded-lg border border-amber-300 bg-white/70 p-3">
+   <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-serif text-base text-navy">👀 Preview greeting (no send)</h3>
+   <label className="text-sm">Preview as <select className="ml-1 rounded border p-1" value={previewRole} onChange={e=>setPreviewRole(e.target.value)}><option value="super_admin">Super admin</option><option value="admin">Admin</option><option value="teacher">Teacher</option><option value="parent">Parent</option></select></label></div>
+   <p className="mt-1 text-xs text-muted">Uses the occasion selected in the test box below. Email subject: <b>{pv.subject}</b> · From: {pv.from}<br/>Portal: {pv.portalScope}</p>
+   <div className="mt-2 overflow-hidden rounded-xl text-white" style={{background:`linear-gradient(120deg,${pv.colors[0]},${pv.colors[1]})`}}><div className="p-4 text-center"><div className="text-4xl">{pv.emoji}</div><div className="font-serif text-2xl font-bold">{pv.headline}</div><div className="text-sm">Mukuyu Junior School · Hard Work Pays</div></div></div>
+   <pre className="mt-2 whitespace-pre-wrap rounded bg-paper p-3 font-sans text-sm">{pv.body}</pre>
+  </div>}
+  <div className="mt-3 rounded-lg border border-slate-300 bg-white/70 p-3">
+   <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-serif text-base text-navy">📜 Delivery log</h3>
+   <button className={btnClass} disabled={busy} onClick={async()=>{setBusy(true);try{setLog(await getHolidayDeliveryLog());flash("Delivery log refreshed.");}catch(e){flash(errText(e));}finally{setBusy(false);}}}>Refresh log</button></div>
+   {log?.note?<p className="mt-1 text-xs text-red-700">{log.note}</p>:null}
+   {log?.summary?.length?<p className="mt-1 text-xs text-muted">{log.summary.map(x=>`${x.occasion_key} ${x.occasion_year} · ${x.channel} · slot ${x.slot} · ${x.status}: ${x.n}`).join("  |  ")}</p>:<p className="mt-1 text-xs text-muted">No deliveries recorded yet — they appear here after the first automatic or manual send.</p>}
+   {log?.rows?.length?<div className="mt-2 max-h-64 overflow-auto"><table className="w-full text-left text-xs"><thead><tr><th className="p-1">When (EAT)</th><th className="p-1">Occasion</th><th className="p-1">Person</th><th className="p-1">Channel</th><th className="p-1">Slot</th><th className="p-1">Status</th></tr></thead>
+   <tbody>{log.rows.map((r,i)=><tr key={i} className="border-t"><td className="p-1">{r.created_at}</td><td className="p-1">{r.occasion_key} {r.occasion_year}</td><td className="p-1">{r.full_name||r.email} <span className="text-muted">({r.role.replace("_"," ")})</span></td><td className="p-1">{r.channel}</td><td className="p-1">{r.slot===1?"05:30":"17:30"}</td><td className={`p-1 font-bold ${r.status==="failed"?"text-red-700":"text-emerald-700"}`}>{r.status}{r.detail?` — ${r.detail}`:""}</td></tr>)}</tbody></table></div>:null}
+   <p className="mt-1 text-xs text-muted">Failed emails: fix the cause, then “Send today's wishes now” force-resends email for today's occasion (portal is never duplicated). Tests are not logged here.</p>
+  </div></>);})()}
   <div className="mt-4 rounded-lg border border-amber-300 bg-white/70 p-3">
    <h3 className="font-serif text-base text-navy">🧪 Test send to one person</h3>
    <p className="mt-1 text-xs text-muted">Send a [TEST] wish to just one person to confirm portal + email + greeting photo work. A test does not use up their real holiday wish.</p>

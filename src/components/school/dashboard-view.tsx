@@ -3,6 +3,8 @@ import { spreadsheetCsvCell } from "@/lib/school/csv";
 import { BookOpen, ArrowRight } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { SchoolIntelligenceCenter } from "@/components/school/school-intelligence-center";
+import { HolidayCalendar } from "@/components/school/holiday-calendar";
+import { todayTomorrowHoliday } from "@/lib/school/holiday-wishes";
 import { PeriodBar } from "@/components/school/period-bar";
 import { useSchoolPeriod } from "@/components/school/use-school-period";
 import { type Gate } from "@/components/school/gate";
@@ -380,7 +382,7 @@ export function DashboardView({ ws: sourceWs, refresh, flash, beginActivity, unr
         <h1 className="mt-1 font-serif text-3xl text-navy">{(() => {
           const hour = new Date().getHours();
           const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : hour < 21 ? "Good evening" : "Good night";
-          return `${greeting}, ${ws.me.fullName}`;
+          const tt=todayTomorrowHoliday();const hol=tt.today?tt.today.occasion:tt.tomorrow?tt.tomorrow.occasion:null;return <>{greeting}, {ws.me.fullName}{hol?<span className="font-bold text-red-600"> — {tt.today?"Today":"Tomorrow"}: {hol.emoji} {hol.name}</span>:null}</>;
         })()}</h1>
         <p className="mt-1 text-sm text-muted">{(() => {
           const now = new Date();
@@ -389,6 +391,7 @@ export function DashboardView({ ws: sourceWs, refresh, flash, beginActivity, unr
           return `${dateStr} · ${timeStr} · ${roleLine(ws.me.role)} · ${ws.profile.name}`;
         })()}</p>
       </header>
+      <HolidayCalendar />
       {ws.me.role === "teacher" ? <TeacherWorkspace ws={sourceWs} onOpenView={onOpenView} /> : null}
       <section className="grid gap-3 sm:grid-cols-2" aria-label="School communications">
         <button type="button" className="flex min-h-24 items-center justify-between gap-3 rounded-2xl border border-info/20 bg-card p-4 text-left shadow-card transition hover:border-info/50 hover:bg-info/5" onClick={() => onOpenView?.("notifications")}>
