@@ -9,7 +9,7 @@ const GLYPHS: Record<HolidayTheme["motif"], string[]> = {
   snow: ["❄", "✻", "•"], fireworks: ["✦", "✧", "•"], hearts: ["♥", "❤", "•"],
   leaves: ["🍃", "•", "✿"], stars: ["✦", "✧", "•"], confetti: ["✦", "•", "✿"], crescent: ["☾", "✦", "•"],
 };
-const PARTICLES = Array.from({ length: 36 }, (_, i) => ({
+const PARTICLES = Array.from({ length: 14 }, (_, i) => ({
   left: (i * 37.7) % 100, size: 10 + ((i * 13) % 16), delay: -((i * 1.7) % 14),
   duration: 9 + ((i * 7) % 9), drift: ((i * 29) % 60) - 30, opacity: 0.35 + ((i * 11) % 50) / 100,
 }));
@@ -27,7 +27,7 @@ export function HolidayBackground() {
   const glyphs = GLYPHS[theme.motif];
   return (
     <div className="holiday-bg" aria-hidden="true" style={{ ["--holiday-a" as string]: theme.colors[0], ["--holiday-b" as string]: theme.colors[1] }}>
-      <div className="holiday-bg-garland">{Array.from({ length: 28 }, (_, i) => <span key={i} style={{ animationDelay: `${(i % 7) * 0.28}s` }} />)}</div>
+      <div className="holiday-bg-garland">{Array.from({ length: 16 }, (_, i) => <span key={i} style={{ animationDelay: `${(i % 7) * 0.28}s` }} />)}</div>
       {PARTICLES.map((p, i) => (
         <span key={i} className="holiday-bg-particle" style={{ left: `${p.left}%`, fontSize: p.size, animationDelay: `${p.delay}s`, animationDuration: `${p.duration}s`, opacity: p.opacity, ["--drift" as string]: `${p.drift}px` }}>
           {glyphs[i % glyphs.length]}
