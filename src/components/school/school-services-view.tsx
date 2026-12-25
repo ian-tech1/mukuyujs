@@ -3,7 +3,7 @@ import { spreadsheetCsvCell } from "@/lib/school/csv";
 import type { Gate } from "@/components/school/gate";
 import { btnClass, btnGhost, inputClass } from "@/components/school/gate";
 import { errText } from "@/components/school/error-text";
-import { cacheNativeModule, readNativeModule } from "@/lib/school/native-module-cache";
+import { cacheNativeModule, hasNativeModuleCache, readNativeModule } from "@/lib/school/native-module-cache";
 import { mergeSchoolServicesCache, partitionSchoolServices } from "@/lib/school/school-services-offline-cache";
 import { btnDownload } from "@/components/school/download-button";
 import { can, isAdmin } from "@/lib/school/model";
@@ -177,11 +177,11 @@ export function SchoolServicesView({ ws, refresh, flash, beginActivity }: Gate) 
       <h1 className="mt-2 font-serif text-3xl sm:text-4xl">School Services</h1>
       <p className="mt-2 max-w-3xl text-sm text-white/80">Attendance, homework, family engagement, staff requests, learner support and progress tools—kept separate from existing marks and timetable records.</p>
       {usingOfflineCache ? <p className="mt-3 rounded-xl border border-white/30 bg-white/10 p-3 text-sm">Showing the last server-authorized Room snapshot for {service.date}. Ordinary, sensitive and privileged records are held in separate encrypted, actor-scoped cache groups and reassembled only when the saved server capability flags allow it. Changes you type are local drafts only; server write controls stay disabled until online permissions are revalidated.</p> : null}
-      {!usingOfflineCache && !serviceCachePersisted ? <p className="mt-3 rounded-xl border border-amber-200 bg-amber-100 p-3 text-sm text-amber-950">Room did not confirm durable storage of every School Services partition. Current online data remains available, but offline readiness for this module is not confirmed.</p> : null}
+      {hasNativeModuleCache() && !usingOfflineCache && !serviceCachePersisted ? <p className="mt-3 rounded-xl border border-amber-200 bg-amber-100 p-3 text-sm text-amber-950">Room did not confirm durable storage of every School Services partition. Current online data remains available, but offline readiness for this module is not confirmed.</p> : null}
       {usingOfflineCache && !serviceCachePersisted ? <p className="mt-2 rounded-xl border border-amber-200 bg-amber-100 p-3 text-sm text-amber-950">At least one separate Room partition was not confirmed. Missing restricted groups fail closed and are not reconstructed from the general cache.</p> : null}
       {usingOfflineCache && draftsPersisted ? <p className="mt-2 rounded-xl border border-white/20 bg-white/10 p-3 text-sm">Form changes, including sensitive details, are saved in encrypted Room as drafts. They are not queued for server submission or automatically synchronized.</p> : null}
       {usingOfflineCache && !draftsPersisted ? <p className="mt-2 rounded-xl border border-amber-200 bg-amber-100 p-3 text-sm text-amber-950">The cached view is read-only because this device did not confirm secure draft persistence.</p> : null}
-      {draftsHydrated && !draftsPersisted && !usingOfflineCache ? <p className="mt-2 rounded-xl border border-amber-200 bg-amber-100 p-3 text-sm text-amber-950">Local Room draft persistence is unavailable or unconfirmed. Server actions remain online-only; do not assume typed drafts will survive closing this page.</p> : null}
+      {hasNativeModuleCache() && draftsHydrated && !draftsPersisted && !usingOfflineCache ? <p className="mt-2 rounded-xl border border-amber-200 bg-amber-100 p-3 text-sm text-amber-950">Local Room draft persistence is unavailable or unconfirmed. Server actions remain online-only; do not assume typed drafts will survive closing this page.</p> : null}
       <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">{[["Attendance", service.attendance.length], ["Homework", service.homework.length], ["Events", service.events.length], ["Meeting requests", service.meetings.length]].map(([label, value]) => <div key={label} className="rounded-xl border border-white/10 bg-white/10 px-3 py-2"><div className="text-lg font-semibold">{value}</div><div className="text-xs text-white/70">{label}</div></div>)}</div>
     </header>
 

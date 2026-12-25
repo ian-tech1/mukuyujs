@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import type { Gate } from "@/components/school/gate";
 import { btnClass, btnGhost, inputClass } from "@/components/school/gate";
 import { errText } from "@/components/school/error-text";
-import { cacheNativeModule, readNativeModule } from "@/lib/school/native-module-cache";
+import { cacheNativeModule, hasNativeModuleCache, readNativeModule } from "@/lib/school/native-module-cache";
 import {
   createPortalNotification,
   deleteCommunication,
@@ -527,9 +527,9 @@ export function CommunicationsView({
 
       {!options ? <p className="text-sm text-muted">Loading communication tools…</p> : null}
       {usingOfflineCache ? <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">Showing the last authorized, encrypted Room snapshot{isNewsletter ? " of newsletters" : " of communications"}. It may be up to 7 days old. Sending, replying, read receipts, and removal require a live server response; no action is reported as delivered offline.</p> : null}
-      {!moduleCachePersisted ? <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">Room did not confirm durable storage for every {isNewsletter ? "newsletter" : "communications"} list and options snapshot. These screens are available now, but offline readiness for this module is not confirmed.</p> : null}
+      {hasNativeModuleCache() && !moduleCachePersisted ? <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">Room did not confirm durable storage for every {isNewsletter ? "newsletter" : "communications"} list and options snapshot. These screens are available now, but offline readiness for this module is not confirmed.</p> : null}
       {draftsPersisted ? <p className="rounded-xl border border-line bg-paper p-3 text-sm text-muted">Composer changes are saved locally in encrypted Room as drafts. They are not delivered or auto-published; reconnect and explicitly submit to send.</p> : null}
-      {draftsLoaded && !draftsPersisted && Boolean(newsletterTitle || newsletterBody || noticeTitle || noticeBody || parentMessageTitle || parentMessageBody || Object.values(replyText).some(Boolean)) ? <p className="rounded-xl border border-bad/30 bg-bad/5 p-3 text-sm text-bad">Room did not confirm durable storage of the current unsent composer text. It has not been delivered or published; keep a copy before closing this page.</p> : null}
+      {hasNativeModuleCache() && draftsLoaded && !draftsPersisted && Boolean(newsletterTitle || newsletterBody || noticeTitle || noticeBody || parentMessageTitle || parentMessageBody || Object.values(replyText).some(Boolean)) ? <p className="rounded-xl border border-bad/30 bg-bad/5 p-3 text-sm text-bad">Room did not confirm durable storage of the current unsent composer text. It has not been delivered or published; keep a copy before closing this page.</p> : null}
 
       {!isNewsletter && parentCanMessage ? (
         <form
