@@ -27,6 +27,7 @@ import { DEFAULT_REPORT_BACKUP_DOMAIN, DEFAULT_REPORT_PRIMARY_DOMAIN, normalizeR
 import { sendSchoolBackupEmail } from "@/lib/school/backup-email";
 import { emailFooter, emailFromHeader, resolveSchoolName, withEmailFooter } from "@/lib/school/email-footer";
 import { MAX_EXPANDED_BACKUP_JSON_BYTES, MAX_GZIPPED_BACKUP_BASE64_CHARS, MAX_GZIPPED_BACKUP_BYTES, MAX_WEB_BACKUP_JSON_BYTES } from "@/lib/school/backup-format";
+import { decodeBackupFromStorage, encodeBackupForStorage } from "@/lib/school/backup-storage";
 import { isValidSchoolAppIconDataUrl } from "@/lib/school/app-icon";
 import { nextQrFeedbackStatus } from "@/lib/school/qr-feedback-status";
 import { calculatePathwayEstimate } from "@/lib/school/pathway-estimates";
@@ -2236,7 +2237,7 @@ export const sendBackupEmailNow = createServerFn({ method: "POST" }).handler(asy
 
   const payload = await buildSchoolBackupPayload(sql, me.email);
   const id = newId("bak");
-  await sql`insert into office_backups (id, kind, note, payload, created_by) values (${id}, 'scheduled', 'Manual backup email test; email_status=pending', ${JSON.stringify(payload)}, ${me.id})`;
+  await sql`insert into office_backups (id, kind, note, payload, created_by) values (${id}, 'scheduled', 'Manual backup email test; email_status=pending', ${encodeBackupForStorage(payload)}, ${me.id})`;
   await sql`delete from office_backups where kind = 'scheduled' and id not in (select id from office_backups where kind = 'scheduled' order by created_at desc limit 30)`;
 
   const result = await sendSchoolBackupEmail(recipientEmail, payload, id, "test", await schoolDisplayName(sql));
@@ -2255,7 +2256,7 @@ export const exportSchoolBackup = createServerFn({ method: "GET" }).handler(asyn
     throw new Error("School backups include parent and guardian details. Parent-detail downloads are locked by the Super Admin.");
   }
   const payload = await buildSchoolBackupPayload(sql, me.email);
-  await sql`insert into office_backups (id, kind, note, payload, created_by) values (${newId("bak")}, 'manual', 'Downloaded school records backup', ${JSON.stringify(payload)}, ${me.id})`;
+  await sql`insert into office_backups (id, kind, note, payload, created_by) values (${newId("bak")}, 'manual', 'Downloaded school records backup', ${encodeBackupForStorage(payload)}, ${me.id})`;
   await sql`delete from office_backups where kind = 'manual' and id not in (select id from office_backups where kind = 'manual' order by created_at desc limit 10)`;
   return payload;
 });
@@ -2310,7 +2311,7 @@ export const restoreSchoolBackup = createServerFn({ method: "POST" })
       if (conflict[0]) throw new Error(`Admission number ${admission} is already assigned to a different learner in this database. No records were restored.`);
     }
     const safety = await buildSchoolBackupPayload(sql, me.email);
-    await sql`insert into office_backups (id, kind, note, payload, created_by) values (${newId("bak")}, 'pre-restore', 'Automatic safety snapshot taken before merge restore', ${JSON.stringify(safety)}, ${me.id})`;
+    await sql`insert into office_backups (id, kind, note, payload, created_by) values (${newId("bak")}, 'pre-restore', 'Automatic safety snapshot taken before merge restore', ${encodeBackupForStorage(safety)}, ${me.id})`;
     await sql`delete from office_backups where kind = 'pre-restore' and id not in (select id from office_backups where kind = 'pre-restore' order by created_at desc limit 10)`;
     const restored = { years: 0, terms: 0, grades: 0, streams: 0, subjects: 0, exams: 0, learners: 0, marks: 0, assignments: 0, timetablePeriods: 0, timetableEntries: 0, timetableRooms: 0, timetableAvailability: 0, timetableRequirements: 0, teacherContracts: 0, timetableVersions: 0 };
     const text = (row: any, key: string, fallback = "") => row?.[key] == null ? fallback : String(row[key]);
@@ -2450,7 +2451,8 @@ export const listBackupSnapshots = createServerFn({ method: "GET" }).handler(asy
   const me = await requireActor();
   if (!isTrueSuper(me)) throw new Error("Only the super admin can download restore safety snapshots.");
   const sql = await getSql();
-  return sql<{ id: string; kind: string; note: string; payload: string; createdAt: string }>`select id, kind, note, payload, created_at as "createdAt" from office_backups where kind in ('pre-restore', 'scheduled') order by case when kind = 'pre-restore' then 0 else 1 end, created_at desc limit 5`;
+  const rows = await sql<{ id: string; kind: string; note: string; payload: string; createdAt: string }>`select id, kind, note, payload, created_at as "createdAt" from office_backups where kind in ('pre-restore', 'scheduled') order by case when kind = 'pre-restore' then 0 else 1 end, created_at desc limit 5`;
+  return rows.map((row) => ({ ...row, payload: decodeBackupFromStorage(row.payload) }));
 });
 
 export const getPublicReport = createServerFn({ method: "GET" })
@@ -3267,7 +3269,7 @@ export const bulkDeleteLearners = createServerFn({ method: "POST" })
     if (!ids.length || ids.length > 500) throw new Error("Select between 1 and 500 learners to archive.");
     const sql = await getSql();
     const safety = await buildSchoolBackupPayload(sql, me.email);
-    await sql`insert into office_backups (id,kind,note,payload,created_by) values (${newId("bak")},'pre-delete',${`Safety snapshot before archiving ${ids.length} selected learner(s)`},${JSON.stringify(safety)},${me.id})`;
+    await sql`insert into office_backups (id,kind,note,payload,created_by) values (${newId("bak")},'pre-delete',${`Safety snapshot before archiving ${ids.length} selected learner(s)`},${encodeBackupForStorage(safety)},${me.id})`;
     await sql`delete from office_backups where kind='pre-delete' and id not in (select id from office_backups where kind='pre-delete' order by created_at desc limit 10)`;
     let archived = 0;
     for (const id of ids) {
@@ -3302,7 +3304,7 @@ export const clearBulkResults = createServerFn({ method: "POST" })
     if (data.confirmText.trim() !== `CLEAR ${scope}`) throw new Error(`To confirm, type exactly: CLEAR ${scope}`);
     const safety = await buildSchoolBackupPayload(sql, me.email);
     const backupId = newId("bak");
-    await sql`insert into office_backups (id,kind,note,payload,created_by) values (${backupId},'pre-delete',${`Safety snapshot before clearing marks: ${scope}`},${JSON.stringify(safety)},${me.id})`;
+    await sql`insert into office_backups (id,kind,note,payload,created_by) values (${backupId},'pre-delete',${`Safety snapshot before clearing marks: ${scope}`},${encodeBackupForStorage(safety)},${me.id})`;
     const rows = await withSyncCapture(sql, async (tx, capture) => {
       // Snapshot before the bulk delete so tombstones keep grade/stream scope.
       const snapshots = await snapshotSyncRows(tx, capture, "marks",
@@ -3377,7 +3379,7 @@ export const deleteClassLearners = createServerFn({ method: "POST" })
     if (!ids.length) throw new Error("There are no learners in this class.");
     // Safety net: keep a full copy of the school's data (restorable from Settings) before anything is removed.
     const safety = await buildSchoolBackupPayload(sql, me.email);
-    await sql`insert into office_backups (id, kind, note, payload, created_by) values (${newId("bak")}, 'pre-delete', ${`Automatic safety snapshot before deleting ${label}`}, ${JSON.stringify(safety)}, ${me.id})`;
+    await sql`insert into office_backups (id, kind, note, payload, created_by) values (${newId("bak")}, 'pre-delete', ${`Automatic safety snapshot before deleting ${label}`}, ${encodeBackupForStorage(safety)}, ${me.id})`;
     await sql`delete from office_backups where kind = 'pre-delete' and id not in (select id from office_backups where kind = 'pre-delete' order by created_at desc limit 10)`;
     const marks = await withSyncCapture(sql, async (tx, capture) => {
       const markSnapshots = await snapshotSyncRows(tx, capture, "marks", "learner_id = any($1::text[])", [ids]);
