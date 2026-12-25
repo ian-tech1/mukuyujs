@@ -6,6 +6,7 @@ import { ReportSheet } from "@/components/school/report-sheet";
 import { SchoolLogo } from "@/components/school/logo";
 import { getPublicReport } from "@/lib/school/api";
 import { QrParentFeedback } from "@/components/school/qr-parent-feedback";
+import { ScannedParentDashboard } from "@/components/school/scanned-parent-dashboard";
 import { downloadReportPdf, qrFor } from "@/lib/school/pdf";
 import { liveReportLinks, logoDataUrl } from "@/lib/school/brand";
 import { buildReportExamChoices, reportChoicesForDownload, reportTermIds, type ReportDownloadScope } from "@/lib/school/report-period";
@@ -194,7 +195,7 @@ export function PublicReport({ code }: { code: string }) {
           markOptions={activeMarkOptions}
           onMarkOptionsChange={setMarkOptions}
         /> : null}
-        {(!isCombined || exportChoices.length) ? <QrParentFeedback code={code} learnerName={data.row.learner.fullName} gradeName={data.grade.name} streamName={data.stream?.name ?? "Stream not listed"} settings={data.feedbackSettings} teachers={data.feedbackTeachers} /> : null}
+        {(!isCombined || exportChoices.length) ? <><ScannedParentDashboard code={code} learnerName={data.row.learner.fullName} schoolName={data.profile.name} motto={data.profile.motto} /><QrParentFeedback code={code} learnerName={data.row.learner.fullName} gradeName={data.grade.name} streamName={data.stream?.name ?? "Stream not listed"} settings={data.feedbackSettings} teachers={data.feedbackTeachers} /></> : null}
       </div>
     </main>
   );

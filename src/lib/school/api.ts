@@ -38,6 +38,7 @@ import { designateNativeSyncTestAccount as designateTestAccount, getNativeSyncAd
 import { pruneNativeSyncRetention, reconcileNativeSyncRowState, seedNativeSyncRowState } from "@/lib/native-sync/maintenance";
 import { deleteDocument as deleteSchoolDocumentRecord, downloadDocument as downloadSchoolDocumentRecord, listDocuments as listSchoolDocumentRecords, uploadDocument as uploadSchoolDocumentRecord, type DocumentVisibility } from "@/lib/school/documents-service";
 import { DOCUMENT_MAX_BYTES } from "@/lib/school/documents";
+import { isValidParentPhone, normalizeParentPhone, PARENT_PHONE_REQUIRED } from "@/lib/school/parent-phone";
 
 type SessionData = { userId: string; v: number };
 let spotifyTokenCache: { accessToken: string; expiresAt: number } | null = null;
@@ -691,10 +692,10 @@ export const requestParentLoginCode = createServerFn({ method: "POST" })
     if (!isValidParentEmail(email)) throw new Error("Enter a valid email address.");
     const learnerName = String(data.learnerName ?? "").trim().slice(0, 160);
     const parentName = String(data.parentName ?? "").trim().replace(/\s+/g, " ").slice(0, 120);
-    const phoneNumber = String(data.phoneNumber ?? "").trim().replace(/\s+/g, " ").slice(0, 40);
+    const phoneNumber = normalizeParentPhone(data.phoneNumber ?? "");
     if (normalizeLearnerName(learnerName).replace(/\s/g, "").length < 2) throw new Error("Enter at least two letters of one learner's name.");
     if (parentName.length < 2) throw new Error("Enter your full name.");
-    if (!/^[+()\d .-]{6,40}$/.test(phoneNumber) || phoneNumber.replace(/\D/g, "").length < 6) throw new Error("Enter a valid contact number with at least six digits.");
+    if (!isValidParentPhone(phoneNumber)) throw new Error(PARENT_PHONE_REQUIRED);
     if (process.env.NODE_ENV === "production" && !process.env.DATABASE_URL?.trim() && !process.env.MUKUYU_PGLITE_DATA_DIR?.trim()) {
       return { matched: false, reason: "database_unavailable" as const };
     }
@@ -6006,3 +6007,32 @@ export const deleteSchoolDocument = createServerFn({ method: "POST" })
     const sql = await getSql();
     return deleteSchoolDocumentRecord(sql, me, String(data.id ?? ""), { origin: "web" });
   });
+
+// Scanned-report parent dashboard: public-safe notices + contact update request.
+export const getPublicParentDashboard = createServerFn({ method: "GET" }).validator((input:{code:string})=>input).handler(async({data})=>{
+ const code=data.code.trim().toLowerCase(); if(!/^[a-z0-9]{4,12}$/.test(code)) return {notices:[]};
+ const sql=await getSql();
+ const learner=(await sql<{gradeName:string;streamName:string}>`select g.name as "gradeName",s.name as "streamName" from learners l join grades g on g.id=l.grade_id join streams s on s.id=l.stream_id where l.public_code=${code} and l.status='active'`)[0];
+ if(!learner) return {notices:[]};
+ const notices=await sql<{id:string;title:string;body:string;kind:string;scopeLabel:string;createdAt:string}>`
+  select n.id,n.title,n.body,n.kind,n.scope_label as "scopeLabel",n.created_at::text as "createdAt" from notifications n
+  where n.to_user is null and (n.to_role is null or n.to_role='parent' or n.scope_label='All parents' or n.scope_label=${"Parents · "+learner.gradeName+" · "+learner.streamName})
+  order by n.created_at desc limit 20`;
+ return {notices};
+});
+export const submitParentContactUpdate = createServerFn({ method: "POST" }).validator((input:{code:string;parentName:string;phone:string;email?:string;relationship?:string;note?:string;website?:string})=>input).handler(async({data})=>{
+ if(data.website?.trim()) throw new Error("Unable to submit this request.");
+ const code=data.code.trim().toLowerCase(), parentName=data.parentName.trim(), phone=normalizeParentPhone(data.phone??""), email=(data.email??"").trim().toLowerCase();
+ if(!isValidParentPhone(phone)) throw new Error(PARENT_PHONE_REQUIRED);
+ if(parentName.length<2||parentName.length>120) throw new Error("Enter your full name.");
+ if(email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter a valid email address or leave it blank.");
+ const sql=await getSql();
+ const learner=(await sql<{id:string;fullName:string;gradeName:string;streamName:string}>`select l.id,l.full_name as "fullName",g.name as "gradeName",s.name as "streamName" from learners l join grades g on g.id=l.grade_id join streams s on s.id=l.stream_id where l.public_code=${code} and l.status='active'`)[0];
+ if(!learner) throw new Error("This report link is no longer active.");
+ const recent=await sql<{n:number}>`select count(*)::int as n from qr_parent_feedback where learner_id=${learner.id} and created_at>now()-interval '1 hour'`;
+ if(Number(recent[0]?.n??0)>=8) throw new Error("Please wait before sending another request for this report.");
+ const message=`CONTACT UPDATE REQUEST\nRelationship: ${(data.relationship??"Parent/guardian").slice(0,60)}\nPhone (required): ${phone}\nEmail: ${email||"not provided"}\nNote: ${(data.note??"Please add/update my contact details for this learner.").slice(0,800)}`;
+ const id=newId("qrf");
+ await withSyncCapture(sql, async(tx,capture)=>{await tx`insert into qr_parent_feedback(id,learner_id,learner_name,grade_name,stream_name,parent_name,parent_email,teacher_user_id,teacher_user_ids,recipient_scope,message) values(${id},${learner.id},${learner.fullName},${learner.gradeName},${learner.streamName},${parentName},${email},null,${[]},'admin',${message})`;await captureRowAfterWrite(tx,capture,"qr_parent_feedback",[id],{actorId:null,origin:"web"});});
+ return {ok:true};
+});
