@@ -1,5 +1,6 @@
 import { gzipSync } from "node:zlib";
 import { MAX_GZIPPED_BACKUP_BYTES } from "./backup-format.ts";
+import { emailFromHeader } from "./email-footer.ts";
 
 export type BackupEmailPayload = {
   generatedAt: string;
@@ -13,6 +14,7 @@ export async function sendSchoolBackupEmail(
   payload: BackupEmailPayload,
   snapshotId: string,
   kind: BackupEmailKind,
+  schoolName?: string,
 ): Promise<{ sent: boolean; reason?: string }> {
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.EMAIL_FROM;
@@ -33,13 +35,12 @@ export async function sendSchoolBackupEmail(
     `Snapshot ID: ${snapshotId}`,
     "A successful provider response means the email was accepted for processing; check the recipient inbox and provider delivery events to confirm final delivery.",
   ].join("\n\n");
-
   try {
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        from,
+        from: emailFromHeader(schoolName, from),
         to: [to],
         subject: `Mukuyu school backup${testLabel} · ${date}`,
         text,
