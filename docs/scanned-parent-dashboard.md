@@ -39,3 +39,19 @@ especially to the heavy Calendar — is instant with no remount, and
 typed form details are kept. Notifications are prefetched in the
 background shortly after the dashboard loads, so the Notifications
 tab opens with notices already there instead of fetching on tap.
+
+## Faster tabs, round 2 (2026-12-25)
+
+Ian reported the tabs still responded slowly on his phone. Causes found:
+(1) every tab switch re-rendered the heavy Calendar panel (month grid,
+year strip, junior+senior term tables) even when it was hidden, because
+visited panels stay mounted; (2) `pointerdown` + `click` both fired
+`openTab`, rendering twice per tap; (3) notices prefetch ran 600 ms after
+load, competing with first paint; (4) the fixed animated holiday overlay
+(filters, glows, twinkling SVG lights) repainted the whole viewport every
+frame over the page. Fixes: Calendar is now a lazy chunk behind a
+memoised panel (prefetched when idle), one activation per tap (keyboard
+click still works), notices/calendar prefetch on idle or on tab
+hover/focus, and on phones the holiday overlay drops filters/shadows/
+per-light animations and shows fewer particles while keeping the snow,
+flowing name and moving tree (transform/opacity only).
