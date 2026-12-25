@@ -108,27 +108,33 @@ export function buildHolidayCalendarIcs(year:number,school?:string|null,custom:H
    "TRANSP:TRANSPARENT","END:VEVENT");}
  lines.push("END:VCALENDAR");
  return lines.join("\r\n")+"\r\n";}
-/** Downloadable CSV (opens in Excel/Sheets) for a whole year. */
+/** Downloadable CSV (opens in Excel/Sheets) with EVERY date of the year. */
 export function buildHolidayCalendarCsv(year:number,school?:string|null,custom:HolidayOccasion[]=[]){
  const schoolName=resolveSchoolName(school);
  const cell=(v:string)=>`"${v.replaceAll('"','""')}"`;
  const rows=[["Date","Day","Holiday","Greeting","School","Portal"].map(cell).join(",")];
- for(const o of occasionsForYear(year,custom).slice().sort((a,b)=>a.month-b.month||a.day-b.day)){
-  const iso=`${year}-${String(o.month).padStart(2,"0")}-${String(o.day).padStart(2,"0")}`;
-  const weekday=new Date(iso+"T12:00:00Z").toLocaleDateString("en-KE",{weekday:"long",timeZone:"UTC"});
-  rows.push([iso,weekday,`${o.emoji} ${o.name}`,o.headline,schoolName,"https://mukuyujs.schoolportal.eu.cc"].map(cell).join(","));}
+ const byIso=new Map(occasionsForYear(year,custom).map(o=>[`${year}-${String(o.month).padStart(2,"0")}-${String(o.day).padStart(2,"0")}`,o]));
+ for(let t=Date.UTC(year,0,1);t<Date.UTC(year+1,0,1);t+=86400000){
+  const iso=new Date(t).toISOString().slice(0,10);const o=byIso.get(iso);
+  const weekday=new Date(t).toLocaleDateString("en-KE",{weekday:"long",timeZone:"UTC"});
+  rows.push([iso,weekday,o?`${o.emoji} ${o.name}`:"",o?o.headline:"",schoolName,"https://mukuyujs.schoolportal.eu.cc"].map(cell).join(","));}
  return rows.join("\r\n")+"\r\n";}
 const htmlEscape=(v:string)=>v.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
-/** Colourful printable calendar page (Print / Save as PDF, or download). */
+/** Colourful printable calendar with EVERY date (Print tab / PDF source). */
 export function buildHolidayCalendarPrintHtml(year:number,school?:string|null,motto?:string|null,custom:HolidayOccasion[]=[]){
  const schoolName=resolveSchoolName(school);const mottoText=(motto??"").trim()||DEFAULT_SCHOOL_MOTTO;
  const months=CALENDAR_MONTH_NAMES.map((name,i)=>{
-  const items=occasionsInMonth(year,i+1,custom);
+  const items=occasionsInMonth(year,i+1,custom);const byDay=new Map(items.map(({occasion:o})=>[o.day,o]));
+  const first=new Date(Date.UTC(year,i,1)).getUTCDay();const dim=new Date(Date.UTC(year,i+1,0)).getUTCDate();
+  const cells=[...Array.from({length:first},()=>`<td class="empty"></td>`),
+   ...Array.from({length:dim},(_,k)=>{const d=k+1,o=byDay.get(d),wd=new Date(Date.UTC(year,i,d)).getUTCDay();
+    return `<td class="${o?"hol":wd===0||wd===6?"wknd":""}"${o?` style="background:linear-gradient(135deg,${o.colors[0]},${o.colors[1]});color:#fff" title="${htmlEscape(o.name)}"`:""}>${d}${o?`<span>${o.emoji}</span>`:""}</td>`;})].join("");
   const rows=items.length?items.map(({occasion:o,dateISO})=>`<li><span class="d" style="background:linear-gradient(135deg,${o.colors[0]},${o.colors[1]})">${o.day}</span> ${o.emoji} <strong>${htmlEscape(o.name)}</strong> <small>${dateISO}</small></li>`).join(""):`<li class="none">No holiday this month</li>`;
-  return `<section><h2>${name} ${year}</h2><ul>${rows}</ul></section>`;}).join("");
- return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${htmlEscape(schoolName)} — Holidays &amp; Events Calendar ${year}</title>
-<style>body{font-family:Georgia,serif;margin:32px;color:#172554}header{text-align:center;background:linear-gradient(135deg,#0b2a5b,#14532d 55%,#b91c1c);color:#fff;border-radius:16px;padding:24px}h1{margin:0;font-size:28px}header p{margin:6px 0 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-top:20px}section{border:2px solid #e5e0d5;border-radius:14px;padding:14px}h2{margin:0 0 10px;color:#7f1d1d}ul{list-style:none;margin:0;padding:0}li{padding:6px 0;border-bottom:1px dashed #e5e0d5}.d{display:inline-block;min-width:26px;text-align:center;color:#fff;font-weight:bold;border-radius:8px;padding:2px 4px;margin-right:6px}small{color:#666}.none{color:#888}footer{text-align:center;margin-top:24px;color:#444}@media print{body{margin:12px}}</style></head>
-<body><header><h1>📅 ${htmlEscape(schoolName)}</h1><p><strong>Holidays &amp; Events Calendar ${year}</strong> · ${htmlEscape(mottoText)}</p><p>Wishes are sent automatically twice on each holiday — 05:30 &amp; 17:30 (Africa/Nairobi)</p></header>
+  return `<section><h2>${name} ${year}</h2><table><thead><tr>${["Su","Mo","Tu","We","Th","Fr","Sa"].map(d=>`<th>${d}</th>`).join("")}</tr></thead><tbody>${cells.replace(/(<td[^>]*>.*?<\/td>){7}/g,"<tr>$&</tr>")}</tbody></table><ul>${rows}</ul></section>`;}).join("");
+ return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${htmlEscape(schoolName)} — Calendar ${year}</title>
+<style>body{font-family:Georgia,serif;margin:32px;color:#172554}header{text-align:center;background:linear-gradient(135deg,#0b2a5b,#14532d 55%,#b91c1c);color:#fff;border-radius:16px;padding:24px}h1{margin:0;font-size:28px}header p{margin:6px 0 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-top:20px}section{border:2px solid #e5e0d5;border-radius:14px;padding:14px;break-inside:avoid}h2{margin:0 0 10px;color:#7f1d1d}table{width:100%;border-collapse:collapse;text-align:center}th{background:#0b2a5b;color:#fff;padding:4px;border-radius:4px}td{padding:5px 2px;font-weight:bold;border:1px solid #f0ead8}td span{display:block;font-size:11px}td.wknd{background:#fef2f2;color:#b91c1c}td.empty{background:#faf8f2}ul{list-style:none;margin:10px 0 0;padding:0}li{padding:6px 0;border-bottom:1px dashed #e5e0d5}.d{display:inline-block;min-width:26px;text-align:center;color:#fff;font-weight:bold;border-radius:8px;padding:2px 4px;margin-right:6px}small{color:#666}.none{color:#888}footer{text-align:center;margin-top:24px;color:#444}@media print{body{margin:12px}}</style></head>
+<body><header><h1>📅 ${htmlEscape(schoolName)}</h1><p><strong>Holidays &amp; Events Calendar ${year}</strong> · ${htmlEscape(mottoText)}</p><p>All dates shown · holidays highlighted · wishes sent automatically twice on each holiday — 05:30 &amp; 17:30 (Africa/Nairobi)</p></header>
 <div class="grid">${months}</div>
 <footer>—<br><strong>${htmlEscape(schoolName)}</strong><br>https://mukuyujs.schoolportal.eu.cc</footer>
 <script>window.addEventListener("load",()=>setTimeout(()=>window.print(),300))</script></body></html>`;}
+
