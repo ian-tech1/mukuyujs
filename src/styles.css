@@ -2355,3 +2355,19 @@ html[data-portal-motion="reduced"] .holiday-bg-particle,html[data-portal-motion=
 @media (max-width:640px){.holiday-bg-tree{width:82px;right:6px;bottom:58px}.holiday-bg-tree-mini{display:none}.holiday-bg-tree-bubble{font-size:.62rem;top:-25px}}
 @media (prefers-reduced-motion:reduce){.holiday-bg-tree,.holiday-bg-tree-svg,.holiday-bg-tree-light,.holiday-bg-tree-star,.holiday-bg-tree-bell,.holiday-bg-tree-shadow,.holiday-bg-tree-bubble{animation:none}.holiday-bg-tree-bubble{opacity:1}}
 html[data-portal-motion="reduced"] .holiday-bg-tree,html[data-portal-motion="reduced"] .holiday-bg-tree-svg,html[data-portal-motion="reduced"] .holiday-bg-tree-light,html[data-portal-motion="reduced"] .holiday-bg-tree-star,html[data-portal-motion="reduced"] .holiday-bg-tree-bell,html[data-portal-motion="reduced"] .holiday-bg-tree-shadow,html[data-portal-motion="reduced"] .holiday-bg-tree-bubble{animation:none}
+/* Phone performance (2026-12-25): the fixed holiday overlay sits over every
+   page, so its filters/glows repaint the whole viewport each animation frame
+   and make taps (e.g. parent-dashboard tabs) feel slow on low-end phones.
+   On small screens keep the look but drop the expensive paint: fewer
+   particles, no drop-shadow/text-shadow/box-shadow glows, no per-light SVG
+   twinkle animations; only transform/opacity motion remains. */
+@media (max-width:640px){
+.holiday-bg-particle:nth-of-type(n+8){display:none}
+.holiday-bg-particle{text-shadow:none;will-change:auto}
+.holiday-bg-garland span{box-shadow:none}
+.holiday-bg-flow-col{filter:none;will-change:auto}
+.holiday-bg-tree{filter:none;will-change:auto}
+.holiday-bg-tree-svg{will-change:auto}
+.holiday-bg-tree-light,.holiday-bg-tree-star,.holiday-bg-tree-bell,.holiday-bg-tree-shadow{animation:none}
+.holiday-bg-corner{filter:none}
+}
