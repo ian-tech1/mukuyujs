@@ -1,6 +1,6 @@
 # Holiday wishes — all holidays, twice daily, system sender (2026-12-25)
 Cron twice daily: 02:30 UTC (05:30 EAT, slot 1) + 14:30 UTC (17:30 EAT, slot 2) -> /api/cron-holiday-wishes. Each recipient gets portal + email wish twice on the holiday; holiday_wish_deliveries keyed by slot (migration 0068) so reruns never duplicate a slot. Manual Send-now sends current slot (force email).
-Sender: notifications from_user=system-automatic-notifications, scope_label and display name "SYSTEM AUTOMATIC NOTIFICATIONS" (api.ts senderName case; reply hidden for system), email From "SYSTEM AUTOMATIC NOTIFICATIONS <no-reply@...>", body signed SYSTEM AUTOMATIC NOTIFICATIONS. Not sent by Ian.
+Sender: notifications from_user=system-automatic-notifications, scope_label and display name "SYSTEM AUTOMATIC NOTIFICATIONS" (api.ts senderName case; reply hidden for system), email From = school name as set in Settings (e.g. "MUKUYU JUNIOR SECONDARY SCHOOL <no-reply@...>", via emailFromHeader in email-footer.ts — same for every system email: holiday, central sendEmail, QR feedback, backups; SYSTEM AUTOMATIC NOTIFICATIONS stays portal sender + body sign-off only), body signed SYSTEM AUTOMATIC NOTIFICATIONS. Not sent by Ian.
 All holidays: Kenya public (New Year, Good Friday, Easter Monday, Labour, Madaraka, Eid al-Fitr/Adha computed via Islamic calendar — moon-sighting may shift a day, override via custom, Mazingira Oct 10, Mashujaa, Jamhuri, Christmas, Boxing Day) + Christmas Eve, New Year's Eve, Valentine's, Women's Day, Day of African Child, Mother's (2nd Sun May), Father's (3rd Sun Jun), Teachers' Day + super-admin custom.
 ⚠️ Merging mukuyujs main deploys production + migration 0068 — Ian approval. Apply on top of PNG + test-send PRs (server/card contain those). api.ts/communications-view.tsx are full files from older master-web base — parent must diff vs current main before upload, apply only senderName/reply hunks if main moved.
 
@@ -19,8 +19,8 @@ Settings → Holiday wishes card now also shows: a live 1-second countdown to
 the next holiday (or today's holiday) and to the next automatic send check
 (05:30 / 17:30 Africa/Nairobi, with slot); active recipient counts by role
 (teachers/admins/super admin/parents with created accounts); a no-send
-greeting preview for any occasion/role (email subject, From
-"SYSTEM AUTOMATIC NOTIFICATIONS", portal scope, greeting-card colours,
+greeting preview for any occasion/role (email subject, From =
+set school name, portal scope, greeting-card colours,
 exact body); and a super-admin delivery log (latest 100 deliveries with
 person, channel, slot, status/failure detail, plus 120-day summary counts
 and a Refresh button). Failed emails are highlighted; "Send today's
@@ -45,3 +45,15 @@ Test sends are deliberately not written to the delivery log.
   "Mukuyu Junior School" (preview reads them from the workspace profile).
 - No wishes were resent for this change — Ian verifies with the
   "🧪 Test send to one person" option.
+
+## Email From header = set school name (2026-12-25)
+Ian: email headers must match the school name, not SYSTEM AUTOMATIC
+NOTIFICATIONS. `emailFromHeader(schoolName, EMAIL_FROM)` in
+`src/lib/school/email-footer.ts` keeps only the address from EMAIL_FROM and
+sets the display name to `school_profile.name` exactly as set (fallback
+MUKUYU JUNIOR SECONDARY SCHOOL). Applied to holiday wishes/test-send,
+central `sendEmail` (passwords, codes, notifications/newsletters, reports,
+timetables), QR parent-feedback direct sends, and backup emails. Portal
+notifications still show SYSTEM AUTOMATIC NOTIFICATIONS; holiday body still
+signed SYSTEM AUTOMATIC NOTIFICATIONS above the school-name/domain footer.
+No wishes/emails were resent for this change — Ian verifies via test-send.
