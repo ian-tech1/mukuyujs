@@ -2390,3 +2390,7 @@ html[data-portal-motion="reduced"] .holiday-bg-tree,html[data-portal-motion="red
 .holiday-bg-particle,.holiday-bg-flow-col{animation:none}
 .holiday-bg-tree-svg{animation:none}
 }
+
+/* QR scanned report: one light loading screen (no heavy blurred animation layers). */
+.portal-loading-light::before,.portal-loading-light::after{animation:none;filter:none;opacity:.35}
+@media (max-width:640px){.portal-loading-light::before,.portal-loading-light::after{display:none}}
