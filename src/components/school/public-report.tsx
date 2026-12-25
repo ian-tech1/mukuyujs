@@ -7,6 +7,7 @@ import { SchoolLogo } from "@/components/school/logo";
 import { getPublicReport } from "@/lib/school/api";
 import { QrParentFeedback } from "@/components/school/qr-parent-feedback";
 import { ScannedParentDashboard } from "@/components/school/scanned-parent-dashboard";
+import { ScannedReportHeader } from "@/components/school/scanned-report-header";
 import { downloadReportPdf, qrFor } from "@/lib/school/pdf";
 import { liveReportLinks, logoDataUrl } from "@/lib/school/brand";
 import { buildReportExamChoices, reportChoicesForDownload, reportTermIds, type ReportDownloadScope } from "@/lib/school/report-period";
@@ -148,7 +149,9 @@ export function PublicReport({ code }: { code: string }) {
   return (
     <main id="main-content" tabIndex={-1} className="min-h-screen bg-paper px-4 py-6">
       <div className="mx-auto max-w-5xl">
-        <p className="mb-3 text-center text-sm text-muted">Official result slip · {data.profile.termName} {data.profile.academicYear} · code {code}. This page is open. It does not list other learners.</p>
+        {/* Same navy dashboard header style at the top of every scanned report page. */}
+        <ScannedReportHeader eyebrow="Scanned report card" learnerName={data.row.learner.fullName} schoolName={data.profile.name} subtitle={`${data.profile.termName} ${data.profile.academicYear} · ${data.grade.name}${data.stream?.name ? ` ${data.stream.name}` : ""} · Official scanned report card${data.profile.motto ? ` · ${data.profile.motto}` : ""}.`} />
+        <p className="mb-3 text-center text-sm text-muted print:hidden">Official result slip · {data.profile.termName} {data.profile.academicYear} · code {code}. This page is open. It does not list other learners.</p>
         <section className="mb-4 rounded-xl border-2 border-info/30 bg-card p-4 shadow-sm print:hidden" aria-labelledby="previous-reports-heading">
           <h2 id="previous-reports-heading" className="font-serif text-xl font-bold text-navy">Previous report cards</h2>
           <p className="mt-1 text-sm text-muted">Select an academic year and term to view this learner’s earlier report card. The report updates automatically after each selection.</p>

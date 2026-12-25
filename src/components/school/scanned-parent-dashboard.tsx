@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ScannedReportHeader } from "@/components/school/scanned-report-header";
 import { HolidayCalendar } from "@/components/school/holiday-calendar";
 import { getPublicParentDashboard, requestParentLoginCode, submitParentContactUpdate, verifyParentLoginCode } from "@/lib/school/api";
 import { todayTomorrowHoliday } from "@/lib/school/holiday-wishes";
@@ -36,14 +37,8 @@ export function ScannedParentDashboard({code,learnerName,schoolName,motto}:{code
  }catch(x){setErr(errText(x))}finally{setBusy(false)}}
  const h=headings[tab];
  return <section className="mt-5 overflow-hidden rounded-3xl border border-line bg-[#f7f1e3] shadow-card print:hidden" aria-label="Parent dashboard">
-  {/* Navy dashboard header band, like the portal Overview */}
-  <header className="bg-gradient-to-br from-navy via-[#16294d] to-[#3b1d3a] px-4 py-5 text-white sm:px-6">
-   <p className="text-xs font-semibold uppercase tracking-[0.18em] text-amber-300">Parent dashboard · {schoolName||"MUKUYU JUNIOR SECONDARY SCHOOL"}</p>
-   <h2 className="mt-1 font-serif text-2xl font-bold sm:text-3xl">👨‍👩‍👧 Welcome, parent of {learnerName}{hol.today&&<span className="font-bold text-red-400"> — Today: {hol.today.occasion.emoji} {hol.today.occasion.name}</span>}</h2>
-   <p className="mt-1 text-sm text-white/80">Calendar & term dates, parent account, school notices and contact updates{motto?` · ${motto}`:""}.</p>
-   <a href="https://mukuyujs.schoolportal.eu.cc" target="_blank" rel="noopener noreferrer" className="mt-4 flex items-center justify-center gap-2 rounded-2xl bg-amber-400 px-4 py-3 text-center font-bold text-navy shadow hover:bg-amber-300">🌐 Access the school portal / website<br/><span className="underline">mukuyujs.schoolportal.eu.cc</span></a>
-   <p className="mt-1 text-center text-xs text-white/70">Sign in as PARENTS with your parent account to see results, notices and more.</p>
-  </header>
+  {/* Same navy dashboard header band as the top of the scanned report page */}
+  <ScannedReportHeader rounded={false} headingLevel={2} eyebrow="Parent dashboard" learnerName={learnerName} schoolName={schoolName} subtitle={`Calendar & term dates, parent account, school notices and contact updates${motto?` · ${motto}`:""}.`} />
   <div className="space-y-4 p-4 sm:p-5">
    {/* Summary / quick-action cards, like dashboard stat cards */}
    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
