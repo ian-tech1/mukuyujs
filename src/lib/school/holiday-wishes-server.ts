@@ -5,7 +5,7 @@ import { requireActor } from "@/lib/school/api";
 import { isTrueSuper } from "@/lib/school/actor";
 import { greetingFor, holidaySlot, SYSTEM_SENDER_ID, SYSTEM_SENDER_NAME, nairobiDateISO, normalizeHolidaySettings, occasionOn, occasionsForYear, type HolidaySettings } from "@/lib/school/holiday-wishes";
 import { bannerPng } from "@/lib/school/holiday-banner-png";
-import { emailFooter, emailFooterHtml, resolveSchoolName, withEmailFooter } from "@/lib/school/email-footer";
+import { emailFooter, emailFooterHtml, emailFromHeader, resolveSchoolName, withEmailFooter } from "@/lib/school/email-footer";
 import { captureRowAfterWrite, captureRowsAfterWrite, withSyncCapture } from "@/lib/school/domain/capture";
 
 // School name/motto exactly as set in Settings (school_profile), e.g. MUKUYU JUNIOR SECONDARY SCHOOL.
@@ -62,7 +62,7 @@ export const sendHolidayWishTest=createServerFn({method:"POST"})
   return{occasion:occasion.key,occasionName:occasion.name,to:target.email||target.full_name,name:target.full_name,portal,email:emailSent,emailReason};});
 
 async function emailWish(to:string,title:string,body:string,png:Buffer,schoolName?:string){
- const key=process.env.RESEND_API_KEY, rawFrom=process.env.EMAIL_FROM||"no-reply@mukuyujss.lovie.me", addr=(rawFrom.match(/<([^>]+)>/)?.[1]||rawFrom).trim(), from=`${SYSTEM_SENDER_NAME} <${addr}>`;
+ const key=process.env.RESEND_API_KEY, from=emailFromHeader(schoolName,process.env.EMAIL_FROM); // From display name = set school name, not SYSTEM AUTOMATIC NOTIFICATIONS (portal/body only)
  if(!key) return{sent:false,reason:"RESEND_API_KEY not configured"};
  // PNG via CID: Gmail/phones cannot open SVG attachments or data-URI SVG.
  const cid="mukuyu-holiday-greeting";
