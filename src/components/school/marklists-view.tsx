@@ -12,7 +12,7 @@ import { canActorAccess } from "@/lib/school/role-access";
 import { writeXlsxFromMatrix } from "@/lib/school/sheet";
 
 export function MarklistsView({ ws, flash }: Gate) {
-  const canDownload = canActorAccess(ws.roleAccess, ws.me.role, "marklists", "download");
+  const canDownload = canActorAccess(ws.roleAccess, ws.me, "marklists", "download");
   const subjects = [...ws.subjects].sort((a, b) => a.sort - b.sort);
   const allExams = [...ws.exams].sort((a, b) => a.sort - b.sort);
   const period = useSchoolPeriod(ws);

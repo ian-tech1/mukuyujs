@@ -23,7 +23,7 @@ import { DEFAULT_REPORT_CARD_COLORS, defaultReportLevelColors, reportCardColors,
 import { DEFAULT_REPORT_BACKUP_DOMAIN, DEFAULT_REPORT_PRIMARY_DOMAIN } from "@/lib/school/report-link";
 
 export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChange }: Gate) {
-  const canDownloadParentDetails = canActorAccess(ws.roleAccess, ws.me.role, "parentDetails", "download");
+  const canDownloadParentDetails = canActorAccess(ws.roleAccess, ws.me, "parentDetails", "download");
   return (
     <div className="max-w-4xl space-y-6">
       <header>
@@ -52,7 +52,7 @@ export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChang
         {ws.me.role === "super_admin" ? <RestoreBackupPanel flash={flash} refresh={refresh} /> : null}
       </section> : null}
       {canDownloadParentDetails ? <ParentContactsExportCard flash={flash} /> : null}
-      {ws.me.role === "super_admin" ? <RoleAccessCard policy={ws.roleAccess} refresh={refresh} flash={flash} /> : null}
+      {ws.me.role === "super_admin" ? <RoleAccessCard policy={ws.roleAccess} staff={ws.staff} refresh={refresh} flash={flash} /> : null}
       {ws.me.role === "super_admin" ? <ParentLoginAuditCard flash={flash} /> : null}
       {ws.me.role === "super_admin" ? <DesktopSyncAdminCard flash={flash} /> : null}
       {ws.me.role === "super_admin" ? <NativeSyncAdminCard flash={flash} staff={ws.staff} /> : null}
@@ -413,17 +413,27 @@ function ParentContactsExportCard({ flash }: Pick<Gate, "flash">) {
   </section>;
 }
 
-function RoleAccessCard({ policy, refresh, flash }: { policy: RoleAccessPolicy; refresh: Gate["refresh"]; flash: Gate["flash"] }) {
+function RoleAccessCard({ policy, staff, refresh, flash }: { policy: RoleAccessPolicy; staff: Array<{ id: string; fullName: string; email: string; role: string; isDeputy: boolean; active: boolean }>; refresh: Gate["refresh"]; flash: Gate["flash"] }) {
   const [draft, setDraft] = useState<RoleAccessPolicy>(policy);
   const [busy, setBusy] = useState(false);
   useEffect(() => setDraft(policy), [policy]);
-  const labels: Record<AccessGroup, string> = { admin: "Admin", teacher: "Teacher", parent: "Parent", student: "Student", qr_guest: "Public QR report" };
+  const labels: Record<AccessGroup, string> = { admin: "Admin", deputy: "Deputy super admin", teacher: "Teacher", parent: "Parent", student: "Student", qr_guest: "Public QR report" };
   const areaLabels: Record<AccessArea, string> = { reports: "Report cards", analysis: "Analysis", marklists: "Mark lists", familyResults: "Linked family results", parentDetails: "Parent contact details" };
   const matrixGroups = ACCESS_GROUPS.filter((group) => group !== "qr_guest");
   const qrViewingUnlocked = draft.qr_guest.reports.view;
   function update(group: AccessGroup, area: AccessArea, action: "view" | "download", checked: boolean) {
-    if (area === "parentDetails" && group !== "admin" && group !== "teacher") return;
+    if (area === "parentDetails" && group !== "admin" && group !== "deputy" && group !== "teacher") return;
     setDraft((current) => ({ ...current, [group]: { ...current[group], [area]: { ...current[group][area], [action]: checked, ...(action === "view" && !checked ? { download: false } : {}) } } }));
+  }
+  const blockableStaff = staff.filter((member) => member.active && member.role === "admin");
+  function toggleUserBlock(userId: string, area: AccessArea, blocked: boolean) {
+    setDraft((current) => {
+      const blocks = { ...(current.userDownloadBlocks ?? {}) };
+      const entry = { ...(blocks[userId] ?? {}) };
+      if (blocked) entry[area] = true; else delete entry[area];
+      if (Object.keys(entry).length) blocks[userId] = entry; else delete blocks[userId];
+      return { ...current, userDownloadBlocks: blocks };
+    });
   }
   return <section className="rounded-2xl border border-amber-300 bg-gradient-to-br from-amber-50 via-white to-sky-50 p-5 shadow-card space-y-4">
     <div><p className="text-xs font-bold uppercase tracking-[.18em] text-amber-800">Super Admin · access policy</p><h2 className="font-serif text-2xl text-navy">Role-group viewing and downloads</h2><p className="mt-1 text-sm text-muted">Allow or lock viewing and downloads separately for report cards, analysis, mark lists, linked family results, and sensitive parent contact details. Parent-detail access is off by default and can only be granted to Admin or Teacher roles. Super Admin always retains access.</p></div>
@@ -444,7 +454,15 @@ function RoleAccessCard({ policy, refresh, flash }: { policy: RoleAccessPolicy; 
       </div>
       <p className="mt-3 text-xs text-muted">Your selection is applied only after you press “Save role access controls.” The lock is checked by the server; it does not delete report cards or learner codes.</p>
     </div>
-    <div className="overflow-x-auto"><table className="w-full min-w-[760px] border-collapse text-sm"><thead><tr className="border-b border-line text-left"><th className="p-2">Group</th>{ACCESS_AREAS.map((area) => <th key={area} className="p-2">{areaLabels[area]}<div className="mt-1 flex gap-3 text-xs font-normal"><span>View</span><span>Download</span></div></th>)}</tr></thead><tbody>{matrixGroups.map((group) => <tr key={group} className="border-b border-line/70"><th className="p-2 text-left">{labels[group]}</th>{ACCESS_AREAS.map((area) => <td key={area} className="p-2"><div className="flex gap-4"><label className="inline-flex items-center gap-1" title={`Allow ${labels[group]} to view ${areaLabels[area]}`}><input type="checkbox" checked={draft[group][area].view} disabled={area === "parentDetails" && group !== "admin" && group !== "teacher"} onChange={(event) => update(group, area, "view", event.target.checked)} aria-label={`${labels[group]} ${areaLabels[area]} view`} />On</label><label className="inline-flex items-center gap-1" title={`Allow ${labels[group]} to download ${areaLabels[area]}`}><input type="checkbox" checked={draft[group][area].download} disabled={!draft[group][area].view || (area === "parentDetails" && group !== "admin" && group !== "teacher")} onChange={(event) => update(group, area, "download", event.target.checked)} aria-label={`${labels[group]} ${areaLabels[area]} download`} />On</label></div></td>)}</tr>)}</tbody></table></div>
+    <div className="overflow-x-auto"><table className="w-full min-w-[760px] border-collapse text-sm"><thead><tr className="border-b border-line text-left"><th className="p-2">Group</th>{ACCESS_AREAS.map((area) => <th key={area} className="p-2">{areaLabels[area]}<div className="mt-1 flex gap-3 text-xs font-normal"><span>View</span><span>Download</span></div></th>)}</tr></thead><tbody>{matrixGroups.map((group) => <tr key={group} className="border-b border-line/70"><th className="p-2 text-left">{labels[group]}</th>{ACCESS_AREAS.map((area) => <td key={area} className="p-2"><div className="flex gap-4"><label className="inline-flex items-center gap-1" title={`Allow ${labels[group]} to view ${areaLabels[area]}`}><input type="checkbox" checked={draft[group][area].view} disabled={area === "parentDetails" && group !== "admin" && group !== "deputy" && group !== "teacher"} onChange={(event) => update(group, area, "view", event.target.checked)} aria-label={`${labels[group]} ${areaLabels[area]} view`} />On</label><label className="inline-flex items-center gap-1" title={`Allow ${labels[group]} to download ${areaLabels[area]}`}><input type="checkbox" checked={draft[group][area].download} disabled={!draft[group][area].view || (area === "parentDetails" && group !== "admin" && group !== "deputy" && group !== "teacher")} onChange={(event) => update(group, area, "download", event.target.checked)} aria-label={`${labels[group]} ${areaLabels[area]} download`} />On</label></div></td>)}</tr>)}</tbody></table></div>
+    <div className="rounded-xl border-2 border-rose-200 bg-white/80 p-4">
+      <h3 className="font-semibold text-navy">Selected admins &amp; deputy super admins — prevent downloads</h3>
+      <p className="mt-1 text-sm text-muted">Tick to prevent that person downloading, printing or exporting, even if their role group above allows it. They can still view on screen. Deputy super admins now have their own role row above, separate from ordinary admins. Super Admin is never blocked. Press “Save role access controls” to apply.</p>
+      {blockableStaff.length ? <div className="mt-3 space-y-2">{blockableStaff.map((member) => <div key={member.id} className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border border-line bg-white p-3">
+        <span className="min-w-52"><strong className="block text-sm text-navy">{member.fullName}</strong><span className="text-xs text-muted">{member.isDeputy ? "Deputy super admin" : "Admin"} · {member.email}</span></span>
+        {(["reports", "analysis", "marklists"] as AccessArea[]).map((area) => <label key={area} className="inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-rose-800"><input className="size-5 accent-rose-700" type="checkbox" checked={Boolean(draft.userDownloadBlocks?.[member.id]?.[area])} onChange={(event) => toggleUserBlock(member.id, area, event.target.checked)} aria-label={`Prevent ${member.fullName} downloading ${areaLabels[area]}`} />Prevent {areaLabels[area]} download</label>)}
+      </div>)}</div> : <p className="mt-3 text-sm text-muted">No active admins or deputy super admins yet. Add them under Staff first.</p>}
+    </div>
     <p className="rounded-lg border border-amber-200 bg-white/70 p-3 text-xs text-muted">Parent contact downloads and full school-backup exports are checked by the server against this permission. Parent-contact CSV downloads are also recorded in the school audit log. Download locks cannot prevent screenshots. The public QR control above is enforced by the server.</p>
     <button className={btnClass} type="button" disabled={busy} onClick={async () => { setBusy(true); try { const saved = await saveRoleAccessPolicy({ data: { policy: draft } }); setDraft(saved); await refresh(); flash(`Role access controls saved. Public QR report viewing is ${saved.qr_guest.reports.view ? "UNLOCKED" : "LOCKED"}.`); } catch (error) { flash(errText(error), true); } finally { setBusy(false); } }}>{busy ? "Saving…" : "Save role access controls"}</button>
   </section>;

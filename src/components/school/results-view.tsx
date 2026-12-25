@@ -18,7 +18,7 @@ import { QrParentFeedback } from "@/components/school/qr-parent-feedback";
 import { buildReportExamChoices, reportChoicesForDownload, reportTermIds, reportExamLabel, type ReportDownloadScope } from "@/lib/school/report-period";
 
 export function ResultsView({ ws, flash, onOpenView }: Gate & { onOpenView?: (view: string) => void }) {
-  const canDownload = canActorAccess(ws.roleAccess, ws.me.role, "familyResults", "download");
+  const canDownload = canActorAccess(ws.roleAccess, ws.me, "familyResults", "download");
   const subjects = [...ws.subjects].sort((a, b) => a.sort - b.sort);
   const allExams = useMemo(() => [...ws.exams].sort((a, b) => a.sort - b.sort), [ws.exams]);
   const period = useSchoolPeriod(ws);
