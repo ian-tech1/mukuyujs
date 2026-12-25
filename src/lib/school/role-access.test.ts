@@ -50,3 +50,23 @@ test("parent contact exports are denied by default and can only be granted to st
   const parentAttempt = normalizeRoleAccess({ parent: { parentDetails: { view: true, download: true } } });
   assert.equal(canActorAccess(parentAttempt, "parent", "parentDetails", "download"), false);
 });
+
+test("deputy super admins have their own role row, separate from ordinary admins", () => {
+  const policy = normalizeRoleAccess({ deputy: { reports: { view: true, download: false }, analysis: { view: true, download: false } } });
+  assert.equal(canActorAccess(policy, { id: "dep1", role: "admin", isDeputy: true }, "reports", "download"), false);
+  assert.equal(canActorAccess(policy, { id: "dep1", role: "admin", isDeputy: true }, "reports", "view"), true);
+  assert.equal(canActorAccess(policy, { id: "adm1", role: "admin", isDeputy: false }, "reports", "download"), true);
+});
+
+test("selected admin/deputy download blocks prevent reports and analysis only for that person", () => {
+  const policy = normalizeRoleAccess({ userDownloadBlocks: { adm1: { reports: true, analysis: true }, dep1: { reports: true }, "bad id!": { reports: true }, adm2: { reports: false } } });
+  assert.equal(canActorAccess(policy, { id: "adm1", role: "admin" }, "reports", "download"), false);
+  assert.equal(canActorAccess(policy, { id: "adm1", role: "admin" }, "analysis", "download"), false);
+  assert.equal(canActorAccess(policy, { id: "adm1", role: "admin" }, "reports", "view"), true);
+  assert.equal(canActorAccess(policy, { id: "adm1", role: "admin" }, "marklists", "download"), true);
+  assert.equal(canActorAccess(policy, { id: "dep1", role: "admin", isDeputy: true }, "reports", "download"), false);
+  assert.equal(canActorAccess(policy, { id: "dep1", role: "admin", isDeputy: true }, "analysis", "download"), true);
+  assert.equal(canActorAccess(policy, { id: "adm2", role: "admin" }, "reports", "download"), true);
+  assert.equal(canActorAccess(policy, { id: "adm1", role: "super_admin" }, "reports", "download"), true);
+  assert.deepEqual(Object.keys(policy.userDownloadBlocks).sort(), ["adm1", "dep1"]);
+});
