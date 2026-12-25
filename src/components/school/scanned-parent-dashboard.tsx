@@ -1,27 +1,38 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ScannedReportHeader } from "@/components/school/scanned-report-header";
-import { HolidayCalendar } from "@/components/school/holiday-calendar";
 import { getPublicParentDashboard, requestParentLoginCode, submitParentContactUpdate, verifyParentLoginCode } from "@/lib/school/api";
 import { todayTomorrowHoliday } from "@/lib/school/holiday-wishes";
 import { btnClass, inputClass } from "@/components/school/gate";
 import { errText } from "@/components/school/error-text";
 type Notice={id:string;title:string;body:string;kind:string;scopeLabel:string;createdAt:string};
 type Tab="calendar"|"account"|"notices"|"contact";
+// The calendar is the heaviest panel (month grid, year strip, term tables,
+// downloads). Load it as its own chunk and memoise it so switching between
+// the other tabs never re-renders it — that re-render was the main tab lag
+// on low-end phones, together with the animated holiday overlay repainting
+// over the page. Prefetched when the browser is idle (see effect below).
+const HolidayCalendar = lazy(() => import("@/components/school/holiday-calendar").then((m) => ({ default: m.HolidayCalendar })));
+const CalendarPanel = memo(function CalendarPanel({ schoolName, motto }: { schoolName?: string; motto?: string }) {
+  return <Suspense fallback={<p className="p-4 text-sm text-muted">Loading calendar &amp; term dates…</p>}><HolidayCalendar schoolName={schoolName} motto={motto} /></Suspense>;
+});
 // Dashboard style (same as the main portal Overview): navy header band,
 // summary/quick-action cards, pill section tabs and card panels.
 export function ScannedParentDashboard({code,learnerName,schoolName,motto}:{code:string;learnerName:string;schoolName?:string;motto?:string}){
  const [tab,setTab]=useState<Tab>("calendar");
  const [visited,setVisited]=useState<ReadonlySet<Tab>>(()=>new Set<Tab>(["calendar"]));
- const openTab=useCallback((t:Tab)=>{setTab(t);setVisited(v=>v.has(t)?v:new Set(v).add(t))},[]);
+ const openTab=useCallback((t:Tab)=>{setTab(cur=>cur===t?cur:t);setVisited(v=>v.has(t)?v:new Set(v).add(t))},[]);
  const [notices,setNotices]=useState<Notice[]|null>(null);
  const [name,setName]=useState(""),[phone,setPhone]=useState(""),[email,setEmail]=useState(""),[otp,setOtp]=useState(""),[sent,setSent]=useState(false),[busy,setBusy]=useState(false),[msg,setMsg]=useState(""),[err,setErr]=useState("");
  const [rel,setRel]=useState("Parent"),[note,setNote]=useState("");
  useEffect(()=>{const f=(e:Event)=>{const t=(e as CustomEvent).detail as Tab;if(["calendar","account","notices","contact"].includes(t))openTab(t)};window.addEventListener("mukuyu-parent-tab",f);return()=>window.removeEventListener("mukuyu-parent-tab",f)},[openTab]);
  const noticesReq=useRef<Promise<void>|null>(null);
  const loadNotices=useCallback(()=>{if(notices!==null||noticesReq.current)return;noticesReq.current=getPublicParentDashboard({data:{code}}).then(r=>setNotices(r.notices)).catch(()=>setNotices([])).finally(()=>{noticesReq.current=null})},[code,notices]);
- useEffect(()=>{const id=setTimeout(loadNotices,600);return()=>clearTimeout(id)},[loadNotices]);
+ useEffect(()=>{let id=0;const run=()=>{loadNotices();void import("@/components/school/holiday-calendar").catch(()=>{})};
+ const ric=(window as unknown as {requestIdleCallback?:(cb:()=>void,o?:{timeout:number})=>number}).requestIdleCallback;
+ if(ric)id=ric(run,{timeout:4000});else id=window.setTimeout(run,2500);
+ return()=>{const cic=(window as unknown as {cancelIdleCallback?:(n:number)=>void}).cancelIdleCallback;if(cic&&ric)cic(id);else clearTimeout(id)}},[loadNotices]);
  useEffect(()=>{if(tab==="notices")loadNotices()},[tab,loadNotices]);
- const hol=todayTomorrowHoliday();
+ const hol=useMemo(()=>todayTomorrowHoliday(),[]);
  const cards:{key:Tab;icon:string;title:string;sub:string;accent:string}[]=[
   {key:"calendar",icon:"📅",title:"Calendar & term dates",sub:hol.today?`Today: ${hol.today.occasion.emoji} ${hol.today.occasion.name}`:hol.next?`Next: ${hol.next.occasion.emoji} ${hol.next.occasion.name} · ${hol.next.label.toLowerCase()}`:"Holidays & school terms",accent:"from-emerald-600 to-teal-700"},
   {key:"account",icon:"👨‍👩‍👧",title:"Create parent account",sub:"Phone number required",accent:"from-navy to-blue-800"},
@@ -48,7 +59,7 @@ export function ScannedParentDashboard({code,learnerName,schoolName,motto}:{code
   <div className="space-y-4 p-4 sm:p-5">
    {/* Summary / quick-action cards, like dashboard stat cards */}
    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-    {cards.map(c=><button key={c.key} type="button" onPointerDown={()=>openTab(c.key)} onClick={()=>openTab(c.key)} aria-current={tab===c.key?"page":undefined} className={`touch-manipulation select-none rounded-2xl border bg-card p-3 text-left shadow-card active:scale-[0.98] ${tab===c.key?"border-navy ring-2 ring-navy/30":"border-line"}`}>
+    {cards.map(c=><button key={c.key} type="button" onPointerDown={()=>openTab(c.key)} onClick={(e)=>{if(e.detail===0)openTab(c.key)}} onPointerEnter={c.key==="notices"?loadNotices:undefined} onFocus={c.key==="notices"?loadNotices:undefined} aria-current={tab===c.key?"page":undefined} className={`touch-manipulation select-none rounded-2xl border bg-card p-3 text-left shadow-card active:scale-[0.98] ${tab===c.key?"border-navy ring-2 ring-navy/30":"border-line"}`}>
       <span className={`flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br ${c.accent} text-xl shadow`} aria-hidden>{c.icon}</span>
       <span className="mt-2 block font-serif text-base font-bold leading-tight text-navy">{c.title}</span>
       <span className="mt-0.5 block text-xs text-muted">{c.sub}</span>
@@ -57,7 +68,7 @@ export function ScannedParentDashboard({code,learnerName,schoolName,motto}:{code
    </div>
    {/* Pill section tabs, like Overview / Performance / Data quality */}
    <nav className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Parent dashboard sections">
-    {cards.map(c=><button key={c.key} type="button" onPointerDown={()=>openTab(c.key)} onClick={()=>openTab(c.key)} aria-current={tab===c.key?"location":undefined} className={`flex min-h-16 touch-manipulation select-none items-center justify-center gap-2 rounded-xl border-4 border-red-600 px-3 py-3 text-center text-base font-extrabold leading-tight shadow-md active:scale-[0.98] focus:outline-none focus:ring-4 focus:ring-red-300 sm:text-lg ${tab===c.key?"bg-navy text-paper ring-2 ring-red-600/40":"bg-white text-navy hover:bg-red-50"}`}><span aria-hidden className="text-xl">{c.icon}</span><span>{c.title}</span></button>)}
+    {cards.map(c=><button key={c.key} type="button" onPointerDown={()=>openTab(c.key)} onClick={(e)=>{if(e.detail===0)openTab(c.key)}} onPointerEnter={c.key==="notices"?loadNotices:undefined} onFocus={c.key==="notices"?loadNotices:undefined} aria-current={tab===c.key?"location":undefined} className={`flex min-h-16 touch-manipulation select-none items-center justify-center gap-2 rounded-xl border-4 border-red-600 px-3 py-3 text-center text-base font-extrabold leading-tight shadow-md active:scale-[0.98] focus:outline-none focus:ring-4 focus:ring-red-300 sm:text-lg ${tab===c.key?"bg-navy text-paper ring-2 ring-red-600/40":"bg-white text-navy hover:bg-red-50"}`}><span aria-hidden className="text-xl">{c.icon}</span><span>{c.title}</span></button>)}
    </nav>
    {msg&&<p className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm font-semibold text-emerald-900" role="status">✅ {msg}</p>}
    {err&&<p className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm font-semibold text-bad" role="alert">⚠️ {err}</p>}
@@ -66,7 +77,7 @@ export function ScannedParentDashboard({code,learnerName,schoolName,motto}:{code
     <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brass">{h.eyebrow}</p>
     <h3 className="mt-1 font-serif text-2xl text-navy">{h.title}</h3>
     <p className="mb-4 mt-1 max-w-2xl text-sm text-muted">{h.sub}</p>
-  {visited.has("calendar")&&<div hidden={tab!=="calendar"}><HolidayCalendar schoolName={schoolName} motto={motto}/></div>}
+  {visited.has("calendar")&&<div hidden={tab!=="calendar"}><CalendarPanel schoolName={schoolName} motto={motto}/></div>}
   {visited.has("account")&&<div hidden={tab!=="account"}><form className="grid gap-3 sm:grid-cols-2" onSubmit={account}>
     <label className="text-sm font-semibold text-navy">Your full name<input required className={inputClass+" mt-1 block w-full"} value={name} onChange={e=>setName(e.target.value)}/></label>
     <label className="text-sm font-semibold text-navy">Phone number <span className="text-red-700">(required — not optional)</span><input required type="tel" autoComplete="tel" placeholder="07XX XXX XXX" className={inputClass+" mt-1 block w-full"} value={phone} onChange={e=>setPhone(e.target.value)}/></label>
