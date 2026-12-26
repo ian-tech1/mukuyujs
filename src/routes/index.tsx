@@ -368,7 +368,7 @@ function LoginPage() {
     setParentError("");
     setParentNotice("");
     try {
-      await resetParentPassword({ data: { email: parentEmail, code: parentResetCode, password: parentNewPassword } });
+      const resetResult = await resetParentPassword({ data: { email: parentEmail, code: parentResetCode, password: parentNewPassword } });
       setParentPasswordResetOpen(false);
       setParentResetCodeRequested(false);
       setParentResetCode("");
@@ -376,7 +376,9 @@ function LoginPage() {
       setParentConfirmPassword("");
       setParentCodeRequested(false);
       setParentCode("");
-      setParentNotice("Your password has been reset. Use your email and new password in the main sign-in form above, or continue with parent email-code sign-in.");
+      setParentNotice(resetResult.emailSent
+        ? "Your password has been reset and a confirmation email was sent to your email address (your password itself is never emailed). Sign in with your email and new password."
+        : "Your password has been reset. Sign in with your email and new password. (The confirmation email could not be sent.)");
     } catch (reason) {
       setParentError(errText(reason));
     } finally {
@@ -527,6 +529,8 @@ function LoginPage() {
                 {parentResetCodeRequested ? <>
                   <label className="block text-sm font-medium">Reset code from your email<input className={`${inputClass} mt-1.5 tracking-[0.3em]`} type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={parentResetCode} onChange={(event) => setParentResetCode(event.target.value.replace(/\D/g, "").slice(0, 6))} required /></label>
                   <label className="block text-sm font-medium">New password (12–128 characters)<input className={`${inputClass} mt-1.5`} type="password" autoComplete="new-password" minLength={12} maxLength={128} value={parentNewPassword} onChange={(event) => setParentNewPassword(event.target.value)} required /></label>
+                  <p className="text-xs text-muted">Code expires in 10 minutes and can be used once (5 tries). Didn't get it? Check spam, or resend — requesting a new code cancels the old one.</p>
+                  <button type="button" className="text-sm font-semibold text-info" disabled={parentBusy} onClick={async () => { setParentBusy(true); setParentError(""); try { await requestParentPasswordResetCode({ data: { email: parentEmail } }); setParentResetCode(""); setParentNotice("If an active parent account uses this email, a new one-time reset code will be sent. The previous code no longer works."); } catch (reason) { setParentError(errText(reason)); } finally { setParentBusy(false); } }}>Resend reset code</button>
                   <label className="block text-sm font-medium">Confirm new password<input className={`${inputClass} mt-1.5`} type="password" autoComplete="new-password" minLength={12} maxLength={128} value={parentConfirmPassword} onChange={(event) => setParentConfirmPassword(event.target.value)} required /></label>
                 </> : null}
               </> : parentPasswordLoginOpen ? <label className="block text-sm font-medium">Parent portal password<span className="mt-1.5 flex gap-2"><input className={inputClass + " min-w-0 flex-1"} type={parentPasswordVisible ? "text" : "password"} autoComplete="current-password" value={parentPassword} onChange={(event) => setParentPassword(event.target.value)} required /><button type="button" className="shrink-0 rounded-md border border-line px-3 text-xs font-semibold text-navy" aria-label={parentPasswordVisible ? "Hide parent password" : "Show parent password"} aria-pressed={parentPasswordVisible} onClick={() => setParentPasswordVisible((visible) => !visible)}>{parentPasswordVisible ? "Hide" : "Show"}</button></span></label> : parentCodeRequested ? <label className="block text-sm font-medium">Verification code from your email<input className={`${inputClass} mt-1.5 tracking-[0.3em]`} type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={parentCode} onChange={(event) => setParentCode(event.target.value.replace(/\D/g, "").slice(0, 6))} required /></label> : <>
