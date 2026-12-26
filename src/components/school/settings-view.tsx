@@ -1243,14 +1243,15 @@ function PasswordCard({ flash }: { flash: Gate["flash"] }) {
     <form className="grid gap-3 rounded-md border border-line bg-card p-4 sm:grid-cols-2" onSubmit={async (event) => {
       event.preventDefault();
       try {
-        await changePassword({ data: { current, next } });
+        const result = await changePassword({ data: { current, next } });
         setCurrent(""); setNext("");
-        flash("Password successfully changed.");
+        flash(result.emailSent ? "Password successfully changed. A confirmation email was sent to your email address (your password itself is never emailed)." : "Password successfully changed.");
       } catch (error) { flash(errText(error), true); }
     }}>
       <h2 className="font-serif text-xl text-navy sm:col-span-2">Your password</h2>
       <input className={inputClass} type="password" placeholder="Current password" value={current} onChange={(event) => setCurrent(event.target.value)} required />
       <input className={inputClass} type="password" placeholder="New password" value={next} onChange={(event) => setNext(event.target.value)} required />
+      <p className="text-xs text-muted sm:col-span-2">12–128 characters, different from your current password. Other sessions will be signed out and a confirmation email sent to you.</p>
       <button className={btnClass} type="submit">Update password</button>
     </form>
   );
