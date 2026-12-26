@@ -98,10 +98,11 @@ export function HolidayBackground() {
   // toggle (no re-render), resumes shortly after interaction stops.
   useEffect(() => {
     let t = 0;
-    const onScroll = () => { rootRef.current?.classList.add("holiday-bg-paused"); window.clearTimeout(t); t = window.setTimeout(() => rootRef.current?.classList.remove("holiday-bg-paused"), 300); };
+    const onScroll = () => { rootRef.current?.classList.add("holiday-bg-paused"); window.clearTimeout(t); t = window.setTimeout(() => rootRef.current?.classList.remove("holiday-bg-paused"), 600); };
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("touchstart", onScroll, { passive: true });
-    return () => { window.removeEventListener("scroll", onScroll); window.removeEventListener("touchstart", onScroll); window.clearTimeout(t); };
+    window.addEventListener("pointerdown", onScroll, { passive: true });
+    return () => { window.removeEventListener("scroll", onScroll); window.removeEventListener("touchstart", onScroll); window.removeEventListener("pointerdown", onScroll); window.clearTimeout(t); };
   }, []);
   useEffect(() => {
     const onVis = () => setPaused(document.hidden);
