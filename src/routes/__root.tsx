@@ -5,6 +5,7 @@ import { PreviewHostBridge } from "@/components/preview-host-bridge";
 import { HolidayBackground } from "@/components/school/holiday-background";
 import { DownloadActivityOverlay } from "@/components/school/download-activity-overlay";
 import { getWelcomePage } from "@/lib/school/api";
+import { maybeSendDueHolidayWishes } from "@/lib/school/holiday-wishes-server";
 import { PORTAL_BACKDROP_THEME_IDS, type AppearancePalette } from "@/lib/school/model";
 import { applyDisplayPreferences, applyPortalBackdropColors, readDisplayPreferences } from "@/lib/school/display";
 import { initializePwaInstallCapture } from "@/lib/pwa-install";
@@ -57,6 +58,22 @@ export const Route = createRootRoute({
 // the scanned report (or login) loading on a slow phone connection.
 function DeferredHolidayBackground() {
   const [ready, setReady] = useState(false);
+  // Automatic-wishes catch-up: if a Vercel cron run was late/missed/failed,
+  // the first portal visit after a due slot (super-admin send times, East
+  // African Time) triggers the send in the background. Fire-and-forget at
+  // idle, once per browser session; the server decides what is due from
+  // settings, claim-throttles and dedupes. Never blocks loading.
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem("mukuyu-holiday-wishes-check")) return;
+      sessionStorage.setItem("mukuyu-holiday-wishes-check", "1");
+    } catch { /* storage unavailable: still check once */ }
+    const run = () => { void maybeSendDueHolidayWishes().catch(() => {}); };
+    const idle = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+    if (idle) { const id = idle(run, { timeout: 5000 }); return () => (window as unknown as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback?.(id); }
+    const t = window.setTimeout(run, 3000);
+    return () => window.clearTimeout(t);
+  }, []);
   useEffect(() => {
     const idle = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
     if (idle) { const id = idle(() => setReady(true), { timeout: 2500 }); return () => (window as unknown as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback?.(id); }

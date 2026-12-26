@@ -199,7 +199,7 @@ export function HolidayCalendar({ schoolName, motto }: { schoolName?: string | n
               : tt.next ? `Next: ${tt.next.occasion.emoji} ${tt.next.occasion.name} — ${tt.next.label} (${tt.next.dateISO})` : ""}
           </span>
         </div>
-        <p className="mt-1 text-sm text-white/90">Wishes are sent automatically twice on each holiday (05:30 &amp; 17:30) from SYSTEM AUTOMATIC NOTIFICATIONS. Muslim holidays (Ramadan, Eid al-Fitr, Eid al-Adha, Mawlid, Islamic New Year) are included; moon-sighting may shift a day. 🏫 Kenya Ministry of Education term dates (junior &amp; senior) are marked on the calendar for every year published.</p>
+        <p className="mt-1 text-sm text-white/90">Wishes are sent automatically twice on each holiday at the super-admin send times (East African Time, Kenya) from SYSTEM AUTOMATIC NOTIFICATIONS. Muslim holidays (Ramadan, Eid al-Fitr, Eid al-Adha, Mawlid, Islamic New Year) are included; moon-sighting may shift a day. 🏫 Kenya Ministry of Education term dates (junior &amp; senior) are marked on the calendar for every year published.</p>
         {/* Month + year shifting, filling the space with big clear buttons */}
         <div className="mt-3 flex flex-wrap items-center justify-center gap-2" aria-label="Calendar navigation">
           <button type="button" className={navBtn} onClick={() => go(shiftCalendarYear(ym, -1))} aria-label="Previous year">« {y - 1}</button>
@@ -283,7 +283,7 @@ export function HolidayCalendar({ schoolName, motto }: { schoolName?: string | n
               {selectedOccasion ? (
                 <p className="text-sm"><strong className="text-red-700">{selectedOccasion.emoji} {selectedOccasion.name}</strong> · {selected}<br />
                   <span className="font-semibold text-navy">{selectedOccasion.headline}</span> {selectedOccasion.message}<br />
-                  <span className="text-muted">Automatic wishes: 05:30 &amp; 17:30 (Africa/Nairobi) · {name}</span></p>
+                  <span className="text-muted">Automatic wishes twice daily (East African Time, Africa/Nairobi) · {name}</span></p>
               ) : (
                 <p className="text-sm text-navy"><strong>{selected}</strong> — no holiday this day. Tap a coloured day to see its holiday.</p>
               )}

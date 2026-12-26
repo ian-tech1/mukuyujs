@@ -8,7 +8,17 @@ All holidays: Kenya public (New Year, Good Friday, Easter Monday, Labour, Madara
 The portal (login included) automatically detects the holiday/season in
 Africa/Nairobi and decorates itself: garland lights, falling motif particles
 (snow/fireworks/hearts/leaves/stars/confetti/crescent), corner scene and a
-greeting ribbon (dismissible per day, reduced-motion respected).
+greeting ribbon (dismissible per day, reduced-motion respected), plus the
+holiday name flowing downwards in gradient columns (e.g. 27–31 Dec:
+"Merry Christmas" / "Happy New Year <next year>"; 2 columns on phones,
+paused when the tab is hidden, pointer-events none), plus in the Christmas
+season an improved moving Christmas tree (inline SVG, no image download):
+layered snow-capped gradient branches, baubles, candy cane, swinging bells,
+twinkling lights, glowing pulsing star, gift boxes with bows, a red pot
+labelled "Hard Work Pays", a periodic "🎄 Merry Christmas!" bubble and a
+companion mini-tree (desktop only). It walks along the bottom with a pause
+and a hop, swaying — smaller on phones, paused when the tab is hidden, and
+still under reduced-motion / the portal motion setting.
 Christmas season 1 Dec–26 Dec "Merry Christmas", 27–31 Dec "Merry Christmas &
 Happy New Year", 1–2 Jan "Happy New Year"; other holidays show up to 3 days
 before and on the day (exact-day occasion wins, e.g. Jamhuri Day).
@@ -108,3 +118,75 @@ Shown for everyone on the 📅 Calendar tab: 🏫 opening/closing markers in the
 grid, month list, selected-day detail, "School term now" (junior + senior),
 full junior/senior term tables with source note, and included in PDF, print
 page, .ics and CSV downloads. No wishes/emails resent.
+
+## Calendar download year + compressed pages (2026-12-25)
+Download/Print tabs have their own **Year selector** (independent of the month
+being viewed) and **Months per page: 4 per page (3 pages, A4 landscape, 2×2)
+or 2 per page (6 pages, A4 portrait)** — no more 12-page PDF. PDF is vector
+(jsPDF, compressed, metadata, navy/green/red + gold header, month colour
+bands, rounded date cells, gold ring on term opening/closing days, holiday +
+term-date list under each month, page numbers, school name + domain footer)
+plus a final Kenya term-dates page (junior + senior) when published for the
+chosen year. Print page uses the same 2/4-per-page grouping with page breaks.
+.ics/CSV also follow the selected download year and include term dates.
+
+## Automatic reliability / catch-up (2026-12-26)
+Ian's Boxing Day screenshot (06:20 EAT) showed no 05:30 send: the system had
+exactly one attempt per slot (Vercel cron `30 2` / `30 14` UTC), Hobby cron
+fires anywhere within the scheduled hour and failed runs are not retried, and
+`runHolidayWishes` only ever sent the *current* slot — a late/missed/failed
+morning run was lost forever, and a failed email row blocked retry.
+Fix: `dueHolidaySlots()` (slot 1 due 05:30, slot 2 due 17:30 Africa/Nairobi;
+cron source widens to 05:00/17:00 for Hobby within-hour firing) and every run
+sends **all due slots**, deduped by the `holiday_wish_deliveries` PK, so
+already-sent wishes are never resent. Backup catch-up crons added
+(`30 5` / `30 17` UTC = 08:30 / 20:30 EAT, no-ops when already sent), plus an
+opportunistic portal-shell trigger (`maybeSendDueHolidayWishes`, idle,
+once/session, DB claim in migration 0070 `holiday_wish_runs`, 30-min reclaim)
+so the first visit after a due slot sends even if cron/CRON_SECRET failed.
+Failed/stale-pending emails now retry on the next run. Manual "Send today's
+wishes now" still force-resends only the current slot's email; a caught-up
+earlier slot is deduped, not force-resent. Test-send, SYSTEM AUTOMATIC
+NOTIFICATIONS portal sender, email From = set school name and the
+school-name + mukuyujs.schoolportal.eu.cc footer are unchanged.
+⚠️ Merging mukuyujs main deploys production + migration 0070 — Ian approval.
+Parent: verify CRON_SECRET is set in Vercel production env (cron route 503s
+without it; the opportunistic trigger covers that case but cron is primary).
+No wishes/emails were resent for this change.
+
+## Approved photo format for ALL wishes + EAT send times + term dates (2026-12-26)
+Ian approved the Boxing Day final4 photo and asked: every wishes photo in
+that format, East African Time (Kenya) everywhere, super admin can adjust
+sending times, automatic preview that changes automatically, and only ONE
+email for school term dates. Do not resend wishes; test-send to the admin
+email only so Ian can see it.
+- **Photo format (all occasions):** full-bleed school + learners photo,
+  coloured extra-bold wishes ON the photo, school name/motto and
+  mukuyujs.schoolportal.eu.cc link on the photo, occasion motif (gifts
+  Boxing Day, tree Christmas, fireworks New Year, flag colours Jamhuri/
+  Madaraka, crescent Eid/Ramadan, flowers Mother's/Women's Day, etc.).
+  Banners are 1200×675 JPEGs in `public/holiday-banners/<occasion>.jpg`
+  (custom occasions use `generic.jpg`; term notices use `term.jpg`).
+  Christmas/Boxing Day approved bytes stay bundled server-only; other
+  banners are fetched once from the public asset and cached in-module,
+  with generic banner then generated PNG as fallbacks — bundle stays sane.
+  Regenerate with `scripts/make-holiday-banners.py`.
+- **East African Time:** scheduling, countdown, preview, delivery log and
+  the Settings card all use Africa/Nairobi (EAT); the card shows the
+  current EAT time.
+- **Adjustable send times:** Settings → Holiday wishes → first/second send
+  time (EAT), validated (first earlier than second), saved in
+  `holiday_wishes_settings.settings.sendTimes`. Due-slot catch-up, backup
+  crons and the opportunistic portal trigger all respect the adjusted
+  times; cron schedules in vercel.json stay fixed, so a time far outside
+  the cron windows relies on the first portal visit after it is due.
+- **Automatic preview:** follows today's occasion, else the next, updates
+  by itself when the EAT date/settings/send times change, and shows the
+  actual greeting photo, From header, footer and send times. Picking an
+  occasion in the test box overrides until reload. Delivery log refreshes
+  automatically every minute.
+- **Term dates — one email only:** on a term opening/closing day the system
+  sends exactly ONE email + ONE portal notice per recipient (junior/senior
+  merged when same date; dedupe key `term-<term>-<opens|closes>-<date>`,
+  slot 1), at the first send time. Never twice daily, never force-resent
+  by "Send today's wishes now". Toggle in Settings (`termDateNotices`).
