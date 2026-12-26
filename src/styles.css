@@ -2589,3 +2589,37 @@ html[data-tab-pattern="print"] .tab-bg-pattern,html[data-tab-pattern="check"] .t
 html[data-portal-motion="reduced"] .tab-bg-flow-row{animation:none;transform:translate3d(-50%,14vh,0)}
 html[data-portal-motion="reduced"] .tab-bg-flow-row-sub{transform:translate3d(-50%,62vh,0)}
 @media print{.tab-bg-layer,.tab-skeleton-instant{display:none!important}}
+
+/* Text visibility over colour (Ian 2026-12-26): colour was blocking letters.
+   Root cause: tab layer z65 + holiday layer z70 sat ABOVE cards/drawer.
+   Now both scenes sit BEHIND content (z0/z1), content/header above (z2),
+   drawer z50 untouched. Related scene stays strong at edges/headline;
+   centre is light/clear, cards opaque, text dark high-contrast. */
+.tab-bg-layer{z-index:0}
+.holiday-bg{z-index:1}
+.portal-page-content{position:relative;z-index:2}
+.tab-bg-layer{background:
+ radial-gradient(ellipse 72% 62% at 50% 46%,rgba(246,242,233,.94),rgba(246,242,233,.55) 58%,transparent 78%),
+ radial-gradient(ellipse at 0% 0%,color-mix(in srgb,var(--tab-bg-a,#19c4e7) 68%,transparent),transparent 54%),
+ radial-gradient(ellipse at 100% 0%,color-mix(in srgb,var(--tab-bg-b,#d852cf) 62%,transparent),transparent 52%),
+ radial-gradient(ellipse at 50% 112%,color-mix(in srgb,var(--tab-bg-c,#f4ba55) 58%,transparent),transparent 56%),
+ linear-gradient(180deg,color-mix(in srgb,var(--tab-bg-a,#19c4e7) 34%,transparent),transparent 22%,transparent 78%,color-mix(in srgb,var(--tab-bg-b,#d852cf) 30%,transparent))}
+.tab-bg-pattern{opacity:.09}
+.tab-bg-flow-row{opacity:.18}
+.tab-bg-flow-row-sub{opacity:.13}
+.tab-bg-motif{opacity:.22}
+.holiday-bg-flow-row{opacity:.1}
+.holiday-bg-flow-row-sub{opacity:.08}
+.holiday-bg-corner{opacity:.18}
+.portal-page-content :is(article,section,div,form)[class~="bg-card"]{background-color:#fffdf8;color:#1c1915}
+.portal-page-content .text-muted{color:#4f463c}
+.portal-page-content :is(p,li,td,th,label,span){text-shadow:none}
+@media (max-width:640px){
+.tab-bg-flow-row{opacity:.16}
+.tab-bg-flow-row-sub{opacity:.11}
+.tab-bg-motif{opacity:.18}
+.tab-bg-pattern{opacity:.07}
+.holiday-bg-flow-row{opacity:.07}
+.holiday-bg-flow-row-sub{opacity:.05}
+.portal-page-content{padding-bottom:5.5rem}
+}
