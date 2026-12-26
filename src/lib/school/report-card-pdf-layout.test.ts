@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { jsPDF } from "jspdf";
-import { REPORT_CARD_TEACHER_INITIALS_COLUMN_WIDTH_MM } from "./report-card-pdf-layout.ts";
+import { REPORT_CARD_SPEC, REPORT_CARD_TEACHER_INITIALS_COLUMN_WIDTH_MM } from "./report-card-pdf-layout.ts";
 import { reportCardPdfMessages } from "./report-card-pdf-messages.ts";
 import { DEFAULT_REPORT_CARD_COLORS, defaultReportLevelColors, normalizeReportCardColor, reportCardColors, reportLevelColor, reportLevelColorMap, reportMarkSegments } from "./report-card-presentation.ts";
 
@@ -112,4 +112,20 @@ test("shared report-card spec pins page geometry and column widths", async () =>
   const ranked = reportCardColumns(["CAT 1"], true, true);
   assert.deepEqual(ranked.headers, ["SUBJECT", "CAT 1", "AVG", "POINTS", "LEVEL", "POS", "REMARKS", "TEACHER INITIALS"]);
   assert.equal(ranked.widths.reduce((a, b) => a + b, 0), 281);
+});
+
+test("QR caption under the downloaded report QR code reads SCAN & OPEN REPORT and fits", () => {
+  assert.equal(REPORT_CARD_SPEC.qrCaption, "SCAN & OPEN REPORT");
+  const doc = new jsPDF({ unit: "mm", format: "a4" });
+  doc.setFont("helvetica", "bold");
+  let size = 5.4;
+  doc.setFontSize(size);
+  while (size > 3.8 && doc.getTextWidth(REPORT_CARD_SPEC.qrCaption) > REPORT_CARD_SPEC.qr.size + 2) {
+    size -= 0.2;
+    doc.setFontSize(size);
+  }
+  assert.ok(doc.getTextWidth(REPORT_CARD_SPEC.qrCaption) <= REPORT_CARD_SPEC.qr.size + 2);
+  // Caption baseline sits below the QR and above the subject table.
+  const captionY = REPORT_CARD_SPEC.qr.y + REPORT_CARD_SPEC.qr.size + 3;
+  assert.ok(captionY < REPORT_CARD_SPEC.table.y);
 });

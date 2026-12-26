@@ -34,9 +34,9 @@ export type ActorUserRow = {
   must_change_password: boolean;
 };
 
-export function asRole(value: string): Role {
+export function asRole(value: string): Role | null {
   if (value === "super_admin" || value === "admin" || value === "teacher" || value === "parent" || value === "student") return value;
-  return "teacher";
+  return null; // unknown stored role fails closed, never teacher
 }
 
 /**
@@ -46,13 +46,13 @@ export function asRole(value: string): Role {
  * call this without a session version; web cookie auth passes it.
  */
 export function actorFromUserRow(row: ActorUserRow | undefined | null, sessionVersion?: number): Me | null {
-  if (!row || !row.active) return null;
+  if (!row || !row.active || !asRole(row.role)) return null;
   if (sessionVersion !== undefined && Number(row.session_version) !== Number(sessionVersion)) return null;
   return {
     id: row.id,
     email: row.email,
     fullName: row.full_name,
-    role: asRole(row.role),
+    role: asRole(row.role) as Role,
     mustChangePassword: Boolean(row.must_change_password),
     learnerId: row.learner_id,
     active: row.active,

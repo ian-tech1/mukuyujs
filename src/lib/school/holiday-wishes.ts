@@ -1,5 +1,5 @@
 import { emailFooter, resolveSchoolName, DEFAULT_SCHOOL_MOTTO } from "./email-footer.ts";
-import { termEventsForYear, termEventsOn, termPeriodsForYear, termYear, formatTermDate, TERM_LEVEL_LABEL } from "./term-dates.ts";
+import { termEventsForYear, termEventsOn, termPeriodsForYear, termYear, formatTermDate, TERM_LEVEL_LABEL, type TermDateOverrides } from "./term-dates.ts";
 export const SYSTEM_SENDER_ID="system-automatic-notifications";
 export const SYSTEM_SENDER_NAME="SYSTEM AUTOMATIC NOTIFICATIONS";
 export type HolidayOccasion={key:string;name:string;month:number;day:number;emoji:string;headline:string;message:string;colors:[string,string]};
@@ -105,10 +105,10 @@ export function previewHolidayGreeting(occasion:HolidayOccasion,name="Ian Muhand
  * on the same date merge into a single notice; the dedupe key carries the
  * exact date so a different closing date per level still gets its one. */
 export type TermNotice={key:string;dateISO:string;title:string;headline:string;body:string};
-export function termNoticesOn(dateISO:string,school?:string|null,motto?:string|null):TermNotice[]{
+export function termNoticesOn(dateISO:string,school?:string|null,motto?:string|null,overrides?:TermDateOverrides|null):TermNotice[]{
  const schoolName=resolveSchoolName(school);const mottoText=(motto??"").trim()||DEFAULT_SCHOOL_MOTTO;
  const groups=new Map<string,{label:string;periods:string[]}>();
- for(const e of termEventsOn(dateISO)){if(e.period.kind!=="term")continue;
+ for(const e of termEventsOn(dateISO,overrides)){if(e.period.kind!=="term")continue;
   const key=`term-${e.period.key}-${e.edge}-${dateISO}`;
   const g=groups.get(key)??{label:`${e.period.label} ${e.edge}`,periods:[]};
   g.periods.push(`${TERM_LEVEL_LABEL[e.period.level]}: ${formatTermDate(e.period.start)} to ${formatTermDate(e.period.end)} (${e.period.duration})`);
@@ -146,7 +146,7 @@ const icsEscape=(v:string)=>v.replace(/\\/g,"\\\\").replace(/;/g,"\\;").replace(
 const icsDate=(iso:string)=>iso.replaceAll("-","");
 function icsNextDay(iso:string){const d=new Date(iso+"T12:00:00Z");d.setUTCDate(d.getUTCDate()+1);return icsDate(d.toISOString().slice(0,10));}
 /** Downloadable .ics for a whole year — imports into Google/Apple/Outlook/phone calendars. */
-export function buildHolidayCalendarIcs(year:number,school?:string|null,custom:HolidayOccasion[]=[],times?:HolidaySendTimes){const t=normalizeSendTimes(times);
+export function buildHolidayCalendarIcs(year:number,school?:string|null,custom:HolidayOccasion[]=[],times?:HolidaySendTimes,overrides?:TermDateOverrides|null){const t=normalizeSendTimes(times);
  const schoolName=resolveSchoolName(school);
  const lines=["BEGIN:VCALENDAR","VERSION:2.0",`PRODID:-//${icsEscape(schoolName)}//Holidays//EN`,"CALSCALE:GREGORIAN","METHOD:PUBLISH",`X-WR-CALNAME:${icsEscape(schoolName)} Holidays ${year}`,"X-WR-TIMEZONE:Africa/Nairobi"];
  for(const o of occasionsForYear(year,custom).slice().sort((a,b)=>a.month-b.month||a.day-b.day)){
@@ -156,7 +156,7 @@ export function buildHolidayCalendarIcs(year:number,school?:string|null,custom:H
    `SUMMARY:${icsEscape(`${o.emoji} ${o.name} — ${schoolName}`)}`,
    `DESCRIPTION:${icsEscape(`${o.headline} ${o.message} Wishes are sent automatically at ${t.slot1} and ${t.slot2} East African Time (Africa/Nairobi) from ${SYSTEM_SENDER_NAME}. https://mukuyujs.schoolportal.eu.cc`)}`,
    "TRANSP:TRANSPARENT","END:VEVENT");}
- for(const e of termEventsForYear(year)){
+ for(const e of termEventsForYear(year,overrides)){
   lines.push("BEGIN:VEVENT",`UID:term-${e.period.level}-${e.period.key}-${e.edge}-${year}@mukuyujs.schoolportal.eu.cc`,`DTSTAMP:${year}0101T000000Z`,
    `DTSTART;VALUE=DATE:${icsDate(e.dateISO)}`,`DTEND;VALUE=DATE:${icsNextDay(e.dateISO)}`,
    `SUMMARY:${icsEscape(`${e.label} — ${schoolName}`)}`,
@@ -165,11 +165,11 @@ export function buildHolidayCalendarIcs(year:number,school?:string|null,custom:H
  lines.push("END:VCALENDAR");
  return lines.join("\r\n")+"\r\n";}
 /** Downloadable CSV (opens in Excel/Sheets) with EVERY date of the year. */
-export function buildHolidayCalendarCsv(year:number,school?:string|null,custom:HolidayOccasion[]=[]){
+export function buildHolidayCalendarCsv(year:number,school?:string|null,custom:HolidayOccasion[]=[],overrides?:TermDateOverrides|null){
  const schoolName=resolveSchoolName(school);
  const cell=(v:string)=>`"${v.replaceAll('"','""')}"`;
  const rows=[["Date","Day","Holiday","Greeting","School term dates","School","Portal"].map(cell).join(",")];
- const termByIso=new Map<string,string[]>();for(const e of termEventsForYear(year))termByIso.set(e.dateISO,[...(termByIso.get(e.dateISO)??[]),e.label]);
+ const termByIso=new Map<string,string[]>();for(const e of termEventsForYear(year,overrides))termByIso.set(e.dateISO,[...(termByIso.get(e.dateISO)??[]),e.label]);
  const byIso=new Map(occasionsForYear(year,custom).map(o=>[`${year}-${String(o.month).padStart(2,"0")}-${String(o.day).padStart(2,"0")}`,o]));
  for(let t=Date.UTC(year,0,1);t<Date.UTC(year+1,0,1);t+=86400000){
   const iso=new Date(t).toISOString().slice(0,10);const o=byIso.get(iso);
@@ -178,9 +178,9 @@ export function buildHolidayCalendarCsv(year:number,school?:string|null,custom:H
  return rows.join("\r\n")+"\r\n";}
 const htmlEscape=(v:string)=>v.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 /** Kenya term-dates tables (junior + senior) for the print page. */
-function termSection(year:number){
- const ty=termYear(year);if(!ty)return "";
- const table=(level:"junior"|"senior"|"all")=>{const rows=(level==="all"?termPeriodsForYear(year):termPeriodsForYear(year,level)).map(p=>`<tr><td>${p.emoji} <strong>${htmlEscape(p.label)}</strong></td><td>${p.start}</td><td>${p.end}</td><td>${htmlEscape(p.duration)}</td></tr>`).join("");
+function termSection(year:number,overrides?:TermDateOverrides|null){
+ const ty=termYear(year,overrides);if(!ty)return "";
+ const table=(level:"junior"|"senior"|"all")=>{const rows=(level==="all"?termPeriodsForYear(year,undefined,overrides):termPeriodsForYear(year,level,overrides)).map(p=>`<tr><td>${p.emoji} <strong>${htmlEscape(p.label)}</strong></td><td>${p.start}</td><td>${p.end}</td><td>${htmlEscape(p.duration)}</td></tr>`).join("");
   return `<section><h2>${htmlEscape(TERM_LEVEL_LABEL[level])}</h2><table class="terms"><thead><tr><th>Period</th><th>Opens / starts</th><th>Closes / ends</th><th>Duration</th></tr></thead><tbody>${rows}</tbody></table></section>`;};
  const unified=ty.periods.every(p=>p.level==="all"||p.kind==="assessment"||p.kind==="exam");
  return `<h2 style="text-align:center;color:#7f1d1d;margin:22px 0 4px">🏫 Kenya school term dates ${year}</h2><p style="text-align:center;color:#555;margin:0 0 12px">${htmlEscape(ty.source)}</p><div class="grid">${unified?table("all"):table("junior")+table("senior")}</div>`;}
@@ -188,11 +188,11 @@ function termSection(year:number){
 export type CalendarMonthsPerPage=2|4;
 export function calendarPageLayout(monthsPerPage:CalendarMonthsPerPage){return monthsPerPage===4?{monthsPerPage,columns:2,rows:2,pages:3,orientation:"landscape" as const}:{monthsPerPage,columns:1,rows:2,pages:6,orientation:"portrait" as const};}
 /** Colourful printable calendar with EVERY date (Print tab / PDF source), compressed to 2 or 4 months per page. */
-export function buildHolidayCalendarPrintHtml(year:number,school?:string|null,motto?:string|null,custom:HolidayOccasion[]=[],monthsPerPage:CalendarMonthsPerPage=4,times?:HolidaySendTimes){const t=normalizeSendTimes(times);
+export function buildHolidayCalendarPrintHtml(year:number,school?:string|null,motto?:string|null,custom:HolidayOccasion[]=[],monthsPerPage:CalendarMonthsPerPage=4,times?:HolidaySendTimes,overrides?:TermDateOverrides|null){const t=normalizeSendTimes(times);
  const schoolName=resolveSchoolName(school);const mottoText=(motto??"").trim()||DEFAULT_SCHOOL_MOTTO;
  const monthSections=CALENDAR_MONTH_NAMES.map((name,i)=>{
   const items=occasionsInMonth(year,i+1,custom);const byDay=new Map(items.map(({occasion:o})=>[o.day,o]));
-  const termItems=termEventsForYear(year).filter(e=>e.dateISO.startsWith(`${year}-${String(i+1).padStart(2,"0")}-`));
+  const termItems=termEventsForYear(year,overrides).filter(e=>e.dateISO.startsWith(`${year}-${String(i+1).padStart(2,"0")}-`));
   const termByDay=new Map<number,string[]>();for(const e of termItems){const d=Number(e.dateISO.slice(8));termByDay.set(d,[...(termByDay.get(d)??[]),e.label]);}
   const first=new Date(Date.UTC(year,i,1)).getUTCDay();const dim=new Date(Date.UTC(year,i+1,0)).getUTCDate();
   const cells=[...Array.from({length:first},()=>`<td class="empty"></td>`),
@@ -207,7 +207,7 @@ export function buildHolidayCalendarPrintHtml(year:number,school?:string|null,mo
  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${htmlEscape(schoolName)} — Calendar ${year}</title>
 <style>body{font-family:Georgia,serif;margin:32px;color:#172554}header{text-align:center;background:linear-gradient(135deg,#0b2a5b,#14532d 55%,#b91c1c);color:#fff;border-radius:16px;padding:24px}h1{margin:0;font-size:28px}header p{margin:6px 0 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-top:20px}.page{display:grid;gap:12px;margin-top:14px;page-break-after:always;break-after:page}.page:last-child{page-break-after:auto;break-after:auto}section{border:2px solid #e5e0d5;border-radius:14px;padding:14px;break-inside:avoid}h2{margin:0 0 10px;color:#7f1d1d}table{width:100%;border-collapse:collapse;text-align:center}th{background:#0b2a5b;color:#fff;padding:4px;border-radius:4px}td{padding:5px 2px;font-weight:bold;border:1px solid #f0ead8}td span{display:block;font-size:11px}td.wknd{background:#fef2f2;color:#b91c1c}td.term{outline:3px solid #c9a227;outline-offset:-3px}td .tl{font-size:9px;color:#7f1d1d;font-weight:bold}td.empty{background:#faf8f2}table.terms td{text-align:left;font-weight:normal}table.terms th{text-align:left}ul{list-style:none;margin:10px 0 0;padding:0}li{padding:6px 0;border-bottom:1px dashed #e5e0d5}.d{display:inline-block;min-width:26px;text-align:center;color:#fff;font-weight:bold;border-radius:8px;padding:2px 4px;margin-right:6px}small{color:#666}.none{color:#888}footer{text-align:center;margin-top:24px;color:#444}@media print{body{margin:8px}header{padding:12px}h1{font-size:20px}section.month{padding:8px}td{padding:2px 1px;font-size:12px}li{padding:2px 0;font-size:11px}}@page{size:A4 ${layout.orientation};margin:8mm}</style></head>
 <body><header><h1>📅 ${htmlEscape(schoolName)}</h1><p><strong>Holidays &amp; Events Calendar ${year}</strong> · ${htmlEscape(mottoText)}</p><p>All dates shown · holidays highlighted · wishes sent automatically twice on each holiday — ${t.slot1} &amp; ${t.slot2} East African Time (Africa/Nairobi)</p></header>
-${termSection(year)}${months}
+${termSection(year,overrides)}${months}
 <footer>—<br><strong>${htmlEscape(schoolName)}</strong><br>https://mukuyujs.schoolportal.eu.cc</footer>
 <script>window.addEventListener("load",()=>setTimeout(()=>window.print(),300))</script></body></html>`;}
 

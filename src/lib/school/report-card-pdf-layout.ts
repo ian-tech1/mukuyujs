@@ -25,6 +25,8 @@ export const REPORT_CARD_SPEC = {
   nameBaselineY: 56,
   identityBaselineY: 62,
   qr: { x: 8, y: 61, size: 22 },
+  /** Caption centred under the QR code on the downloaded report. */
+  qrCaption: "SCAN & OPEN REPORT",
   chart: { x: 188, y: 63, width: 96, height: 23 },
   pathway: { x: 88, y: 62.4, width: 96, height: 18.5, estimateHeight: 25 },
   table: { x: 8, y: 88, width: 281, headerHeight: 6, rowHeight: 6.3 },

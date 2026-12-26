@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { prefetchPdfLibraries, saveBlobDownload, saveTextDownload } from "@/lib/school/download-file";
 import {
   CALENDAR_MONTH_NAMES, buildHolidayCalendarCsv, buildHolidayCalendarIcs,
@@ -9,8 +9,9 @@ import {
 import { resolveSchoolName } from "@/lib/school/email-footer";
 import {
   TERM_LEVEL_LABEL, formatTermDate, termEventsForYear, termEventsInMonth,
-  termEventsOn, termPeriodsForYear, termStatusOn, termYear,
+  termEventsOn, termPeriodsForYear, termStatusOn, termYear, type TermDateOverrides,
 } from "@/lib/school/term-dates";
+import { getTermDateOverrides } from "@/lib/school/api";
 
 // Colourful holidays & events calendar for everyone (super admin, admin,
 // teacher, parent, student): month + year shifting, month/year pickers,
@@ -27,7 +28,12 @@ const MONTH_GRADIENTS = [
 function downloadFile(name: string, content: string, type: string) {
   saveTextDownload(name, content, type);
 }
-export function HolidayCalendar({ schoolName, motto }: { schoolName?: string | null; motto?: string | null }) {
+export function HolidayCalendar({ schoolName, motto, termDateOverrides }: { schoolName?: string | null; motto?: string | null; termDateOverrides?: TermDateOverrides }) {
+  const [fetchedOverrides, setFetchedOverrides] = useState<TermDateOverrides>([]);
+  useEffect(() => { if (termDateOverrides) return; let live = true;
+    getTermDateOverrides().then((rows) => { if (live) setFetchedOverrides(rows); }).catch(() => undefined);
+    return () => { live = false; }; }, [termDateOverrides]);
+  const overrides = termDateOverrides ?? fetchedOverrides;
   const now = new Date(), today = nairobiDateISO(now);
   const [ym, setYm] = useState(today.slice(0, 7));
   const [selected, setSelected] = useState(today);
@@ -56,17 +62,17 @@ export function HolidayCalendar({ schoolName, motto }: { schoolName?: string | n
   const monthHolidays = occasionsInMonth(y, m);
   const counts = holidayCountsByMonth(y);
   const selectedOccasion = occ.find((o) => `${y}-${String(o.month).padStart(2, "0")}-${String(o.day).padStart(2, "0")}` === selected) ?? null;
-  const termInfo = termYear(y);
-  const monthTermEvents = termEventsInMonth(y, m);
+  const termInfo = termYear(y, overrides);
+  const monthTermEvents = termEventsInMonth(y, m, overrides);
   const termByDay = new Map<number, string[]>();
   for (const e of monthTermEvents) termByDay.set(Number(e.dateISO.slice(8)), [...(termByDay.get(Number(e.dateISO.slice(8))) ?? []), e.label]);
-  const selectedTermEvents = termEventsOn(selected);
-  const juniorNow = termStatusOn(today, "junior"), seniorNow = termStatusOn(today, "senior");
+  const selectedTermEvents = termEventsOn(selected, overrides);
+  const juniorNow = termStatusOn(today, "junior", overrides), seniorNow = termStatusOn(today, "senior", overrides);
   const go = (next: string) => { setYm(next); setSelected(`${next}-01`); };
   const navBtn = "rounded-full bg-white/90 px-3 py-1.5 text-sm font-bold text-navy shadow transition hover:bg-white focus:outline-none focus:ring-2 focus:ring-amber-300";
   const dlBtn = "rounded-full px-3 py-1.5 text-sm font-bold text-white shadow transition hover:brightness-110 focus:outline-none focus:ring-2 focus:ring-amber-300";
   const printCalendar = () => {
-    const html = buildHolidayCalendarPrintHtml(downloadYear, name, motto, [], monthsPerPage);
+    const html = buildHolidayCalendarPrintHtml(downloadYear, name, motto, [], monthsPerPage, undefined, overrides);
     const win = window.open("", "_blank");
     if (win) { win.document.write(html); win.document.close(); }
     else downloadFile(`${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-holidays-${downloadYear}.html`, html, "text/html");
@@ -86,7 +92,7 @@ export function HolidayCalendar({ schoolName, motto }: { schoolName?: string | n
     const byIso = new Map(dOcc.map((o) => [`${dy}-${String(o.month).padStart(2, "0")}-${String(o.day).padStart(2, "0")}`, o]));
     const termByIso = new Map<string, string[]>();
     const termByMonth = new Map<number, typeof termEvents>();
-    const termEvents = termEventsForYear(dy);
+    const termEvents = termEventsForYear(dy, overrides);
     for (const e of termEvents) {
       termByIso.set(e.dateISO, [...(termByIso.get(e.dateISO) ?? []), e.label.replace(/^\S+ /, "")]);
       const mm = Number(e.dateISO.slice(5, 7));
@@ -166,7 +172,7 @@ export function HolidayCalendar({ schoolName, motto }: { schoolName?: string | n
       }
       doc.setFontSize(8); doc.text(`${name} · https://mukuyujs.schoolportal.eu.cc`, 105, 288, { align: "center" });
     }
-    const ty = termYear(dy);
+    const ty = termYear(dy, overrides);
     if (ty) {
       doc.addPage("a4", "portrait"); doc.setFillColor(11, 42, 91); doc.rect(0, 0, 210, 22, "F");
       doc.setTextColor(255,255,255); doc.setFontSize(14); doc.text(name, 105, 9, { align: "center" });
@@ -174,7 +180,7 @@ export function HolidayCalendar({ schoolName, motto }: { schoolName?: string | n
       let yy = 30; doc.setTextColor(23, 37, 84); doc.setFont("helvetica", "normal"); doc.setFontSize(8);
       doc.text(doc.splitTextToSize(ty.source, 190), 10, yy); yy += 12;
       for (const level of ["junior", "senior"] as const) {
-        const periods = termPeriodsForYear(dy, level); if (!periods.length) continue;
+        const periods = termPeriodsForYear(dy, level, overrides); if (!periods.length) continue;
         doc.setFillColor(11, 42, 91); doc.rect(10, yy - 5, 190, 8, "F"); doc.setTextColor(255,255,255); doc.setFont("helvetica", "bold"); doc.setFontSize(10);
         doc.text(TERM_LEVEL_LABEL[level], 12, yy + 0.5); yy += 8; doc.setTextColor(23,37,84); doc.setFontSize(9);
         for (const p of periods) { doc.setFont("helvetica", p.kind === "term" ? "bold" : "normal"); doc.text(`${p.label}: ${formatTermDate(p.start)} to ${formatTermDate(p.end)} (${p.duration})`, 12, yy); yy += 6; }
@@ -229,8 +235,8 @@ export function HolidayCalendar({ schoolName, motto }: { schoolName?: string | n
             <label className="text-sm font-bold text-amber-200">Months per page <select aria-label="Months per page" className="rounded-full bg-white px-2 py-1 font-bold text-navy" value={monthsPerPage} onChange={(e) => setMonthsPerPage(Number(e.target.value) as CalendarMonthsPerPage)}><option value={4}>4 per page (3 pages)</option><option value={2}>2 per page (6 pages)</option></select></label>
             <span className="text-sm font-bold text-amber-200">⬇ Download {downloadYear} calendar (all dates + 🏫 term dates):</span>
             <button type="button" className={dlBtn} style={{ background: "#b91c1c" }} onClick={downloadPdf} onPointerEnter={() => prefetchPdfLibraries()} onFocus={() => prefetchPdfLibraries()} disabled={pdfBusy}>{pdfBusy ? "⏳ Preparing PDF…" : "📄 Download PDF"}</button>
-            <button type="button" className={dlBtn} style={{ background: "#14532d" }} onClick={() => downloadFile(`${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-holidays-${downloadYear}.ics`, cachedText(`ics|${downloadYear}|${name}`, () => buildHolidayCalendarIcs(downloadYear, name)), "text/calendar")}>📱 Phone / Google (.ics)</button>
-            <button type="button" className={dlBtn} style={{ background: "#0b2a5b" }} onClick={() => downloadFile(`${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-calendar-${downloadYear}.csv`, cachedText(`csv|${downloadYear}|${name}`, () => buildHolidayCalendarCsv(downloadYear, name)), "text/csv")}>📊 Excel all dates (.csv)</button>
+            <button type="button" className={dlBtn} style={{ background: "#14532d" }} onClick={() => downloadFile(`${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-holidays-${downloadYear}.ics`, cachedText(`ics|${downloadYear}|${name}|${overrides.length}`, () => buildHolidayCalendarIcs(downloadYear, name, [], undefined, overrides)), "text/calendar")}>📱 Phone / Google (.ics)</button>
+            <button type="button" className={dlBtn} style={{ background: "#0b2a5b" }} onClick={() => downloadFile(`${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-calendar-${downloadYear}.csv`, cachedText(`csv|${downloadYear}|${name}|${overrides.length}`, () => buildHolidayCalendarCsv(downloadYear, name, [], overrides)), "text/csv")}>📊 Excel all dates (.csv)</button>
           </div>
         ) : (
           <div className="mt-2 flex flex-wrap items-center justify-center gap-2" aria-label="Print calendar">
@@ -363,7 +369,7 @@ export function HolidayCalendar({ schoolName, motto }: { schoolName?: string | n
                   <table className="w-full text-left text-sm">
                     <thead><tr className="bg-amber-100 text-navy"><th className="px-3 py-1.5">Period</th><th className="px-3 py-1.5">Opens</th><th className="px-3 py-1.5">Closes</th><th className="px-3 py-1.5">Length</th></tr></thead>
                     <tbody>
-                      {termPeriodsForYear(y, level).map((p) => (
+                      {termPeriodsForYear(y, level, overrides).map((p) => (
                         <tr key={p.level + p.key} className={p.kind === "term" ? "bg-emerald-50 font-bold text-navy" : "text-navy"}>
                           <td className="px-3 py-1.5">{p.emoji} {p.label}</td><td className="px-3 py-1.5">{formatTermDate(p.start)}</td><td className="px-3 py-1.5">{formatTermDate(p.end)}</td><td className="px-3 py-1.5">{p.duration}</td>
                         </tr>

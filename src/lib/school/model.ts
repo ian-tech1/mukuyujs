@@ -1,6 +1,7 @@
 import type { RoleAccessPolicy } from "./role-access.ts";
 import { canActorAccess } from "./role-access.ts";
 import type { PathwayEstimate } from "./pathway-estimates";
+import type { TermDateOverrides } from "./term-dates.ts";
 export { reportLink } from "./report-link.ts";
 
 export type Role = "super_admin" | "admin" | "teacher" | "parent" | "student";
@@ -338,6 +339,7 @@ export type Workspace = {
   termAssessments: TermAssessment[];
   markControls: MarkControl[];
   calendars: TermDate[];
+  termDateOverrides: TermDateOverrides;
   learners: Learner[];
   placements: Placement[];
   marks: Mark[];

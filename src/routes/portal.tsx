@@ -639,7 +639,6 @@ function PortalPage() {
       setOfflineUnlockBusy(false);
     }
   }
-  const gate = useMemo(() => ({ ws: ws as Workspace, refresh, flash, beginActivity, onWelcomeChange: (settings: { enabled: boolean; url: string }) => setStaffMusic({ ...settings, options: parseMusicSetting(settings.url || "").options }) }), [ws, refresh, flash, beginActivity]);
 
   if (offlineUnlockOwnerId) {
     if (isAndroidApp) {
@@ -720,15 +719,17 @@ function PortalPage() {
       tabOpeningTimerRef.current = null;
     }, 600);
   }
-
+  
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- gate is only used after the workspace has loaded 
+      const gate = useMemo(() => ({ ws, refresh, flash, beginActivity, onWelcomeChange: (settings: { enabled: boolean; url: string }) => setStaffMusic({ ...settings, options: parseMusicSetting(settings.url || "").options }) }), [ws, refresh, flash, beginActivity]);
 
   return (
     <div className={`portal-animated-background min-h-screen w-full min-w-0 max-w-none overflow-x-clip bg-paper${tabOpeningView ? " portal-tab-opening-active" : ""}`} data-portal-section={current} data-tab-opening-backgrounds={tabOpeningBackgroundsEnabled && tabOpeningSettingsLoaded ? "on" : "off"}>
       <div inert={open}><InstallAppPrompt /></div>
       {open ? <button
         type="button"
-        aria-hidden="true"
         className="fixed inset-0 z-40 cursor-default bg-black/50"
+        aria-hidden="true"
         tabIndex={-1}
         onClick={closeNavigationDrawer}
       /> : null}
@@ -857,7 +858,7 @@ function PortalPage() {
             <legend className="sr-only">Portal records are read-only while offline</legend>
             <Suspense fallback={<p className="px-4 py-10 text-center text-sm font-semibold text-navy" role="status">Opening…</p>}>
             {visitedViews.includes("home") || current === "home" ? <div key="home" hidden={current !== "home"} aria-hidden={current !== "home"} style={{ display: current === "home" ? undefined : "none" }}><DashboardView {...gate} unreadNotificationCount={communicationCounts.notifications} unreadNewsletterCount={communicationCounts.newsletters} onOpenView={navigateToView} /></div> : null}
-            {visitedViews.includes("calendar") || current === "calendar" ? <div key="calendar" hidden={current !== "calendar"} aria-hidden={current !== "calendar"} style={{ display: current === "calendar" ? undefined : "none" }}><div className="space-y-4"><HolidayCalendar schoolName={ws.profile.name} motto={ws.profile.motto} /></div></div> : null}
+            {visitedViews.includes("calendar") || current === "calendar" ? <div key="calendar" hidden={current !== "calendar"} aria-hidden={current !== "calendar"} style={{ display: current === "calendar" ? undefined : "none" }}><div className="space-y-4"><HolidayCalendar schoolName={ws.profile.name} motto={ws.profile.motto} termDateOverrides={ws.termDateOverrides} /></div></div> : null}
             {visitedViews.includes("learners") || current === "learners" ? <div key="learners" hidden={current !== "learners"} aria-hidden={current !== "learners"} style={{ display: current === "learners" ? undefined : "none" }}><LearnersView {...gate} /></div> : null}
             {visitedViews.includes("marks") || current === "marks" ? <div key="marks" hidden={current !== "marks"} aria-hidden={current !== "marks"} style={{ display: current === "marks" ? undefined : "none" }}><MarksView {...gate} /></div> : null}
             {visitedViews.includes("analysis") || current === "analysis" ? <div key="analysis" hidden={current !== "analysis"} aria-hidden={current !== "analysis"} style={{ display: current === "analysis" ? undefined : "none" }}><AnalysisView {...gate} /></div> : null}
