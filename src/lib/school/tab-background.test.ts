@@ -97,9 +97,22 @@ test("tab scene CSS is strong, persistent, phone-light and print-hidden", async 
     ".tab-bg-paused", "@media print{.tab-bg-layer", "prefers-reduced-motion:reduce"])
     assert.ok(css.includes(needle), needle);
   // Headline rows clearly stronger than the old faint holiday phone rows.
-  assert.ok(css.includes("opacity:.28"), "phone headline opacity");
+  assert.ok(css.includes("opacity:.16"), "phone headline behind text");
   const ts = await readFile(new URL("./tab-background.ts", import.meta.url), "utf8");
   assert.ok(ts.includes('"pointerdown"'), "instant on tap");
   assert.ok(ts.includes("applyFromUrl"), "direct load shows tab scene");
   assert.ok(!ts.includes("opacity: 0.55"), "no faint fade-in");
+});
+
+test("colour never blocks letters: scenes behind opaque content", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const css = await readFile(new URL("../../styles.css", import.meta.url), "utf8");
+  for (const needle of [".tab-bg-layer{z-index:0}", ".holiday-bg{z-index:1}",
+    ".portal-page-content{position:relative;z-index:2}",
+    "rgba(246,242,233,.94)", "background-color:#fffdf8", ".text-muted{color:#4f463c}"])
+    assert.ok(css.includes(needle), needle);
+  // Contrast: ink #1c1915 and muted #4f463c on card #fffdf8 both > 7:1.
+  const lum=(h:string)=>{const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:((v+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2]};
+  for (const fg of ["#1c1915","#4f463c","#0e2a4a"])
+    assert.ok((lum("#fffdf8")+.05)/(lum(fg)+.05) > 7, fg);
 });
