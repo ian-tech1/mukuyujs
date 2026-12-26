@@ -25,6 +25,21 @@ type ServiceData = {
   assignments:Array<{userId:string;kind:string;gradeId:string|null;streamId:string|null;subjectId:string|null}>;
   canManage:boolean; canReviewLeave:boolean; canViewAudit:boolean; canViewSensitive:boolean;
 };
+// In-memory stale-while-revalidate cache: returning to School Services
+// (or remounting after keep-alive eviction) renders instantly from the
+// last load for this account+date while fresh data loads behind it.
+const servicesCache = new Map<string, ServiceData>();
+const servicesInFlight = new Map<string, Promise<ServiceData>>();
+function fetchSchoolServices(userId: string, date: string): Promise<ServiceData> {
+  const key = `${userId}:${date}`;
+  const pending = servicesInFlight.get(key);
+  if (pending) return pending;
+  const request = (getSchoolServices({ data: { date } }) as Promise<ServiceData>)
+    .then((result) => { servicesCache.set(key, result); return result; })
+    .finally(() => servicesInFlight.delete(key));
+  servicesInFlight.set(key, request);
+  return request;
+}
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
 const input = inputClass;
 
@@ -103,20 +118,27 @@ export function SchoolServicesView({ ws, refresh, flash, beginActivity }: Gate) 
 
   useEffect(() => {
     let active = true;
-    const finish = beginActivity?.("Loading School Services…");
+    // No full-screen "Opening" splash for merely opening this tab: it
+    // covered the page for several seconds while ~17 server queries ran.
+    // Render cache instantly (memory, then native snapshot), refresh behind.
     setLoadError("");
-    getSchoolServices({ data: { date } }).then((result) => {
-      const serviceData = result as unknown as ServiceData;
+    const memoryCached = servicesCache.get(`${ws.me.id}:${date}`);
+    if (memoryCached) { setData(memoryCached); setUsingOfflineCache(false); }
+    else {
+      const nativeCached = readServiceCache();
+      if (nativeCached) { setData(nativeCached); setUsingOfflineCache(true); }
+    }
+    fetchSchoolServices(ws.me.id, date).then((serviceData) => {
       saveServiceCache(serviceData);
       if (active) { setData(serviceData); setUsingOfflineCache(false); }
     }).catch((error) => {
-      const cached = readServiceCache();
+      const cached = servicesCache.get(`${ws.me.id}:${date}`) ?? readServiceCache();
       if (active && cached) {
-        setData(cached); setUsingOfflineCache(true); setLoadError("");
+        setData(cached); setUsingOfflineCache(!servicesCache.has(`${ws.me.id}:${date}`)); setLoadError("");
       } else if (active) { setData(null); setLoadError(errText(error)); }
-    }).finally(() => finish?.("School Services ready."));
+    });
     return () => { active = false; };
-  }, [beginActivity, date, retry, ws.me.id]);
+  }, [date, retry, ws.me.id]);
 
   const service = data;
   const learners = service?.learners ?? [];
@@ -143,7 +165,8 @@ export function SchoolServicesView({ ws, refresh, flash, beginActivity }: Gate) 
   const subjects = service?.subjects ?? ws.subjects;
 
   async function reload() {
-    const next = await getSchoolServices({ data: { date } }) as unknown as ServiceData;
+    servicesCache.delete(`${ws.me.id}:${date}`);
+    const next = await fetchSchoolServices(ws.me.id, date);
     saveServiceCache(next);
     setData(next);
     setUsingOfflineCache(false);
@@ -170,7 +193,7 @@ export function SchoolServicesView({ ws, refresh, flash, beginActivity }: Gate) 
   }
 
   if (loadError) return <div className="rounded-2xl border border-bad/30 bg-card p-8 text-sm"><h1 className="font-serif text-2xl text-navy">School Services</h1><p className="mt-2 text-bad">{loadError}</p><button className={btnClass + " mt-4"} type="button" onClick={() => setRetry((count) => count + 1)}>Try again</button></div>;
-  if (!service) return <div className="rounded-2xl border border-line bg-card p-8 text-sm text-muted">Loading School Services…</div>;
+  if (!service) return <div className="space-y-4" role="status" aria-label="Loading School Services"><header className="rounded-3xl bg-gradient-to-br from-navy via-[#1b4774] to-[#2e7182] p-6 text-white shadow-card sm:p-8"><p className="text-xs font-semibold uppercase tracking-[0.22em] text-brass-soft">School office · connected workflows</p><h1 className="mt-2 font-serif text-3xl sm:text-4xl">School Services</h1><p className="mt-2 text-sm text-white/80">Loading attendance, homework and family engagement…</p></header><div className="grid gap-3 sm:grid-cols-2">{[0,1,2,3].map((i) => <div key={i} className="h-28 animate-pulse rounded-2xl border border-line bg-card" />)}</div></div>;
   return <fieldset disabled={usingOfflineCache && !draftsPersisted} className="min-w-0 space-y-6 border-0 p-0 pb-12">
     <header className="school-services-hero rounded-3xl bg-gradient-to-br from-navy via-[#1b4774] to-[#2e7182] p-6 text-white shadow-card sm:p-8">
       <p className="text-xs font-semibold uppercase tracking-[0.22em] text-brass-soft">School office · connected workflows</p>

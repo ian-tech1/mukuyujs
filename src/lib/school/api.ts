@@ -5632,22 +5632,31 @@ export const getSchoolServices = createServerFn({ method: "GET" })
     const me = await requireActor();
     const sql = await getSql();
     const date = /^\d{4}-\d{2}-\d{2}$/.test(data.date ?? "") ? data.date! : new Date().toISOString().slice(0, 10);
-    const assignments = await serviceAssignments(sql, me);
-    const familyIds = await linkedFamilyLearnerIds(sql, me);
-    const classStreams = await sql<{id:string;gradeId:string;gradeName:string;name:string}>`select s.id,s.grade_id as "gradeId",g.name as "gradeName",s.name from streams s join grades g on g.id=s.grade_id order by g.level,s.sort`;
+    // Parallel batches: this handler previously ran ~17 queries strictly
+    // sequentially, so School Services took several seconds to open.
+    const [assignments, familyIds, classStreams, learnerRows, allEvents, allTasks, attendanceRows, meetingAll, absenceRows, years, terms, subjects] = await Promise.all([
+      serviceAssignments(sql, me),
+      linkedFamilyLearnerIds(sql, me),
+      sql<{id:string;gradeId:string;gradeName:string;name:string}>`select s.id,s.grade_id as "gradeId",g.name as "gradeName",s.name from streams s join grades g on g.id=s.grade_id order by g.level,s.sort`,
+      sql<{id:string;fullName:string;roll:number;gradeId:string;streamId:string;gender:string;admissionNumber:string|null}>`select id, full_name as "fullName", roll, grade_id as "gradeId", stream_id as "streamId", gender, admission_number as "admissionNumber" from learners where status = 'active' order by grade_id, stream_id, roll`,
+      sql<{id:string;title:string;eventDate:string;audience:string;venue:string;details:string}>`select id, title, event_date::text as "eventDate", audience, venue, details from school_events where event_date >= current_date - interval '30 days' order by event_date limit 200`,
+      sql<{id:string;title:string;instructions:string;subjectId:string;gradeId:string;streamId:string|null;yearId:string;termId:string;dueDate:string;assignedBy:string|null}>`select id,title,instructions,subject_id as "subjectId",grade_id as "gradeId",stream_id as "streamId",year_id as "yearId",term_id as "termId",due_date::text as "dueDate",assigned_by as "assignedBy" from homework_tasks order by due_date`,
+      sql<{id:string;learnerId:string;attendanceDate:string;yearId:string;termId:string;gradeId:string;streamId:string;status:string;note:string}>`select id, learner_id as "learnerId", attendance_date::text as "attendanceDate", year_id as "yearId", term_id as "termId", grade_id as "gradeId", stream_id as "streamId", status, note from daily_attendance where attendance_date = ${date}::date`,
+      sql<{id:string;learnerId:string;parentUserId:string;topic:string;preferredMethod:string;preferredDate:string|null;status:string;staffResponse:string;createdAt:string}>`select id, learner_id as "learnerId", parent_user_id as "parentUserId", topic, preferred_method as "preferredMethod", preferred_date::text as "preferredDate", status, staff_response as "staffResponse", created_at::text as "createdAt" from parent_meeting_requests order by created_at desc limit 300`,
+      sql<{id:string;requesterId:string;requesterName:string;startDate:string;endDate:string;category:string;note:string;status:string;reviewNote:string;createdAt:string}>`select a.id, a.requester_id as "requesterId", u.full_name as "requesterName", a.start_date::text as "startDate", a.end_date::text as "endDate", a.category, a.note, a.status, a.review_note as "reviewNote", a.created_at::text as "createdAt" from staff_absence_requests a join users u on u.id = a.requester_id order by a.created_at desc limit 300`,
+      sql<{id:string;name:string}>`select id,name from academic_years order by sort`,
+      sql<{id:string;name:string}>`select id,name from terms order by sort`,
+      sql<{id:string;name:string}>`select id,name from subjects order by sort`,
+    ]);
     const staffIds = isAdmin(me.role) ? classStreams.map((s) => s.id) : classStreams.filter((s) => canAccessStream(me, assignments, s.id)).map((s) => s.id);
     const visibleStreams = classStreams.filter((stream) => staffIds.includes(stream.id));
-    const learnerRows = await sql<{id:string;fullName:string;roll:number;gradeId:string;streamId:string;gender:string;admissionNumber:string|null}>`select id, full_name as "fullName", roll, grade_id as "gradeId", stream_id as "streamId", gender, admission_number as "admissionNumber" from learners where status = 'active' order by grade_id, stream_id, roll`;
     const learners = isAdmin(me.role) ? learnerRows : me.role === "parent" || me.role === "student" ? learnerRows.filter((l) => familyIds.includes(l.id)) : learnerRows.filter((l) => staffIds.includes(l.streamId));
-    const allEvents = await sql<{id:string;title:string;eventDate:string;audience:string;venue:string;details:string}>`select id, title, event_date::text as "eventDate", audience, venue, details from school_events where event_date >= current_date - interval '30 days' order by event_date limit 200`;
     const eventAudience = me.role === "parent" ? ["all","parents"] : me.role === "student" ? ["all","students"] : me.role === "teacher" ? ["all","teachers","staff"] : ["all","staff","teachers","students","parents"];
     const events = allEvents.filter((e) => eventAudience.includes(e.audience));
-    const allTasks = await sql<{id:string;title:string;instructions:string;subjectId:string;gradeId:string;streamId:string|null;yearId:string;termId:string;dueDate:string;assignedBy:string|null}>`select id,title,instructions,subject_id as "subjectId",grade_id as "gradeId",stream_id as "streamId",year_id as "yearId",term_id as "termId",due_date::text as "dueDate",assigned_by as "assignedBy" from homework_tasks order by due_date`;
     const homework = allTasks.filter((t) => isAdmin(me.role) || (me.role === "parent" || me.role === "student" ? learners.some((l) => l.gradeId === t.gradeId && (!t.streamId || l.streamId === t.streamId)) : t.streamId ? canAccessStream(me, assignments, t.streamId, t.subjectId) : assignments.some((a) => a.gradeId === t.gradeId && (a.kind === "class_teacher" || a.kind === "dos" || (a.kind === "subject_teacher" && a.subjectId === t.subjectId)))));
     const progressRows = homework.length ? await sql.query<{taskId:string;learnerId:string;status:string;updatedAt:string}>(`select task_id as "taskId", learner_id as "learnerId", status, updated_at::text as "updatedAt" from homework_progress where task_id = any($1::text[])`, [homework.map((task) => task.id)]) : [];
     const visibleLearnerIds = new Set(learners.map((l) => l.id));
     const homeworkProgress = isAdmin(me.role) || me.role === "teacher" ? progressRows : progressRows.filter((r) => visibleLearnerIds.has(r.learnerId));
-    const attendanceRows = await sql<{id:string;learnerId:string;attendanceDate:string;yearId:string;termId:string;gradeId:string;streamId:string;status:string;note:string}>`select id, learner_id as "learnerId", attendance_date::text as "attendanceDate", year_id as "yearId", term_id as "termId", grade_id as "gradeId", stream_id as "streamId", status, note from daily_attendance where attendance_date = ${date}::date`;
     const attendance = attendanceRows.filter((r) => isAdmin(me.role) || canAccessStream(me, assignments, r.streamId, undefined, true));
     let guardianContacts: Array<{id:string;learnerId:string;name:string;relationship:string;phone:string;email:string;preferredChannel:string;notes:string}> = [];
     let guardianLogs: Array<{id:string;learnerId:string;contactId:string|null;direction:string;method:string;summary:string;followUpDate:string|null;createdAt:string}> = [];
@@ -5655,25 +5664,24 @@ export const getSchoolServices = createServerFn({ method: "GET" })
     let supportEvents: Array<{id:string;learnerId:string;eventDate:string;category:string;summary:string;followUpOwner:string|null;dueDate:string|null;status:string;outcome:string}> = [];
     let audit: Array<{id:string;actorName:string;actorRole:string;action:string;targetType:string;targetId:string;summary:string;createdAt:string}> = [];
     if (isAdmin(me.role) || me.role === "teacher") {
-      const contactRows = await sql<{id:string;learnerId:string;name:string;relationship:string;phone:string;email:string;preferredChannel:string;notes:string}>`select id, learner_id as "learnerId", name, relationship, phone, email, preferred_channel as "preferredChannel", notes from guardian_contacts order by name`;
       const allowedLearner = (learnerId: string) => isAdmin(me.role) || learners.some((l) => l.id === learnerId && canAccessStream(me, assignments, l.streamId, undefined, true));
+      const [contactRows, logs, profiles] = await Promise.all([
+        sql<{id:string;learnerId:string;name:string;relationship:string;phone:string;email:string;preferredChannel:string;notes:string}>`select id, learner_id as "learnerId", name, relationship, phone, email, preferred_channel as "preferredChannel", notes from guardian_contacts order by name`,
+        sql<{id:string;learnerId:string;contactId:string|null;direction:string;method:string;summary:string;followUpDate:string|null;createdAt:string}>`select id, learner_id as "learnerId", contact_id as "contactId", direction, method, summary, follow_up_date::text as "followUpDate", created_at::text as "createdAt" from guardian_contact_log order by created_at desc limit 200`,
+        sql<{learnerId:string;contactName:string;relationship:string;phone:string;criticalNote:string}>`select learner_id as "learnerId", contact_name as "contactName", relationship, phone, critical_note as "criticalNote" from learner_emergency_profiles`,
+      ]);
       guardianContacts = contactRows.filter((r) => allowedLearner(r.learnerId));
-      const logs = await sql<{id:string;learnerId:string;contactId:string|null;direction:string;method:string;summary:string;followUpDate:string|null;createdAt:string}>`select id, learner_id as "learnerId", contact_id as "contactId", direction, method, summary, follow_up_date::text as "followUpDate", created_at::text as "createdAt" from guardian_contact_log order by created_at desc limit 200`;
       guardianLogs = logs.filter((r) => allowedLearner(r.learnerId));
-      const profiles = await sql<{learnerId:string;contactName:string;relationship:string;phone:string;criticalNote:string}>`select learner_id as "learnerId", contact_name as "contactName", relationship, phone, critical_note as "criticalNote" from learner_emergency_profiles`;
       emergencyProfiles = profiles.filter((r) => allowedLearner(r.learnerId));
     }
     if (isPowerful(me)) {
-      supportEvents = await sql<{id:string;learnerId:string;eventDate:string;category:string;summary:string;followUpOwner:string|null;dueDate:string|null;status:string;outcome:string}>`select id, learner_id as "learnerId", event_date::text as "eventDate", category, summary, follow_up_owner as "followUpOwner", due_date::text as "dueDate", status, outcome from learner_support_events order by updated_at desc limit 300`;
-      audit = await sql<{id:string;actorName:string;actorRole:string;action:string;targetType:string;targetId:string;summary:string;createdAt:string}>`select id, actor_name as "actorName", actor_role as "actorRole", action, target_type as "targetType", target_id as "targetId", summary, created_at::text as "createdAt" from school_audit_log order by created_at desc limit 300`;
+      [supportEvents, audit] = await Promise.all([
+        sql<{id:string;learnerId:string;eventDate:string;category:string;summary:string;followUpOwner:string|null;dueDate:string|null;status:string;outcome:string}>`select id, learner_id as "learnerId", event_date::text as "eventDate", category, summary, follow_up_owner as "followUpOwner", due_date::text as "dueDate", status, outcome from learner_support_events order by updated_at desc limit 300`,
+        sql<{id:string;actorName:string;actorRole:string;action:string;targetType:string;targetId:string;summary:string;createdAt:string}>`select id, actor_name as "actorName", actor_role as "actorRole", action, target_type as "targetType", target_id as "targetId", summary, created_at::text as "createdAt" from school_audit_log order by created_at desc limit 300`,
+      ]);
     }
-    const meetingAll = await sql<{id:string;learnerId:string;parentUserId:string;topic:string;preferredMethod:string;preferredDate:string|null;status:string;staffResponse:string;createdAt:string}>`select id, learner_id as "learnerId", parent_user_id as "parentUserId", topic, preferred_method as "preferredMethod", preferred_date::text as "preferredDate", status, staff_response as "staffResponse", created_at::text as "createdAt" from parent_meeting_requests order by created_at desc limit 300`;
     const meetings = meetingAll.filter((r) => r.parentUserId === me.id || isAdmin(me.role) || (me.role === "teacher" && learners.some((l) => l.id === r.learnerId && canAccessStream(me, assignments, l.streamId, undefined, true))));
-    const absenceRows = await sql<{id:string;requesterId:string;requesterName:string;startDate:string;endDate:string;category:string;note:string;status:string;reviewNote:string;createdAt:string}>`select a.id, a.requester_id as "requesterId", u.full_name as "requesterName", a.start_date::text as "startDate", a.end_date::text as "endDate", a.category, a.note, a.status, a.review_note as "reviewNote", a.created_at::text as "createdAt" from staff_absence_requests a join users u on u.id = a.requester_id order by a.created_at desc limit 300`;
     const absences = absenceRows.filter((r) => r.requesterId === me.id || isPowerful(me));
-    const years = await sql<{id:string;name:string}>`select id,name from academic_years order by sort`;
-    const terms = await sql<{id:string;name:string}>`select id,name from terms order by sort`;
-    const subjects = await sql<{id:string;name:string}>`select id,name from subjects order by sort`;
     return { date, me: { id: me.id, role: me.role, isDeputy: me.isDeputy }, learners, events, homework, homeworkProgress, attendance, guardianContacts, guardianLogs, emergencyProfiles, meetings, absences, supportEvents, audit, years, terms, subjects, streams: visibleStreams, assignments, canManage: isPowerful(me), canReviewLeave: isPowerful(me), canViewAudit: isPowerful(me), canViewSensitive: isAdmin(me.role) || me.role === "teacher" };
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown database error";

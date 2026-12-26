@@ -16,3 +16,9 @@ test("unknown tabs still respond, stably", () => {
   assert.equal(resolveTabBackground("Something new").key, resolveTabBackground("Something new").key);
   assert.ok(Object.keys(TAB_BACKGROUNDS).length >= 30);
 });
+test("marks skeleton theme is blue/purple grid family, distinct per tab", () => {
+  const marks = resolveTabBackground("marks");
+  assert.equal(marks.motif, "✏️");
+  assert.notEqual(marks.a, resolveTabBackground("analysis").a);
+  assert.notEqual(resolveTabBackground("calendar").motif, marks.motif);
+});
