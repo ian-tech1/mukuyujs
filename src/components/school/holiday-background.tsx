@@ -4,7 +4,9 @@ import { holidayThemeFor, type HolidayTheme } from "@/lib/school/holiday-theme";
 import { getHolidayBackgroundSetting } from "@/lib/school/holiday-wishes-server";
 // Automatic holiday background: detects the season/holiday and decorates the
 // whole portal (login included) — garland lights, falling motif particles,
-// flowing holiday name, a moving Christmas tree in the Christmas season,
+// large HORIZONTAL holiday headline rows flowing DOWNWARDS (Ian 2026-12-26:
+// e.g. 🎁 HAPPY BOXING DAY 🎁 in large font), a moving Christmas tree in the
+// Christmas season,
 // corner scene and a greeting ribbon. Pointer-events none except dismiss.
 // The tree is inline SVG (no image download — keeps the portal fast) and
 // only animates transform/opacity; it pauses when the tab is hidden and
@@ -76,7 +78,17 @@ function MovingChristmasTree() {
 const GLYPHS: Record<HolidayTheme["motif"], string[]> = {
   snow: ["❄", "✻", "•"], fireworks: ["✦", "✧", "•"], hearts: ["♥", "❤", "•"],
   leaves: ["🍃", "•", "✿"], stars: ["✦", "✧", "•"], confetti: ["✦", "•", "✿"], crescent: ["☾", "✦", "•"],
+  gifts: ["🎁", "✦", "•"], flag: ["🇰🇪", "✦", "•"], flowers: ["🌸", "💐", "•"], book: ["🍎", "📚", "•"],
 };
+// Large horizontal headline rows gently falling downwards, staggered so
+// some are always on screen. Phones show only the first 3 (CSS hides rest).
+const FLOW_ROWS = [
+  { x: "0vw", duration: 42, delay: -6, secondary: false },
+  { x: "-14vw", duration: 52, delay: -24, secondary: true },
+  { x: "12vw", duration: 47, delay: -36, secondary: false },
+  { x: "-8vw", duration: 58, delay: -14, secondary: true },
+  { x: "16vw", duration: 50, delay: -44, secondary: false },
+];
 const PARTICLES = Array.from({ length: 14 }, (_, i) => ({
   left: (i * 37.7) % 100, size: 10 + ((i * 13) % 16), delay: -((i * 1.7) % 14),
   duration: 9 + ((i * 7) % 9), drift: ((i * 29) % 60) - 30, opacity: 0.35 + ((i * 11) % 50) / 100,
@@ -115,9 +127,10 @@ export function HolidayBackground() {
     <div ref={rootRef} className={`holiday-bg${paused ? " holiday-bg-paused" : ""}`} aria-hidden="true" style={{ ["--holiday-a" as string]: theme.colors[0], ["--holiday-b" as string]: theme.colors[1] }}>
       <div className="holiday-bg-garland">{Array.from({ length: 16 }, (_, i) => <span key={i} style={{ animationDelay: `${(i % 7) * 0.28}s` }} />)}</div>
       <div className="holiday-bg-flow" aria-hidden="true">
-        {[0, 1, 2, 3].map((col) => (
-          <span key={col} className="holiday-bg-flow-col" style={{ left: `${[2, 24, 72, 94][col]}%`, animationDuration: `${26 + col * 7}s`, animationDelay: `${-col * 9}s` }}>
-            {Array.from({ length: 3 }, (_, r) => theme.flow.map((line, li) => <em key={`${r}-${li}`}>{theme.emoji} {line} {theme.emoji}</em>))}
+        {FLOW_ROWS.map((row, i) => (
+          <span key={i} className={`holiday-bg-flow-row${row.secondary ? " holiday-bg-flow-row-sub" : ""}`}
+            style={{ animationDuration: `${row.duration}s`, animationDelay: `${row.delay}s`, ["--flow-x" as string]: row.x }}>
+            {theme.emoji} {theme.flow[row.secondary ? 1 : 0] ?? theme.flow[0]} {theme.emoji}
           </span>
         ))}
       </div>
@@ -126,7 +139,7 @@ export function HolidayBackground() {
           {glyphs[i % glyphs.length]}
         </span>
       ))}
-      {theme.key.includes("christmas") || theme.motif === "snow"
+      {theme.key.includes("christmas")
         ? <MovingChristmasTree />
         : <div className="holiday-bg-corner">{theme.emoji}</div>}
       {!dismissed && (
