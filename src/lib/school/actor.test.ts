@@ -97,9 +97,10 @@ test("actorFromUserRow builds the same actor api.ts built for each role", () => 
   assert.equal(parentActor?.mustChangePassword, true);
 
   assert.equal(actorFromUserRow(row({ role: "student", learner_id: "lrn_1" }))?.learnerId, "lrn_1");
-  // Unknown stored roles fall back to teacher, as asRole always did.
-  assert.equal(asRole("qr_guest"), "teacher");
-  assert.equal(actorFromUserRow(row({ role: "something_else" }))?.role, "teacher");
+  // Unknown stored roles fail closed (never teacher).
+  assert.equal(asRole("qr_guest"), null);
+  assert.equal(actorFromUserRow(row({ role: "qr_guest" })), null);
+  assert.equal(actorFromUserRow(row({ role: "something_else" })), null);
 });
 
 test("actorFromUserRow rejects missing, inactive and stale-session rows", () => {

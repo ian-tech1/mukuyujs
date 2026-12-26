@@ -40,6 +40,7 @@ import { pruneNativeSyncRetention, reconcileNativeSyncRowState, seedNativeSyncRo
 import { deleteDocument as deleteSchoolDocumentRecord, downloadDocument as downloadSchoolDocumentRecord, listDocuments as listSchoolDocumentRecords, uploadDocument as uploadSchoolDocumentRecord, type DocumentVisibility } from "@/lib/school/documents-service";
 import { DOCUMENT_MAX_BYTES } from "@/lib/school/documents";
 import { isValidParentPhone, normalizeParentPhone, PARENT_PHONE_REQUIRED } from "@/lib/school/parent-phone";
+import { MINISTRY_TERM_DATES_SOURCES, normalizeTermDateOverrides, type TermDateOverrides } from "@/lib/school/term-dates";
 
 type SessionData = { userId: string; v: number };
 let spotifyTokenCache: { accessToken: string; expiresAt: number } | null = null;
@@ -954,10 +955,53 @@ export const saveRoleAccessPolicy = createServerFn({ method: "POST" })
     return policy;
   });
 
+async function readTermDateOverrides(sql: Sql): Promise<TermDateOverrides> {
+  try {
+    const rows = await sql<{ overrides: unknown }>`select overrides from term_date_overrides where id = 1`;
+    const v = rows[0]?.overrides;
+    return normalizeTermDateOverrides(typeof v === "string" ? JSON.parse(v) : v);
+  } catch { return []; }
+}
+/** Edited Kenya term dates are public calendar information (no learner data). */
+export const getTermDateOverrides = createServerFn({ method: "GET" }).handler(async () => readTermDateOverrides(await getSql()));
+export const saveTermDateOverrides = createServerFn({ method: "POST" })
+  .validator((input: { overrides: unknown }) => input)
+  .handler(async ({ data }) => {
+    const me = await requireActor();
+    if (!isTrueSuper(me)) throw new Error("Only the Super Admin can edit Kenya term dates.");
+    const overrides = normalizeTermDateOverrides(data.overrides);
+    const sql = await getSql();
+    await sql`insert into term_date_overrides (id, overrides, updated_by, updated_at) values (1, ${JSON.stringify(overrides)}::jsonb, ${me.id}, now())
+      on conflict (id) do update set overrides = excluded.overrides, updated_by = excluded.updated_by, updated_at = now()`;
+    return overrides;
+  });
+/** Honest Ministry check: there is no Ministry term-dates API/feed, so this
+ * fetches the official Ministry pages and reports whether term-date text is
+ * present, with links for the Super Admin to confirm. It NEVER applies
+ * dates by itself — applying is the manual edit above, after confirmation. */
+export const checkMinistryTermDates = createServerFn({ method: "POST" }).handler(async () => {
+  const me = await requireActor();
+  if (!isTrueSuper(me)) throw new Error("Only the Super Admin can check Ministry term dates.");
+  const results: Array<{ label: string; url: string; reachable: boolean; mentionsTermDates: boolean; note: string }> = [];
+  for (const src of MINISTRY_TERM_DATES_SOURCES) {
+    try {
+      const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 8000);
+      const res = await fetch(src.url, { signal: ctrl.signal, headers: { "user-agent": "Mukuyu Junior School portal term-dates check" } });
+      clearTimeout(timer);
+      const text = res.ok ? (await res.text()).slice(0, 400_000).toLowerCase() : "";
+      const mentions = /term dates|school calendar|opening and closing/.test(text);
+      results.push({ label: src.label, url: src.url, reachable: res.ok, mentionsTermDates: mentions,
+        note: res.ok ? (mentions ? "Page mentions term dates / school calendar — open it, confirm the circular, then edit the dates here." : "Page reachable but no term-dates text found on it today.") : `Page returned ${res.status}.` });
+    } catch { results.push({ label: src.label, url: src.url, reachable: false, mentionsTermDates: false, note: "Could not reach the Ministry page just now. Try again later or open the link directly." }); }
+  }
+  return { checkedAt: new Date().toISOString(), autoApplied: false, results };
+});
+
 export const getWorkspace = createServerFn({ method: "GET" }).handler(async (): Promise<Workspace> => {
   const me = await requireActor();
   const sql = await getSql();
   const roleAccess = await readRoleAccess(sql);
+  const termDateOverrides = await readTermDateOverrides(sql);
   const profileRows = await sql<Profile>`
     select name, po_box as "poBox", mission, vision, motto, head_teacher as "headTeacher", dos,
       location, contact, email, academic_year as "academicYear", term_name as "termName",
@@ -1117,7 +1161,7 @@ export const getWorkspace = createServerFn({ method: "GET" }).handler(async (): 
           can_edit_other_subjects as "canEditOtherSubjects", delegated_responsibilities as "delegatedResponsibilities"
         from users order by role, full_name`
     : [];
-  const safeStaff = staff.map((member) => ({ ...member, role: asRole(member.role) }));
+  const safeStaff = staff.map((member) => ({ ...member, role: asRole(member.role) ?? "student" as const })); // unknown role: least-privilege display, actor itself fails closed
 
   let familyReports: Decorated[] | null = null;
   if ((me.role === "student" || me.role === "parent") && canActorAccess(roleAccess, me, "familyResults", "view")) {
@@ -1141,7 +1185,7 @@ export const getWorkspace = createServerFn({ method: "GET" }).handler(async (): 
     });
   }
 
-  return { me, roleAccess, profile, grades, streams, subjects, exams, bands, years, terms, termAssessments, markControls, calendars, learners, placements, marks, assignments, subjectTeacherSlots, termNotes, subjectRemarks, pathwayScores, timetablePeriods: visibleTimetablePeriods, timetableEntries: visibleTimetableEntries, timetableRooms: timetableManager ? timetableRooms : [], timetableAvailability: timetableManager ? timetableAvailability : [], timetableRequirements: timetableManager ? timetableRequirements : [], subjectConstraints: timetableManager ? subjectConstraints : [], teacherContracts: timetableManager ? teacherContracts : [], classConstraints: timetableManager ? classConstraints : [], lessonRelations: timetableManager ? lessonRelations : [], timetableVersions: timetableManager ? timetableVersions : [], timetableStates, timetableAdminsCanEdit, timetableStaffAssignmentsEnabled, staff: safeStaff, childIds, familyReports };
+  return { me, roleAccess, termDateOverrides, profile, grades, streams, subjects, exams, bands, years, terms, termAssessments, markControls, calendars, learners, placements, marks, assignments, subjectTeacherSlots, termNotes, subjectRemarks, pathwayScores, timetablePeriods: visibleTimetablePeriods, timetableEntries: visibleTimetableEntries, timetableRooms: timetableManager ? timetableRooms : [], timetableAvailability: timetableManager ? timetableAvailability : [], timetableRequirements: timetableManager ? timetableRequirements : [], subjectConstraints: timetableManager ? subjectConstraints : [], teacherContracts: timetableManager ? teacherContracts : [], classConstraints: timetableManager ? classConstraints : [], lessonRelations: timetableManager ? lessonRelations : [], timetableVersions: timetableManager ? timetableVersions : [], timetableStates, timetableAdminsCanEdit, timetableStaffAssignmentsEnabled, staff: safeStaff, childIds, familyReports };
 });
 
 export const changePassword = createServerFn({ method: "POST" })

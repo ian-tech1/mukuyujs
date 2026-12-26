@@ -318,7 +318,20 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   doc.text(`GRADE:  ${grade.level}`, 168, 62);
   doc.text(`STREAM:  ${stream?.name ?? ""}`, 210, 62);
 
-  if (profile.showQr && qr) doc.addImage(qr, "PNG", spec.qr.x, spec.qr.y, spec.qr.size, spec.qr.size);
+  if (profile.showQr && qr) {
+    doc.addImage(qr, "PNG", spec.qr.x, spec.qr.y, spec.qr.size, spec.qr.size);
+    // Caption below the QR code, shrunk to fit the QR column width.
+    doc.setFont("helvetica", "bold");
+    doc.setTextColor(...navy);
+    let captionSize = 5.4;
+    doc.setFontSize(captionSize);
+    while (captionSize > 3.8 && doc.getTextWidth(spec.qrCaption) > spec.qr.size + 2) {
+      captionSize -= 0.2;
+      doc.setFontSize(captionSize);
+    }
+    doc.text(spec.qrCaption, spec.qr.x + spec.qr.size / 2, spec.qr.y + spec.qr.size + 3, { align: "center" });
+    doc.setTextColor(20, 20, 20);
+  }
   if (profile.showReportLinksOnCard !== false) {
     const links = selectReportCardLinks(
       reportLinks(profile.reportPrimaryDomain || profile.publicBaseUrl, profile.reportBackupDomain || "", row.learner.publicCode),

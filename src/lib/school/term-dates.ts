@@ -76,15 +76,63 @@ export const TERM_LEVEL_LABEL: Record<TermLevel, string> = {
   senior: "Senior & secondary school",
   all: "All schools (pre-primary to secondary)",
 };
-export function termYear(year: number): TermYear | null {
-  return KENYA_TERM_YEARS.find((t) => t.year === year) ?? null;
+/** Super-admin edited years. An edited year replaces the built-in Ministry
+ * year of the same number everywhere; a new year is added. */
+export type TermDateOverrides = TermYear[];
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+export function normalizeTermDateOverrides(value: unknown): TermDateOverrides {
+  if (!Array.isArray(value)) return [];
+  const out: TermYear[] = [];
+  for (const raw of value.slice(0, 20)) {
+    if (!raw || typeof raw !== "object") continue;
+    const y = raw as Record<string, unknown>;
+    const year = Number(y.year);
+    if (!Number.isInteger(year) || year < 2000 || year > 2100 || !Array.isArray(y.periods)) continue;
+    const seen = new Set<string>(); const periods: TermPeriod[] = [];
+    for (const rp of y.periods.slice(0, 60)) {
+      if (!rp || typeof rp !== "object") continue;
+      const q = rp as Record<string, unknown>;
+      const level = q.level === "senior" || q.level === "all" ? q.level : "junior";
+      const kind = (["term","half-term","holiday","assessment","exam"] as const).includes(q.kind as TermPeriodKind) ? q.kind as TermPeriodKind : "term";
+      const start = String(q.start ?? ""), end = String(q.end ?? "");
+      if (!ISO_DATE.test(start) || !ISO_DATE.test(end) || start > end) continue;
+      const key = String(q.key ?? `p${periods.length + 1}`).replace(/[^a-z0-9-]/gi, "-").slice(0, 40) || `p${periods.length + 1}`;
+      const dedupe = `${level}|${key}`; if (seen.has(dedupe)) continue; seen.add(dedupe);
+      periods.push({ key, label: String(q.label ?? key).slice(0, 80) || key, level, kind, start, end,
+        duration: String(q.duration ?? "").slice(0, 40), emoji: String(q.emoji ?? "🏫").slice(0, 8) || "🏫" });
+    }
+    if (periods.length) out.push({ year, source: String(y.source ?? "Edited by the Super Admin in Settings.").slice(0, 500), periods });
+  }
+  return out.sort((a, b) => a.year - b.year);
 }
-export function termYearsAvailable(): number[] {
-  return KENYA_TERM_YEARS.map((t) => t.year).sort((a, b) => a - b);
+export function mergedTermYears(overrides?: TermDateOverrides | null): TermYear[] {
+  const map = new Map(KENYA_TERM_YEARS.map((t) => [t.year, t]));
+  for (const t of normalizeTermDateOverrides(overrides ?? [])) map.set(t.year, t);
+  return [...map.values()].sort((a, b) => a.year - b.year);
 }
+export function termYear(year: number, overrides?: TermDateOverrides | null): TermYear | null {
+  return mergedTermYears(overrides).find((t) => t.year === year) ?? null;
+}
+export function termYearsAvailable(overrides?: TermDateOverrides | null): number[] {
+  return mergedTermYears(overrides).map((t) => t.year);
+}
+/** Report-card closing/opening dates from term dates: closing = this term's
+ * last day, opening = next term's first day (next year Term 1 after Term 3). */
+export function reportTermDates(year: number, termNumber: number, level: "junior" | "senior" = "junior", overrides?: TermDateOverrides | null) {
+  const fmt = (iso: string) => { const [yy, mm, dd] = iso.split("-").map(Number); return `${dd}/${mm}/${yy}`; };
+  const termOf = (yy: number, n: number) => termPeriodsForYear(yy, level, overrides).find((p) => p.kind === "term" && p.key === `t${n}`);
+  const current = termOf(year, termNumber);
+  const next = termNumber < 3 ? termOf(year, termNumber + 1) : termOf(year + 1, 1);
+  return { closingISO: current?.end ?? "", openingISO: next?.start ?? "",
+    closingDate: current ? fmt(current.end) : "", openingDate: next ? fmt(next.start) : "" };
+}
+export const MINISTRY_TERM_DATES_SOURCES = [
+  { label: "Ministry of Education (education.go.ke)", url: "https://www.education.go.ke/" },
+  { label: "State Department for Basic Education", url: "https://www.education.go.ke/state-department-basic-education" },
+] as const;
 /** Periods of a year, optionally one level (level "all" periods included). */
-export function termPeriodsForYear(year: number, level?: "junior" | "senior"): TermPeriod[] {
-  const y = termYear(year);
+export function termPeriodsForYear(year: number, level?: "junior" | "senior", overrides?: TermDateOverrides | null): TermPeriod[] {
+  const y = termYear(year, overrides);
   if (!y) return [];
   return y.periods
     .filter((p) => !level || p.level === "all" || p.level === level)
@@ -93,9 +141,9 @@ export function termPeriodsForYear(year: number, level?: "junior" | "senior"): T
 }
 export type TermEvent = { period: TermPeriod; dateISO: string; edge: "opens" | "closes" | "starts" | "ends"; label: string };
 /** Opening/closing marker events of a year — what the calendar grid shows. */
-export function termEventsForYear(year: number): TermEvent[] {
+export function termEventsForYear(year: number, overrides?: TermDateOverrides | null): TermEvent[] {
   const out: TermEvent[] = [];
-  for (const p of termPeriodsForYear(year)) {
+  for (const p of termPeriodsForYear(year, undefined, overrides)) {
     const who = p.level === "all" ? "" : p.level === "junior" ? " (junior)" : " (senior)";
     const openWord = p.kind === "term" ? "opens" : "starts";
     const closeWord = p.kind === "term" ? "closes" : "ends";
@@ -107,17 +155,17 @@ export function termEventsForYear(year: number): TermEvent[] {
   }
   return out.sort((a, b) => a.dateISO.localeCompare(b.dateISO));
 }
-export function termEventsInMonth(year: number, month: number): TermEvent[] {
+export function termEventsInMonth(year: number, month: number, overrides?: TermDateOverrides | null): TermEvent[] {
   const prefix = `${year}-${String(month).padStart(2, "0")}-`;
-  return termEventsForYear(year).filter((e) => e.dateISO.startsWith(prefix));
+  return termEventsForYear(year, overrides).filter((e) => e.dateISO.startsWith(prefix));
 }
-export function termEventsOn(dateISO: string): TermEvent[] {
-  return termEventsForYear(Number(dateISO.slice(0, 4))).filter((e) => e.dateISO === dateISO);
+export function termEventsOn(dateISO: string, overrides?: TermDateOverrides | null): TermEvent[] {
+  return termEventsForYear(Number(dateISO.slice(0, 4)), overrides).filter((e) => e.dateISO === dateISO);
 }
 /** Which term/holiday a date falls in, per level (null outside published years). */
-export function termStatusOn(dateISO: string, level: "junior" | "senior") {
+export function termStatusOn(dateISO: string, level: "junior" | "senior", overrides?: TermDateOverrides | null) {
   const year = Number(dateISO.slice(0, 4));
-  const periods = [...termPeriodsForYear(year - 1, level), ...termPeriodsForYear(year, level), ...termPeriodsForYear(year + 1, level)];
+  const periods = [...termPeriodsForYear(year - 1, level, overrides), ...termPeriodsForYear(year, level, overrides), ...termPeriodsForYear(year + 1, level, overrides)];
   const current = periods
     .filter((p) => p.start <= dateISO && dateISO <= p.end)
     // Half-term/assessment inside a term wins over the term itself.

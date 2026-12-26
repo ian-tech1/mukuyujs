@@ -8,6 +8,8 @@ import { bannerPng } from "@/lib/school/holiday-banner-png";
 import { holidayGreetingImage, type HolidayGreetingImage } from "@/lib/school/holiday-greeting-images";
 import { emailFooter, emailFooterHtml, emailFromHeader, resolveSchoolName, withEmailFooter } from "@/lib/school/email-footer";
 import { captureRowAfterWrite, captureRowsAfterWrite, withSyncCapture } from "@/lib/school/domain/capture";
+import { normalizeTermDateOverrides, type TermDateOverrides } from "@/lib/school/term-dates";
+async function loadTermOverrides(sql:Sql):Promise<TermDateOverrides>{try{const rows=await sql<{overrides:unknown}>`select overrides from term_date_overrides where id=1`;const v=rows[0]?.overrides;return normalizeTermDateOverrides(typeof v==="string"?JSON.parse(v):v);}catch{return[];}}
 
 // School name/motto exactly as set in Settings (school_profile), e.g. MUKUYU JUNIOR SECONDARY SCHOOL.
 async function loadSchoolIdentity(sql:Sql){try{const rows=await sql<{name:string;motto:string}>`select name,motto from school_profile where id=1`;
@@ -156,7 +158,7 @@ export async function runHolidayWishes(sql:Sql,now=new Date(),opts:{forceEmail?:
  if(!settings.enabled) return{...base,occasion:null,skipped:"disabled"};
  const occasion=occasionOn(date,settings.custom);
  const school=await loadSchoolIdentity(sql);
- const termNotices=settings.termDateNotices?termNoticesOn(date,school.name,school.motto):[];
+ const termNotices=settings.termDateNotices?termNoticesOn(date,school.name,school.motto,await loadTermOverrides(sql)):[];
  if(!occasion&&!termNotices.length) return{...base,occasion:null,skipped:"no occasion today"};
  const current=holidaySlot(now,settings.sendTimes);
  let slots=dueHolidaySlots(now,{earlyWindow:opts.source==="cron",times:settings.sendTimes});
@@ -206,7 +208,7 @@ export const maybeSendDueHolidayWishes=createServerFn({method:"POST"}).handler(a
   const settings=await loadSettings(sql);
   const due=dueHolidaySlots(now,{times:settings.sendTimes});
   if(!due.length)return{checked:false,reason:"no slot due"};
-  if(!settings.enabled||(!occasionOn(nairobiDateISO(now),settings.custom)&&!(settings.termDateNotices&&termNoticesOn(nairobiDateISO(now)).length)))return{checked:false,reason:"no occasion today"};
+  if(!settings.enabled||(!occasionOn(nairobiDateISO(now),settings.custom)&&!(settings.termDateNotices&&termNoticesOn(nairobiDateISO(now),null,null,await loadTermOverrides(sql)).length)))return{checked:false,reason:"no occasion today"};
   const key=`${nairobiDateISO(now)}:${due.join(",")}`;
   try{
    const claim=await sql<{run_key:string}>`insert into holiday_wish_runs(run_key) values(${key})
