@@ -35,3 +35,71 @@ test("holiday wishes card interpolates send times, never literal braces", async 
   assert.ok(!src.includes("auto-send {s.sendTimes.slot1} & {s.sendTimes.slot2}"), "literal {s.sendTimes…} must not render");
   assert.ok(src.includes("auto-send ${s.sendTimes.slot1} & ${s.sendTimes.slot2} EAT"));
 });
+
+test("every main tab has its OWN related scene at first-open strength", async () => {
+  const { matchTabBackground } = await import("./tab-background.ts");
+  const main = ["home","calendar","learners","marks","analysis","reports","marklists","students-progress","staff","mail","notifications","newsletters","timetable","services","parent-feedback","settings","results","textbooks","documents"];
+  const motifs = new Set<string>(), headlines = new Set<string>();
+  for (const v of main) {
+    const t = resolveTabBackground(v);
+    assert.ok(t.headline.length > 2, `${v} headline`);
+    assert.ok(t.pattern.length > 2, `${v} pattern`);
+    motifs.add(t.motif); headlines.add(t.headline);
+  }
+  // Distinct related identity per tab, not one copied splash.
+  assert.ok(motifs.size >= 17, `distinct motifs: ${motifs.size}`);
+  assert.equal(headlines.size, main.length);
+  assert.equal(resolveTabBackground("marks").pattern, "grid");
+  assert.equal(resolveTabBackground("timetable").pattern, "clock");
+  assert.equal(resolveTabBackground("documents").pattern, "folder");
+  assert.equal(resolveTabBackground("calendar").pattern, "calendar");
+  assert.equal(resolveTabBackground("analysis").pattern, "chart");
+  assert.equal(resolveTabBackground("reports").pattern, "certificate");
+  assert.equal(resolveTabBackground("settings").motif, "⚙️");
+  assert.equal(resolveTabBackground("mail").motif, "✉️");
+  assert.equal(resolveTabBackground("notifications").motif, "🔔");
+  assert.equal(resolveTabBackground("newsletters").motif, "📰");
+  assert.equal(resolveTabBackground("textbooks").motif, "📚");
+  assert.equal(resolveTabBackground("parent-feedback").motif, "💬");
+  assert.equal(matchTabBackground("marks").matched, true);
+});
+
+test("drawer, sub-tab, parent and save/download labels resolve related", () => {
+  const cases: [string, string][] = [
+    ["Overview", "overview"], ["📅 Calendar", "calendar"], ["Learners", "learners"],
+    ["Enter marks", "marks"], ["Analysis", "analysis"], ["Report cards", "reports"],
+    ["Mark lists", "marklists"], ["Students progress", "students-progress"],
+    ["Staff", "staff"], ["Mail log", "mail"], ["Notifications", "notifications"],
+    ["Newsletters", "newsletters"], ["Timetable", "timetable"],
+    ["School Services", "services"], ["Parents Feedback", "parent-feedback"],
+    ["Settings", "settings"], ["My results", "results"], ["Textbooks", "textbooks"],
+    ["Documents", "documents"],
+    // Sub-tabs / sections / controls
+    ["⬇ Download tab", "download"], ["🖨 Print tab", "print"],
+    ["Selections", "selections"], ["Preview & analytics (12)", "preview"],
+    ["Download Merit List", "download"], ["Layout", "layout"], ["Colours", "colors"],
+    ["Links & domains", "links"], ["Save term dates", "save"], ["Save changes", "save"],
+    ["Export filtered CSV", "download"], ["Print overview", "print"],
+    ["Open marks", "marks"], ["Open timetable", "timetable"],
+    ["Open attendance & services", "services"],
+    // Parent dashboard tabs (title + sub text)
+    ["Calendar & term dates", "calendar"], ["Create parent account Phone number required", "account"],
+    ["Notifications & newsletters", "notifications"], ["Update contact details Add / change phone & email", "contact"],
+  ];
+  for (const [label, key] of cases) assert.equal(resolveTabBackground(label).key, key, label);
+});
+
+test("tab scene CSS is strong, persistent, phone-light and print-hidden", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const css = await readFile(new URL("../../styles.css", import.meta.url), "utf8");
+  for (const needle of [".tab-bg-garland", ".tab-bg-flow-row", ".tab-bg-motif", ".tab-bg-pattern",
+    'html[data-tab-pattern="grid"]', 'html[data-tab-pattern="clock"]', 'html[data-tab-pattern="folder"]',
+    ".tab-bg-paused", "@media print{.tab-bg-layer", "prefers-reduced-motion:reduce"])
+    assert.ok(css.includes(needle), needle);
+  // Headline rows clearly stronger than the old faint holiday phone rows.
+  assert.ok(css.includes("opacity:.28"), "phone headline opacity");
+  const ts = await readFile(new URL("./tab-background.ts", import.meta.url), "utf8");
+  assert.ok(ts.includes('"pointerdown"'), "instant on tap");
+  assert.ok(ts.includes("applyFromUrl"), "direct load shows tab scene");
+  assert.ok(!ts.includes("opacity: 0.55"), "no faint fade-in");
+});

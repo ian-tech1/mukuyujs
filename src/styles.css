@@ -2502,3 +2502,90 @@ html[data-tab-background="timetable"] .tab-bg-layer,html[data-tab-background="do
 html[data-tab-background="timetable"] .tab-bg-layer::before,html[data-tab-background="documents"] .tab-bg-layer::before{opacity:.22}
 html[data-tab-background="timetable"] .tab-bg-layer::after,html[data-tab-background="documents"] .tab-bg-layer::after{opacity:.34;font-size:clamp(4.5rem,13vw,9rem);right:1vw;bottom:3vh}
 @media print{html[data-tab-background="timetable"] .tab-bg-layer,html[data-tab-background="documents"] .tab-bg-layer{display:none!important}}
+
+/* Tab-related auto-response scene (Ian 2026-12-26 clarified): NOT the
+   holiday splash copied onto every tab — each tab gets its OWN related
+   motif/headline/pattern/colours (tab-background.ts) at first-open
+   strength: garland strip, large horizontal headline rows flowing
+   downwards, big corner motif, strong related gradient. Centre stays
+   clear so text is readable; edges/top/bottom carry the scene.
+   Phone-light: static gradients, transform/opacity animation only,
+   no blur/filter/particles, paused on scroll/hidden, reduced-motion
+   static, print-hidden. Holiday layer (z70) remains subtle above. */
+.tab-bg-layer{overflow:hidden}
+.tab-bg-layer::before,.tab-bg-layer::after{content:none}
+.tab-bg-layer{background:
+ radial-gradient(ellipse at 0% 0%,color-mix(in srgb,var(--tab-bg-a,#19c4e7) 68%,transparent),transparent 54%),
+ radial-gradient(ellipse at 100% 0%,color-mix(in srgb,var(--tab-bg-b,#d852cf) 62%,transparent),transparent 52%),
+ radial-gradient(ellipse at 50% 112%,color-mix(in srgb,var(--tab-bg-c,#f4ba55) 58%,transparent),transparent 56%),
+ linear-gradient(180deg,color-mix(in srgb,var(--tab-bg-a,#19c4e7) 34%,transparent),transparent 22%,transparent 78%,color-mix(in srgb,var(--tab-bg-b,#d852cf) 30%,transparent)),
+ linear-gradient(140deg,color-mix(in srgb,var(--tab-bg-a,#19c4e7) 20%,transparent),transparent 42%,transparent 60%,color-mix(in srgb,var(--tab-bg-b,#d852cf) 20%,transparent))}
+.tab-bg-garland{position:absolute;top:0;left:0;right:0;height:16px;opacity:.95;background:
+ radial-gradient(circle at 8px 7px,var(--tab-bg-c,#f4ba55) 0 4px,transparent 5px),
+ radial-gradient(circle at 26px 10px,var(--tab-bg-a,#19c4e7) 0 4px,transparent 5px),
+ radial-gradient(circle at 44px 7px,var(--tab-bg-b,#d852cf) 0 4px,transparent 5px);
+ background-size:54px 16px;background-repeat:repeat-x}
+.tab-bg-pattern{position:absolute;inset:0;opacity:.17}
+html[data-tab-pattern="grid"] .tab-bg-pattern,html[data-tab-pattern="list"] .tab-bg-pattern,html[data-tab-pattern="calendar"] .tab-bg-pattern{background:
+ repeating-linear-gradient(0deg,color-mix(in srgb,var(--tab-bg-b) 70%,transparent) 0 1px,transparent 1px 40px),
+ repeating-linear-gradient(90deg,color-mix(in srgb,var(--tab-bg-a) 70%,transparent) 0 1px,transparent 1px 40px)}
+html[data-tab-pattern="chart"] .tab-bg-pattern,html[data-tab-pattern="growth"] .tab-bg-pattern{opacity:.2;background:
+ linear-gradient(115deg,transparent 46%,color-mix(in srgb,var(--tab-bg-a) 75%,transparent) 47%,transparent 49%),
+ repeating-linear-gradient(90deg,color-mix(in srgb,var(--tab-bg-b) 55%,transparent) 0 26px,transparent 26px 64px);
+ background-size:100% 100%,100% 46%;background-position:0 0,0 100%;background-repeat:no-repeat}
+html[data-tab-pattern="clock"] .tab-bg-pattern,html[data-tab-pattern="rings"] .tab-bg-pattern,html[data-tab-pattern="target"] .tab-bg-pattern,html[data-tab-pattern="eye"] .tab-bg-pattern{background:
+ repeating-radial-gradient(circle at 86% 82%,transparent 0 34px,color-mix(in srgb,var(--tab-bg-a) 65%,transparent) 35px 37px,transparent 38px 72px),
+ repeating-radial-gradient(circle at 8% 12%,transparent 0 26px,color-mix(in srgb,var(--tab-bg-b) 55%,transparent) 27px 29px,transparent 30px 56px)}
+html[data-tab-pattern="certificate"] .tab-bg-pattern,html[data-tab-pattern="school"] .tab-bg-pattern{background:
+ repeating-conic-gradient(from 0deg at 50% -12%,color-mix(in srgb,var(--tab-bg-c) 60%,transparent) 0deg 4deg,transparent 5deg 18deg)}
+html[data-tab-pattern="people"] .tab-bg-pattern,html[data-tab-pattern="chat"] .tab-bg-pattern{opacity:.22;background:
+ radial-gradient(circle at 12% 18%,color-mix(in srgb,var(--tab-bg-a) 80%,transparent) 0 22px,transparent 23px),
+ radial-gradient(circle at 88% 24%,color-mix(in srgb,var(--tab-bg-b) 75%,transparent) 0 28px,transparent 29px),
+ radial-gradient(circle at 16% 86%,color-mix(in srgb,var(--tab-bg-c) 80%,transparent) 0 26px,transparent 27px),
+ radial-gradient(circle at 90% 88%,color-mix(in srgb,var(--tab-bg-a) 70%,transparent) 0 20px,transparent 21px)}
+html[data-tab-pattern="envelope"] .tab-bg-pattern,html[data-tab-pattern="newspaper"] .tab-bg-pattern,html[data-tab-pattern="book"] .tab-bg-pattern,html[data-tab-pattern="folder"] .tab-bg-pattern{background:
+ repeating-linear-gradient(0deg,color-mix(in srgb,var(--tab-bg-b) 60%,transparent) 0 2px,transparent 2px 34px),
+ linear-gradient(32deg,transparent 48%,color-mix(in srgb,var(--tab-bg-a) 70%,transparent) 49%,transparent 51%),
+ linear-gradient(-32deg,transparent 48%,color-mix(in srgb,var(--tab-bg-c) 70%,transparent) 49%,transparent 51%)}
+html[data-tab-pattern="gear"] .tab-bg-pattern{background:
+ repeating-conic-gradient(from 0deg at 88% 84%,color-mix(in srgb,var(--tab-bg-a) 70%,transparent) 0deg 10deg,transparent 11deg 30deg),
+ repeating-conic-gradient(from 15deg at 8% 14%,color-mix(in srgb,var(--tab-bg-b) 60%,transparent) 0deg 10deg,transparent 11deg 30deg);
+ -webkit-mask-image:radial-gradient(circle at 88% 84%,#000 0 130px,transparent 190px),radial-gradient(circle at 8% 14%,#000 0 100px,transparent 150px);
+ mask-image:radial-gradient(circle at 88% 84%,#000 0 130px,transparent 190px),radial-gradient(circle at 8% 14%,#000 0 100px,transparent 150px)}
+html[data-tab-pattern="bell"] .tab-bg-pattern,html[data-tab-pattern="phone"] .tab-bg-pattern,html[data-tab-pattern="link"] .tab-bg-pattern{background:
+ repeating-radial-gradient(ellipse at 50% -8%,transparent 0 44px,color-mix(in srgb,var(--tab-bg-a) 65%,transparent) 45px 47px,transparent 48px 92px)}
+html[data-tab-pattern="download"] .tab-bg-pattern{background:
+ repeating-linear-gradient(180deg,color-mix(in srgb,var(--tab-bg-a) 65%,transparent) 0 3px,transparent 3px 46px),
+ linear-gradient(115deg,transparent 47%,color-mix(in srgb,var(--tab-bg-b) 70%,transparent) 48%,transparent 50%)}
+html[data-tab-pattern="print"] .tab-bg-pattern,html[data-tab-pattern="check"] .tab-bg-pattern,html[data-tab-pattern="puzzle"] .tab-bg-pattern,html[data-tab-pattern="palette"] .tab-bg-pattern{background:
+ repeating-linear-gradient(45deg,color-mix(in srgb,var(--tab-bg-a) 55%,transparent) 0 2px,transparent 2px 42px),
+ repeating-linear-gradient(-45deg,color-mix(in srgb,var(--tab-bg-b) 50%,transparent) 0 2px,transparent 2px 42px)}
+.tab-bg-flow{position:absolute;inset:0;overflow:hidden}
+.tab-bg-flow-row{position:absolute;top:0;left:50%;white-space:nowrap;text-transform:uppercase;font-weight:900;letter-spacing:.05em;line-height:1.1;
+ font-size:clamp(2.6rem,7vw,5.2rem);opacity:.3;color:transparent;
+ background:linear-gradient(90deg,var(--tab-bg-a,#19c4e7),var(--tab-bg-b,#d852cf),var(--tab-bg-c,#f4ba55),var(--tab-bg-a,#19c4e7));
+ -webkit-background-clip:text;background-clip:text;
+ animation:tab-bg-flow-down 40s linear infinite alternate;will-change:transform}
+.tab-bg-flow-row-sub{font-size:clamp(1.7rem,4.6vw,3.2rem);opacity:.22;letter-spacing:.1em;animation-duration:54s;animation-delay:-27s}
+@keyframes tab-bg-flow-down{from{transform:translate3d(-50%,-16vh,0)}to{transform:translate3d(-50%,104vh,0)}}
+.tab-bg-motif{position:absolute;right:1vw;bottom:2vh;font-size:clamp(6rem,17vw,12rem);line-height:1;opacity:.36}
+.tab-bg-paused .tab-bg-flow-row{animation-play-state:paused}
+.tab-skeleton-banner{position:relative;margin:-1rem -1rem .9rem;padding:.55rem 1rem;font-weight:900;letter-spacing:.06em;text-transform:uppercase;
+ color:#fff;font-size:clamp(1.05rem,4.5vw,1.6rem);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+ background:linear-gradient(90deg,var(--tab-bg-a,#16b8df),var(--tab-bg-b,#6358e8),var(--tab-bg-c,#e7a944))}
+.tab-skeleton-instant{z-index:67}
+@media (max-width:640px){
+.tab-bg-flow-row{font-size:clamp(2.1rem,10.5vw,3rem);opacity:.28}
+.tab-bg-flow-row-sub{font-size:clamp(1.4rem,7vw,2rem);opacity:.2}
+.tab-bg-motif{font-size:clamp(5rem,24vw,7.5rem);opacity:.34;bottom:5vh}
+.tab-bg-garland{height:13px;background-size:44px 13px}
+.tab-bg-pattern{opacity:.15}
+.tab-skeleton-banner{margin:-.85rem -.85rem .8rem}
+}
+@media (prefers-reduced-motion:reduce){
+.tab-bg-flow-row{animation:none;transform:translate3d(-50%,14vh,0)}
+.tab-bg-flow-row-sub{transform:translate3d(-50%,62vh,0)}
+}
+html[data-portal-motion="reduced"] .tab-bg-flow-row{animation:none;transform:translate3d(-50%,14vh,0)}
+html[data-portal-motion="reduced"] .tab-bg-flow-row-sub{transform:translate3d(-50%,62vh,0)}
+@media print{.tab-bg-layer,.tab-skeleton-instant{display:none!important}}

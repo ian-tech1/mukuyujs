@@ -69,7 +69,7 @@ export function ScannedParentDashboard({code,learnerName,schoolName,motto}:{code
   <div className="space-y-4 p-4 sm:p-5">
    {/* Summary / quick-action cards, like dashboard stat cards */}
    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-    {cards.map(c=><button key={c.key} type="button" onClick={()=>openTab(c.key)} aria-current={tab===c.key?"page":undefined} className={`touch-manipulation select-none rounded-2xl border bg-card p-3 text-left shadow-card active:scale-[0.98] ${tab===c.key?"border-navy ring-2 ring-navy/30":"border-line"}`}>
+    {cards.map(c=><button key={c.key} type="button" onClick={()=>openTab(c.key)} data-tab-bg={c.key==="notices"?"notifications":c.key} aria-current={tab===c.key?"page":undefined} className={`touch-manipulation select-none rounded-2xl border bg-card p-3 text-left shadow-card active:scale-[0.98] ${tab===c.key?"border-navy ring-2 ring-navy/30":"border-line"}`}>
       <span className={`flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br ${c.accent} text-xl shadow`} aria-hidden>{c.icon}</span>
       <span className="mt-2 block font-serif text-base font-bold leading-tight text-navy">{c.title}</span>
       <span className="mt-0.5 block text-xs text-muted">{c.sub}</span>
