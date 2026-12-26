@@ -2441,3 +2441,51 @@ html[data-portal-motion="reduced"] .holiday-bg-tree,html[data-portal-motion="red
 .tab-bg-pressed{outline:3px solid var(--tab-bg-c,#c9a227)!important;outline-offset:2px}
 @media print{.tab-bg-layer{display:none!important}}
 @media (prefers-reduced-motion:reduce){.tab-bg-layer{animation:none!important;transition:none!important}}
+
+/* Instant phone tab response (Ian 2026-12-26 09:14 screenshot): drawer stayed
+   open over a blank "Opening…" and the related background was barely
+   visible. Now: gold pressed state in the tap, a strong related gradient +
+   motif (edges strong, centre clear so text stays readable), and a header/
+   filter/row skeleton that paints before any chunk or data arrives.
+   Transform/opacity only, no blur/filter — phone-light. */
+.portal-nav-item:active,.portal-nav-item.tab-bg-pressed{background:linear-gradient(90deg,rgba(201,162,39,.55),rgba(201,162,39,.18))!important;outline:3px solid #f4ca72!important;outline-offset:-3px}
+.tab-bg-pressed{outline:3px solid #f4ca72!important;outline-offset:2px}
+.tab-bg-layer{background:
+ radial-gradient(ellipse at 0% 0%,color-mix(in srgb,var(--tab-bg-a,#19c4e7) 48%,transparent),transparent 52%),
+ radial-gradient(ellipse at 100% 6%,color-mix(in srgb,var(--tab-bg-b,#d852cf) 42%,transparent),transparent 50%),
+ radial-gradient(ellipse at 50% 108%,color-mix(in srgb,var(--tab-bg-c,#f4ba55) 40%,transparent),transparent 55%),
+ linear-gradient(140deg,color-mix(in srgb,var(--tab-bg-a,#19c4e7) 18%,transparent),transparent 42%,transparent 62%,color-mix(in srgb,var(--tab-bg-b,#d852cf) 18%,transparent))}
+.tab-bg-layer::before{content:"";position:absolute;inset:0;opacity:.14;background:
+ repeating-linear-gradient(0deg,color-mix(in srgb,var(--tab-bg-b,#6358e8) 55%,transparent) 0 1px,transparent 1px 44px),
+ repeating-linear-gradient(90deg,color-mix(in srgb,var(--tab-bg-a,#16b8df) 55%,transparent) 0 1px,transparent 1px 44px)}
+.tab-bg-layer::after{opacity:.2;right:1vw;bottom:2vh}
+.tab-skeleton{position:relative;border-radius:1rem;padding:1rem;overflow:hidden;background:
+ radial-gradient(ellipse at 0% 0%,color-mix(in srgb,var(--tab-bg-a,#16b8df) 55%,transparent),transparent 60%),
+ radial-gradient(ellipse at 100% 0%,color-mix(in srgb,var(--tab-bg-b,#6358e8) 50%,transparent),transparent 60%),
+ linear-gradient(150deg,color-mix(in srgb,var(--tab-bg-a,#16b8df) 22%,#fff),color-mix(in srgb,var(--tab-bg-c,#e7a944) 20%,#fff))}
+.tab-skeleton::before{content:"";position:absolute;inset:0;opacity:.16;background:
+ repeating-linear-gradient(0deg,color-mix(in srgb,var(--tab-bg-b,#6358e8) 60%,transparent) 0 1px,transparent 1px 40px),
+ repeating-linear-gradient(90deg,color-mix(in srgb,var(--tab-bg-a,#16b8df) 60%,transparent) 0 1px,transparent 1px 40px)}
+.tab-skeleton-instant{position:fixed;inset:64px 12px auto 12px;z-index:45;pointer-events:none;box-shadow:0 18px 44px rgba(14,42,74,.28)}
+.tab-skeleton-head{position:relative;display:flex;gap:.9rem;align-items:center}
+.tab-skeleton-motif{font-size:2.6rem;line-height:1}
+.tab-skeleton-head h2{font-size:1.5rem;font-weight:800;color:#0e2a4a;line-height:1.15}
+.tab-skeleton-head p{font-size:.9rem;color:#33475e}
+.tab-skeleton-filters{position:relative;display:flex;gap:.6rem;margin-top:1rem}
+.tab-skeleton-filters span{height:2.6rem;flex:1;border-radius:.6rem;background:rgba(255,255,255,.72);border:1px solid color-mix(in srgb,var(--tab-bg-b,#6358e8) 45%,transparent)}
+.tab-skeleton-rows{position:relative;display:grid;gap:.55rem;margin-top:.8rem}
+.tab-skeleton-rows span{height:2.4rem;border-radius:.55rem;background:rgba(255,255,255,.66);border-left:6px solid var(--tab-bg-a,#16b8df);animation:tab-skeleton-pulse 1.1s ease-in-out infinite alternate}
+.tab-skeleton-rows span:nth-child(2n){border-left-color:var(--tab-bg-b,#6358e8)}
+.tab-skeleton-rows span:nth-child(3n){border-left-color:var(--tab-bg-c,#e7a944)}
+@keyframes tab-skeleton-pulse{from{opacity:.55}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.tab-skeleton-rows span{animation:none}}
+html[data-portal-motion="reduced"] .tab-skeleton-rows span{animation:none}
+/* Holiday headline must not wash out tab content on phones. */
+@media (max-width:640px){
+.holiday-bg-flow-row{opacity:.09}
+.holiday-bg-flow-row-sub{opacity:.07}
+.holiday-bg-corner{font-size:40px;opacity:.18;bottom:96px}
+.tab-skeleton{padding:.85rem}
+.tab-skeleton-head h2{font-size:1.3rem}
+}
+@media print{.tab-skeleton-instant{display:none!important}}
