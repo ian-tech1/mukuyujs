@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Bell, Menu, Newspaper, Palette, SlidersHorizontal, X } from "lucide-react";
 import { SchoolLogo } from "@/components/school/logo";
 import { PortalLoadingBackdrop } from "@/components/school/portal-loading-backdrop";
@@ -24,6 +24,38 @@ const DocumentsView = lazy(() => import("@/components/school/documents-view").th
 const QrParentFeedbackInbox = lazy(() => import("@/components/school/qr-parent-feedback-inbox").then((m) => ({ default: m.QrParentFeedbackInbox })));
 const StaffMusicDock = lazy(() => import("@/components/school/music-dock").then((m) => ({ default: m.StaffMusicDock })));
 const OfflineCachePanel = lazy(() => import("@/components/school/offline-cache-panel").then((m) => ({ default: m.OfflineCachePanel })));
+// Chunk prefetchers: warming a tab's JS on drawer-open / touch intent / idle
+// means the tap itself never waits on the network (slow on phone data).
+const VIEW_PREFETCH: Record<string, () => Promise<unknown>> = {
+  calendar: () => import("@/components/school/holiday-calendar"),
+  learners: () => import("@/components/school/learners-view"),
+  marks: () => import("@/components/school/marks-view"),
+  analysis: () => import("@/components/school/analysis-view"),
+  reports: () => import("@/components/school/reports-view"),
+  marklists: () => import("@/components/school/marklists-view"),
+  "students-progress": () => import("@/components/school/students-progress-view"),
+  staff: () => import("@/components/school/staff-view"),
+  mail: () => import("@/components/school/mail-view"),
+  notifications: () => import("@/components/school/communications-view"),
+  newsletters: () => import("@/components/school/communications-view"),
+  timetable: () => import("@/components/school/timetable-view"),
+  services: () => import("@/components/school/school-services-view"),
+  textbooks: () => import("@/components/school/textbooks-view"),
+  documents: () => import("@/components/school/documents-view"),
+  "parent-feedback": () => import("@/components/school/qr-parent-feedback-inbox"),
+  settings: () => import("@/components/school/settings-view"),
+  results: () => import("@/components/school/results-view"),
+};
+const prefetchedViews = new Set<string>();
+function prefetchView(item: string) {
+  if (prefetchedViews.has(item)) return;
+  prefetchedViews.add(item);
+  void VIEW_PREFETCH[item]?.().catch(() => prefetchedViews.delete(item));
+}
+function connectionIsSlow() {
+  const c = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  return Boolean(c?.saveData || c?.effectiveType === "2g" || c?.effectiveType === "slow-2g");
+}
 import { getCommunicationCounts, getWorkspace, getWelcomePage, logout } from "@/lib/school/api";
 import { BrowserOfflineStore } from "@/lib/school/browser-offline-store";
 import { localFirstRepository } from "@/lib/school/local-first-repository";
@@ -33,7 +65,7 @@ import { visibleViews, type Workspace } from "@/lib/school/model";
 import { parseMusicSetting, type MusicOptions } from "@/lib/school/music";
 import { normalizeWelcomeDisplay } from "@/lib/school/welcome-display";
 import { applyDisplayPreferences, applyPortalBackdropColors, DEFAULT_DISPLAY_PREFERENCES, DISPLAY_PALETTES, NATURE_BACKDROP_SCENES, NATURE_BACKDROP_SCENE_LABELS, readDisplayPreferences, saveDisplayPreferences, type LocalDisplayPreferences } from "@/lib/school/display";
-import { shouldNavigateFromPortalNavEvent, shouldShowPortalTabOpeningBackground } from "@/lib/school/portal-navigation";
+import { shouldNavigateFromPortalNavEvent } from "@/lib/school/portal-navigation";
 import { isNativeAndroidApp } from "@/lib/pwa-install";
 
 const LABELS: Record<string, string> = {
@@ -131,6 +163,29 @@ function NatureBackdropVideo({ scene, visible, motionEnabled }: { scene: number;
   </div>;
 }
 
+// Isolated + memoised: the 8s scene cycle previously set state on PortalPage,
+// re-rendering the whole portal (header, drawer, current heavy view) every
+// 8 seconds — a steady source of phone scroll/tap jank. Now only these
+// decorative spans re-render, and phones get a static scene (no interval).
+const PortalBackdropScenes = memo(function PortalBackdropScenes({ backdropTheme, motion, backgroundMode, systemReducedMotion, tabOpening }: { backdropTheme: string; motion: boolean; backgroundMode: string; systemReducedMotion: boolean; tabOpening: boolean }) {
+  const [scene, setScene] = useState(0);
+  useEffect(() => { setScene(0); }, [backdropTheme]);
+  useEffect(() => {
+    if (!motion || backgroundMode !== "animated" || systemReducedMotion) return;
+    if (window.matchMedia("(max-width: 640px)").matches) return; // static on phones
+    const isNature = backdropTheme === "nature-cycle";
+    const count = isNature ? NATURE_BACKDROP_SCENE_LABELS.length : 18;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) setScene((v) => (v + 1) % count);
+    }, isNature ? 12_000 : 8_000);
+    return () => window.clearInterval(timer);
+  }, [backdropTheme, backgroundMode, motion, systemReducedMotion]);
+  return <>
+    {Array.from({ length: 18 }, (_, i) => <span key={i} className="portal-background-scene" data-background-scene={i} data-active={scene === i} aria-hidden="true" />)}
+    <NatureBackdropVideo scene={scene % NATURE_BACKDROP_SCENES.length} visible={backdropTheme === "nature-cycle"} motionEnabled={motion && !systemReducedMotion && !tabOpening} />
+  </>;
+});
+
 function PortalPage() {
   const navigate = useNavigate();
   const { view, offline } = Route.useSearch();
@@ -149,12 +204,15 @@ function PortalPage() {
   const [notice, setNotice] = useState("");
   const [open, setOpen] = useState(false);
   const [pendingView, setPendingView] = useState<string | null>(null);
+  // Keep-alive: recently visited tabs stay mounted (hidden) so returning is
+  // instant — no chunk reload, no refetch, no heavy recompute. Capped at 4
+  // to bound phone memory/DOM; oldest non-current tab is evicted.
+  const [visitedViews, setVisitedViews] = useState<string[]>([view]);
   const [tabOpeningView, setTabOpeningView] = useState<string | null>(null);
   const [staffMusic, setStaffMusic] = useState<{ enabled: boolean; url: string; options?: Partial<MusicOptions> }>({ enabled: false, url: "" });
   const [display, setDisplay] = useState<LocalDisplayPreferences>(DEFAULT_DISPLAY_PREFERENCES);
   const [dashboardPanelColorsEnabled, setDashboardPanelColorsEnabled] = useState(true);
   const [displaySettingsOpen, setDisplaySettingsOpen] = useState(false);
-  const [backdropScene, setBackdropScene] = useState(0);
   const [backdropTheme, setBackdropTheme] = useState("auto-sections");
   const [tabOpeningBackgroundsEnabled, setTabOpeningBackgroundsEnabled] = useState(true);
   const [tabOpeningSettingsLoaded, setTabOpeningSettingsLoaded] = useState(false);
@@ -411,10 +469,20 @@ function PortalPage() {
     };
   }, [localWorkspaceSource, offlineOnly, refresh]);
 
+  const wsMeId = ws?.me.id;
   useEffect(() => {
-    if (!ws) return;
+    if (!wsMeId) return;
     void refreshCommunicationCounts().catch(() => undefined);
-  }, [ws, refreshCommunicationCounts]);
+  }, [wsMeId, refreshCommunicationCounts]);
+
+  useEffect(() => {
+    if (!wsMeId || connectionIsSlow()) return;
+    const warm = () => { for (const item of ["learners", "marks", "analysis", "reports", "calendar"]) prefetchView(item); };
+    const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+    if (ric) { const id = ric(warm, { timeout: 4000 }); return () => (window as Window & { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback?.(id); }
+    const t = window.setTimeout(warm, 2500);
+    return () => window.clearTimeout(t);
+  }, [wsMeId]);
 
   useEffect(() => {
     const preferences = readDisplayPreferences();
@@ -430,20 +498,9 @@ function PortalPage() {
     return () => media.removeEventListener("change", update);
   }, []);
 
-  useEffect(() => {
-    if (!display.motion || display.backgroundMode !== "animated" || systemReducedMotion) return;
-    const isNatureMotion = backdropTheme === "nature-cycle";
-    const sceneCount = isNatureMotion ? NATURE_BACKDROP_SCENE_LABELS.length : 18;
-    const intervalMs = isNatureMotion ? 12_000 : 8_000;
-    const timer = window.setInterval(() => {
-      if (!document.hidden) setBackdropScene((scene) => (scene + 1) % sceneCount);
-    }, intervalMs);
-    return () => window.clearInterval(timer);
-  }, [backdropTheme, display.backgroundMode, display.motion, systemReducedMotion]);
 
   useEffect(() => {
     const resetScene = () => {
-      setBackdropScene(0);
       setBackdropTheme(document.documentElement.dataset.portalBackdropTheme || "auto-sections");
     };
     resetScene();
@@ -581,6 +638,7 @@ function PortalPage() {
       setOfflineUnlockBusy(false);
     }
   }
+  const gate = useMemo(() => ({ ws: ws as Workspace, refresh, flash, beginActivity, onWelcomeChange: (settings: { enabled: boolean; url: string }) => setStaffMusic({ ...settings, options: parseMusicSetting(settings.url || "").options }) }), [ws, refresh, flash, beginActivity]);
 
   if (offlineUnlockOwnerId) {
     if (isAndroidApp) {
@@ -638,41 +696,32 @@ function PortalPage() {
       if (open) closeNavigationDrawer();
       return;
     }
-    const showTabOpeningBackground = shouldShowPortalTabOpeningBackground({
-      view: item,
-      currentView: current,
-      enabled: tabOpeningBackgroundsEnabled,
-      settingsLoaded: tabOpeningSettingsLoaded,
-      reducedMotion: systemReducedMotion,
-    });
-    if (showTabOpeningBackground) {
-      // No flushSync: forcing a synchronous render of the heavy loader
-      // delayed the tap response on phones.
-      setTabOpeningView(item);
-    }
+    // Instant feedback only: pending tab highlights immediately and a slim
+    // progress bar shows. The old full-screen tab-opening overlay covered
+    // the new tab for 300ms, blocked taps, and cost a heavy blurred paint
+    // on every switch — the main "tabs respond slowly" feel on phones.
+    prefetchView(item);
+    setTabOpeningView(item);
     if (open) closeNavigationDrawer();
     setDisplaySettingsOpen(false);
     window.scrollTo(0, 0);
-    if (!showTabOpeningBackground) {
-      setPendingView(item);
-      previousViewRef.current = item;
-      void navigate({ to: "/portal", search: { view: item } });
-      return;
-    }
-    if (tabOpeningTimerRef.current !== null) window.clearTimeout(tabOpeningTimerRef.current);
+    setVisitedViews((prev) => {
+      const next = [...prev.filter((v) => v !== item), item];
+      return next.length > 4 ? next.slice(next.length - 4) : next;
+    });
     setPendingView(item);
     previousViewRef.current = item;
     void navigate({ to: "/portal", search: { view: item } });
+    if (tabOpeningTimerRef.current !== null) window.clearTimeout(tabOpeningTimerRef.current);
     tabOpeningTimerRef.current = window.setTimeout(() => {
       setTabOpeningView(null);
       tabOpeningTimerRef.current = null;
-    }, 300);
+    }, 600);
   }
 
-  const gate = { ws, refresh, flash, beginActivity, onWelcomeChange: (settings: { enabled: boolean; url: string }) => setStaffMusic({ ...settings, options: parseMusicSetting(settings.url || "").options }) };
 
   return (
-    <div className={`portal-animated-background min-h-screen w-full min-w-0 max-w-none overflow-x-clip bg-paper${tabOpeningView ? " portal-tab-opening-active" : ""}`} data-portal-section={current}>
+    <div className={`portal-animated-background min-h-screen w-full min-w-0 max-w-none overflow-x-clip bg-paper${tabOpeningView ? " portal-tab-opening-active" : ""}`} data-portal-section={current} data-tab-opening-backgrounds={tabOpeningBackgroundsEnabled && tabOpeningSettingsLoaded ? "on" : "off"}>
       <div inert={open}><InstallAppPrompt /></div>
       {open ? <button
         type="button"
@@ -698,8 +747,10 @@ function PortalPage() {
             <button
               key={item}
               type="button"
-              className={`portal-nav-item flex h-14 w-full items-center rounded-xl px-4 text-left text-xl font-bold ${current === item ? "portal-nav-item-active text-paper" : "text-paper/90"}`}
+              className={`portal-nav-item flex h-14 w-full touch-manipulation items-center rounded-xl px-4 text-left text-xl font-bold active:scale-[.99] ${current === item ? "portal-nav-item-active text-paper" : "text-paper/90"}`}
               aria-current={current === item ? "page" : undefined}
+              onPointerDown={() => prefetchView(item)}
+              onFocus={() => prefetchView(item)}
               onClick={(event) => {
                 if (shouldNavigateFromPortalNavEvent(event.type)) navigateToView(item);
               }}
@@ -796,33 +847,32 @@ function PortalPage() {
           </div>
         </header>
         <main id="main-content" tabIndex={-1} className={`portal-page-content w-full min-w-0 max-w-none px-4 py-6 lg:px-8 ${dashboardPanelColorsEnabled && display.motion && display.accentMotion ? "portal-panel-color-motion" : ""}`}>
-          {Array.from({ length: 18 }, (_, scene) => <span key={scene} className="portal-background-scene" data-background-scene={scene} data-active={backdropScene === scene} aria-hidden="true" />)}
-          <NatureBackdropVideo scene={backdropScene % NATURE_BACKDROP_SCENES.length} visible={backdropTheme === "nature-cycle"} motionEnabled={display.motion && !systemReducedMotion && !tabOpeningView} />
+          <PortalBackdropScenes backdropTheme={backdropTheme} motion={display.motion} backgroundMode={display.backgroundMode} systemReducedMotion={systemReducedMotion} tabOpening={Boolean(tabOpeningView)} />
           {offlineOnly || !networkOnline ? <p className="relative z-[1] mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950" role="status" aria-live="polite">{offlineOnly ? "Offline copy unlocked: this authorized snapshot is read-only and expires after 7 days." : "Connection lost: this open workspace is read-only. No edits are queued or saved while offline."} Reconnect to revalidate your account and refresh the copy.</p> : null}
           {error ? <p className="mb-4 rounded-md border border-bad/30 bg-card px-3 py-2 text-sm text-bad">{error}</p> : null}
           {notice ? <p className="mb-4 rounded-md border border-good/30 bg-card px-3 py-2 text-sm text-good">{notice}</p> : null}
           <fieldset disabled={(offlineOnly || !networkOnline) && !["newsletters", "services", "parent-feedback"].includes(current)} className="relative z-[1] m-0 min-w-0 border-0 p-0">
             <legend className="sr-only">Portal records are read-only while offline</legend>
             <Suspense fallback={<p className="px-4 py-10 text-center text-sm font-semibold text-navy" role="status">Opening…</p>}>
-            {current === "home" ? <DashboardView {...gate} unreadNotificationCount={communicationCounts.notifications} unreadNewsletterCount={communicationCounts.newsletters} onOpenView={navigateToView} /> : null}
-            {current === "calendar" ? <div className="space-y-4"><HolidayCalendar schoolName={ws.profile.name} motto={ws.profile.motto} /></div> : null}
-            {current === "learners" ? <LearnersView {...gate} /> : null}
-            {current === "marks" ? <MarksView {...gate} /> : null}
-            {current === "analysis" ? <AnalysisView {...gate} /> : null}
-            {current === "reports" ? <ReportsView {...gate} /> : null}
-            {current === "marklists" ? <MarklistsView {...gate} /> : null}
-            {current === "students-progress" ? <StudentsProgressView {...gate} /> : null}
-            {current === "staff" ? <StaffView {...gate} /> : null}
-            {current === "mail" ? <MailView {...gate} /> : null}
-            {current === "notifications" ? <CommunicationsView {...gate} section="notifications" onCountsChanged={refreshCommunicationCounts} /> : null}
-            {current === "newsletters" ? <CommunicationsView key={`${ws.me.id}:newsletters`} {...gate} section="newsletters" onCountsChanged={refreshCommunicationCounts} /> : null}
-            {current === "timetable" ? <TimetableView {...gate} /> : null}
-            {current === "services" ? <SchoolServicesView key={`${ws.me.id}:services`} {...gate} /> : null}
-            {current === "textbooks" ? <TextbooksView key={`${ws.me.id}:textbooks`} {...gate} /> : null}
-            {current === "documents" ? <DocumentsView key={`${ws.me.id}:documents`} {...gate} /> : null}
-            {current === "parent-feedback" ? <QrParentFeedbackInbox key={`${ws.me.id}:parent-feedback`} flash={flash} actorId={ws.me.id} /> : null}
-            {current === "settings" ? <SettingsView {...gate} /> : null}
-            {current === "results" ? <ResultsView {...gate} onOpenView={navigateToView} /> : null}
+            {visitedViews.includes("home") || current === "home" ? <div key="home" hidden={current !== "home"} aria-hidden={current !== "home"} style={{ display: current === "home" ? undefined : "none" }}><DashboardView {...gate} unreadNotificationCount={communicationCounts.notifications} unreadNewsletterCount={communicationCounts.newsletters} onOpenView={navigateToView} /></div> : null}
+            {visitedViews.includes("calendar") || current === "calendar" ? <div key="calendar" hidden={current !== "calendar"} aria-hidden={current !== "calendar"} style={{ display: current === "calendar" ? undefined : "none" }}><div className="space-y-4"><HolidayCalendar schoolName={ws.profile.name} motto={ws.profile.motto} /></div></div> : null}
+            {visitedViews.includes("learners") || current === "learners" ? <div key="learners" hidden={current !== "learners"} aria-hidden={current !== "learners"} style={{ display: current === "learners" ? undefined : "none" }}><LearnersView {...gate} /></div> : null}
+            {visitedViews.includes("marks") || current === "marks" ? <div key="marks" hidden={current !== "marks"} aria-hidden={current !== "marks"} style={{ display: current === "marks" ? undefined : "none" }}><MarksView {...gate} /></div> : null}
+            {visitedViews.includes("analysis") || current === "analysis" ? <div key="analysis" hidden={current !== "analysis"} aria-hidden={current !== "analysis"} style={{ display: current === "analysis" ? undefined : "none" }}><AnalysisView {...gate} /></div> : null}
+            {visitedViews.includes("reports") || current === "reports" ? <div key="reports" hidden={current !== "reports"} aria-hidden={current !== "reports"} style={{ display: current === "reports" ? undefined : "none" }}><ReportsView {...gate} /></div> : null}
+            {visitedViews.includes("marklists") || current === "marklists" ? <div key="marklists" hidden={current !== "marklists"} aria-hidden={current !== "marklists"} style={{ display: current === "marklists" ? undefined : "none" }}><MarklistsView {...gate} /></div> : null}
+            {visitedViews.includes("students-progress") || current === "students-progress" ? <div key="students-progress" hidden={current !== "students-progress"} aria-hidden={current !== "students-progress"} style={{ display: current === "students-progress" ? undefined : "none" }}><StudentsProgressView {...gate} /></div> : null}
+            {visitedViews.includes("staff") || current === "staff" ? <div key="staff" hidden={current !== "staff"} aria-hidden={current !== "staff"} style={{ display: current === "staff" ? undefined : "none" }}><StaffView {...gate} /></div> : null}
+            {visitedViews.includes("mail") || current === "mail" ? <div key="mail" hidden={current !== "mail"} aria-hidden={current !== "mail"} style={{ display: current === "mail" ? undefined : "none" }}><MailView {...gate} /></div> : null}
+            {visitedViews.includes("notifications") || current === "notifications" ? <div key="notifications" hidden={current !== "notifications"} aria-hidden={current !== "notifications"} style={{ display: current === "notifications" ? undefined : "none" }}><CommunicationsView {...gate} section="notifications" onCountsChanged={refreshCommunicationCounts} /></div> : null}
+            {visitedViews.includes("newsletters") || current === "newsletters" ? <div key="newsletters" hidden={current !== "newsletters"} aria-hidden={current !== "newsletters"} style={{ display: current === "newsletters" ? undefined : "none" }}><CommunicationsView key={`${ws.me.id}:newsletters`} {...gate} section="newsletters" onCountsChanged={refreshCommunicationCounts} /></div> : null}
+            {visitedViews.includes("timetable") || current === "timetable" ? <div key="timetable" hidden={current !== "timetable"} aria-hidden={current !== "timetable"} style={{ display: current === "timetable" ? undefined : "none" }}><TimetableView {...gate} /></div> : null}
+            {visitedViews.includes("services") || current === "services" ? <div key="services" hidden={current !== "services"} aria-hidden={current !== "services"} style={{ display: current === "services" ? undefined : "none" }}><SchoolServicesView key={`${ws.me.id}:services`} {...gate} /></div> : null}
+            {visitedViews.includes("textbooks") || current === "textbooks" ? <div key="textbooks" hidden={current !== "textbooks"} aria-hidden={current !== "textbooks"} style={{ display: current === "textbooks" ? undefined : "none" }}><TextbooksView key={`${ws.me.id}:textbooks`} {...gate} /></div> : null}
+            {visitedViews.includes("documents") || current === "documents" ? <div key="documents" hidden={current !== "documents"} aria-hidden={current !== "documents"} style={{ display: current === "documents" ? undefined : "none" }}><DocumentsView key={`${ws.me.id}:documents`} {...gate} /></div> : null}
+            {visitedViews.includes("parent-feedback") || current === "parent-feedback" ? <div key="parent-feedback" hidden={current !== "parent-feedback"} aria-hidden={current !== "parent-feedback"} style={{ display: current === "parent-feedback" ? undefined : "none" }}><QrParentFeedbackInbox key={`${ws.me.id}:parent-feedback`} flash={flash} actorId={ws.me.id} /></div> : null}
+            {visitedViews.includes("settings") || current === "settings" ? <div key="settings" hidden={current !== "settings"} aria-hidden={current !== "settings"} style={{ display: current === "settings" ? undefined : "none" }}><SettingsView {...gate} /></div> : null}
+            {visitedViews.includes("results") || current === "results" ? <div key="results" hidden={current !== "results"} aria-hidden={current !== "results"} style={{ display: current === "results" ? undefined : "none" }}><ResultsView {...gate} onOpenView={navigateToView} /></div> : null}
             </Suspense>
           </fieldset>
         </main>
@@ -839,17 +889,7 @@ function PortalPage() {
           <div className="portal-loading-track mt-5" aria-hidden="true"><span /></div>
         </section>
       </div> : null}
-      {tabOpeningView ? <div inert={open} className="portal-loading portal-loading-tab-opening portal-tab-opening-feedback fixed inset-0 z-[2147482999] grid min-h-[100svh] w-full place-items-center overflow-hidden px-4" data-activity-view={tabOpeningView} aria-hidden="true">
-        <PortalLoadingBackdrop />
-        <div className="portal-loading-center-shade" aria-hidden="true" />
-        <section className="portal-loading-card portal-loading-action-card text-center">
-          <p className="portal-loading-kicker">MUKUYU JUNIOR SCHOOL · LEARNING PORTAL</p>
-          <span className="portal-loading-orbit" aria-hidden="true"><SchoolLogo className="size-[6.5rem]" /></span>
-          <h2 className="portal-loading-feedback-message mt-5">Opening {LABELS[tabOpeningView] ?? tabOpeningView}</h2>
-          <p className="portal-loading-feedback-note mt-2">Preparing this part of the school portal.</p>
-          <div className="portal-loading-track mt-5" aria-hidden="true"><span /></div>
-        </section>
-      </div> : null}
+      {tabOpeningView ? <div className="portal-tab-progress" role="status" aria-label={`Opening ${LABELS[tabOpeningView] ?? tabOpeningView}`}><span /></div> : null}
     </div>
   );
 }
