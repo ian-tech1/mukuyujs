@@ -8,7 +8,7 @@ import { ACCESS_AREAS, ACCESS_GROUPS, canActorAccess, type AccessArea, type Acce
 import { DEFAULT_APPEARANCE, can, isAdmin } from "@/lib/school/model";
 import { DEFAULT_WELCOME_DISPLAY, hexToRgba, normalizeWelcomeDisplay, type WelcomeDisplayOptions } from "@/lib/school/welcome-display";
 import { applyPortalBackdropColors, DISPLAY_PALETTES, NATURE_BACKDROP_SCENE_LABELS, PORTAL_BACKDROP_THEMES } from "@/lib/school/display";
-import { addExam, addSubject, deleteSubject, addYear, changePassword, deleteStream, deleteExam, deleteYear, exportParentContacts, exportSchoolBackup, getWelcomePage, getSuperAdminAppIcon, listBackupSnapshots, restoreSchoolBackup, saveAppearance, saveBands, saveExams, saveProfile, saveSchoolName, saveReportOptions, saveStream, saveSubjects, saveTermAssessments, saveTermDate, saveWelcomePage, saveSuperAdminAppIcon, setActivePeriod, getMarkAuditHistory, saveMarkControl, saveRoleAccessPolicy, getParentLoginAudit, getPortalColorTypes, savePortalColorType, createDesktopSyncPairingCode, getDesktopSyncDevices, revokeDesktopSyncDevice, getDesktopLocalSyncChanges, applyDesktopRemoteSyncResponse, getDesktopLocalSyncConflicts, resolveDesktopLocalSyncConflict, getPwaInstallPopupSetting, savePwaInstallPopupSetting } from "@/lib/school/api";
+import { addExam, addSubject, deleteSubject, addYear, changePassword, deleteStream, deleteExam, deleteYear, exportParentContacts, exportSchoolBackup, getWelcomePage, getSuperAdminAppIcon, listBackupSnapshots, restoreSchoolBackup, saveAppearance, saveBands, saveExams, saveProfile, saveSchoolName, saveReportOptions, saveStream, saveSubjects, saveTermAssessments, saveTermDate, saveWelcomePage, saveSuperAdminAppIcon, setActivePeriod, getMarkAuditHistory, saveMarkControl, saveRoleAccessPolicy, getParentLoginAudit, getPortalColorTypes, savePortalColorType, createDesktopSyncPairingCode, getDesktopSyncDevices, revokeDesktopSyncDevice, getDesktopLocalSyncChanges, applyDesktopRemoteSyncResponse, getDesktopLocalSyncConflicts, resolveDesktopLocalSyncConflict, getPwaInstallPopupSetting, savePwaInstallPopupSetting, saveTermDateOverrides, checkMinistryTermDates } from "@/lib/school/api";
 import { DEFAULT_MUSIC_OPTIONS, formatPlaylistText, normalizeMusicOptions, parseMusicSetting, parsePlaylistText, type MusicOptions } from "@/lib/school/music";
 import { MusicStudioCard } from "@/components/school/music-studio";
 import { AdminAutomationCards } from "@/components/school/admin-automation-cards";
@@ -21,6 +21,7 @@ import { isValidSchoolAppIconDataUrl, MAX_SCHOOL_APP_ICON_BYTES } from "@/lib/sc
 import { isNativeAndroidApp, publishPwaInstallPromptSetting } from "@/lib/pwa-install";
 import { DEFAULT_REPORT_CARD_COLORS, defaultReportLevelColors, reportCardColors, reportLevelColorMap } from "@/lib/school/report-card-presentation";
 import { DEFAULT_REPORT_BACKUP_DOMAIN, DEFAULT_REPORT_PRIMARY_DOMAIN } from "@/lib/school/report-link";
+import { mergedTermYears, reportTermDates, type TermDateOverrides, type TermPeriod, type TermYear } from "@/lib/school/term-dates";
 
 /** Mount heavy Settings cards only when scrolled near: Settings previously
  * mounted ~20 cards at once, each firing its own API load, which hung phones. */
@@ -75,6 +76,7 @@ export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChang
       {ws.me.role === "super_admin" ? <LazyCard label="Device synchronization"><DesktopSyncAdminCard flash={flash} /></LazyCard> : null}
       {ws.me.role === "super_admin" ? <LazyCard label="Offline sync"><NativeSyncAdminCard flash={flash} staff={ws.staff} /></LazyCard> : null}
       {ws.me.role === "super_admin" ? <LazyCard label="Holiday wishes"><HolidayWishesCard flash={flash} schoolName={ws.profile.name} motto={ws.profile.motto} /></LazyCard> : null}
+      {ws.me.role === "super_admin" ? <TermDatesEditorCard overrides={ws.termDateOverrides} flash={flash} refresh={refresh} /> : null}
       {ws.me.role === "super_admin" ? <AdmissionNumberFormatCard flash={flash} /> : null}
       {ws.me.role === "super_admin" ? <SchoolNameCard name={ws.profile.name} flash={flash} refresh={refresh} /> : null}
       {ws.me.role === "super_admin" ? <LazyCard label="Welcome page"><WelcomePageCard flash={flash} refresh={refresh} beginActivity={beginActivity} onWelcomeChange={onWelcomeChange} /></LazyCard> : null}
@@ -1168,6 +1170,66 @@ function ReportColorField({ label, value, onChange }: { label: string; value: st
   </label>;
 }
 
+function TermDatesEditorCard({ overrides, flash, refresh }: { overrides: TermDateOverrides; flash: Gate["flash"]; refresh: () => Promise<void> }) {
+  const years = mergedTermYears(overrides);
+  const [yearNum, setYearNum] = useState(() => years[years.length - 1]?.year ?? new Date().getFullYear());
+  const [draft, setDraft] = useState<TermYear | null>(null);
+  const [newYear, setNewYear] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [ministry, setMinistry] = useState<Awaited<ReturnType<typeof checkMinistryTermDates>> | null>(null);
+  const current = draft && draft.year === yearNum ? draft : years.find((y) => y.year === yearNum) ?? null;
+  const edited = overrides.some((y) => y.year === yearNum);
+  const updatePeriod = (index: number, patch: Partial<TermPeriod>) => {
+    if (!current) return;
+    setDraft({ ...current, source: "Edited by the Super Admin in Settings.", periods: current.periods.map((p, i) => i === index ? { ...p, ...patch } : p) });
+  };
+  const save = async (next: TermDateOverrides, message: string) => {
+    setBusy(true);
+    try { await saveTermDateOverrides({ data: { overrides: next } }); setDraft(null); await refresh(); flash(message); }
+    catch (error) { flash(errText(error), true); } finally { setBusy(false); }
+  };
+  return <section className="space-y-3 rounded-md border border-line bg-card p-4">
+    <h2 className="font-serif text-xl text-navy">🏫 Kenya term dates editor (Super Admin)</h2>
+    <p className="text-sm text-muted">Built-in Ministry dates are used until you edit a year here. Edited dates override them everywhere: Calendar tab, downloads/print, term opening/closing notices (one email only), and report-card auto dates. Add a year when the Ministry has not published it yet. <strong>Term dates do not update automatically from the Ministry</strong> — there is no Ministry term-dates feed/API. Use “Check Ministry updates”, confirm the circular yourself, then edit and save here. Nothing is applied without your confirmation.</p>
+    <div className="flex flex-wrap items-end gap-2">
+      <label className="text-sm font-semibold">Year<select className={`${inputClass} mt-1`} value={yearNum} onChange={(e) => { setYearNum(Number(e.target.value)); setDraft(null); }}>
+        {years.map((y) => <option key={y.year} value={y.year}>{y.year}{overrides.some((o) => o.year === y.year) ? " (edited)" : ""}</option>)}
+      </select></label>
+      <input className={`${inputClass} max-w-[9rem]`} placeholder="2028" value={newYear} onChange={(e) => setNewYear(e.target.value)} aria-label="New term-dates year" />
+      <button className={btnGhost} type="button" onClick={() => {
+        const y = Number(newYear); if (!Number.isInteger(y) || y < 2000 || y > 2100) { flash("Enter a year like 2028.", true); return; }
+        setYearNum(y); setNewYear("");
+        setDraft({ year: y, source: "Edited by the Super Admin in Settings.", periods: [1, 2, 3].map((n) => ({ key: `t${n}`, label: `Term ${n}`, level: "junior" as const, kind: "term" as const, start: `${y}-01-01`, end: `${y}-01-01`, duration: "", emoji: "🏫" })) });
+      }}>Add year</button>
+      <button className={btnGhost} type="button" disabled={busy} onClick={async () => {
+        setBusy(true); try { setMinistry(await checkMinistryTermDates()); } catch (error) { flash(errText(error), true); } finally { setBusy(false); }
+      }}>{busy ? "Checking…" : "🔎 Check Ministry updates"}</button>
+    </div>
+    {ministry ? <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm">
+      <p className="font-semibold">Ministry check {new Date(ministry.checkedAt).toLocaleString("en-KE", { timeZone: "Africa/Nairobi" })} EAT — nothing was applied automatically.</p>
+      {ministry.results.map((r) => <p key={r.url} className="mt-1"><a className="font-semibold text-navy underline" href={r.url} target="_blank" rel="noreferrer">{r.label}</a>: {r.note}</p>)}
+    </div> : null}
+    {current ? <>
+      <p className="text-xs text-muted">{edited ? "✏️ Edited year — overrides built-in Ministry dates." : "Built-in Ministry dates (not edited)."} Source: {current.source}</p>
+      <div className="space-y-2">
+        {current.periods.map((period, index) => <div key={`${period.level}-${period.key}-${index}`} className="grid gap-2 rounded-md border border-line p-2 sm:grid-cols-6">
+          <label className="text-xs font-semibold">Label<input className={`${inputClass} mt-1`} value={period.label} onChange={(e) => updatePeriod(index, { label: e.target.value })} /></label>
+          <label className="text-xs font-semibold">Level<select className={`${inputClass} mt-1`} value={period.level} onChange={(e) => updatePeriod(index, { level: e.target.value as TermPeriod["level"] })}><option value="junior">Junior</option><option value="senior">Senior</option><option value="all">All</option></select></label>
+          <label className="text-xs font-semibold">Type<select className={`${inputClass} mt-1`} value={period.kind} onChange={(e) => updatePeriod(index, { kind: e.target.value as TermPeriod["kind"] })}><option value="term">Term</option><option value="half-term">Half-term</option><option value="holiday">Holiday</option><option value="assessment">Assessment</option><option value="exam">Exam</option></select></label>
+          <label className="text-xs font-semibold">Opens / starts<input className={`${inputClass} mt-1`} type="date" value={period.start} onChange={(e) => updatePeriod(index, { start: e.target.value })} /></label>
+          <label className="text-xs font-semibold">Closes / ends<input className={`${inputClass} mt-1`} type="date" value={period.end} onChange={(e) => updatePeriod(index, { end: e.target.value })} /></label>
+          <button className={`${btnGhost} self-end text-bad`} type="button" onClick={() => current && setDraft({ ...current, periods: current.periods.filter((_, i) => i !== index) })}>Remove</button>
+        </div>)}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button className={btnGhost} type="button" onClick={() => current && setDraft({ ...current, periods: [...current.periods, { key: `custom-${current.periods.length + 1}`, label: "Half-term", level: "junior", kind: "half-term", start: `${yearNum}-01-01`, end: `${yearNum}-01-01`, duration: "", emoji: "🌤️" }] })}>Add period (half-term / holiday)</button>
+        <button className={btnClass} type="button" disabled={busy || !draft} onClick={() => draft && save([...overrides.filter((y) => y.year !== draft.year), draft], `Kenya term dates for ${draft.year} saved. Calendar, downloads, notices and report auto-dates now use them.`)}>Save term dates</button>
+        {edited ? <button className={btnGhost} type="button" disabled={busy} onClick={() => save(overrides.filter((y) => y.year !== yearNum), `Edited ${yearNum} dates removed — built-in Ministry dates restored.`)}>Reset to built-in Ministry dates</button> : null}
+      </div>
+    </> : <p className="text-sm text-muted">No term dates for {yearNum} yet — use Add year above.</p>}
+  </section>;
+}
+
 function CalendarCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "refresh">) {
   const [yearId, setYearId] = useState(ws.profile.activeYearId || ws.years[0]?.id || "");
   const [termId, setTermId] = useState(ws.profile.activeTermId || "t3");
@@ -1214,6 +1276,15 @@ function CalendarCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "refre
       <label className="block text-sm">Greeting on report cards for this term<textarea className={`${inputClass} mt-1 h-16 py-2`} value={greeting} onChange={(event) => setGreeting(event.target.value)} placeholder="Example: JS Teachers wish you a Merry Christmas and a Happy New Year!" /></label>
       <label className="block text-sm font-semibold">CAT note for {ws.terms.find((term) => term.id === termId)?.name ?? "this term"} {ws.years.find((year) => year.id === yearId)?.name ?? ""}<textarea className={`${inputClass} mt-1 h-16 py-2`} value={catNote} onChange={(event) => setCatNote(event.target.value)} placeholder="Example: CAT 1 is the end-of-term examination" /></label>
       <div className="flex flex-wrap gap-2">
+        <button className={btnGhost} type="button" onClick={() => {
+          const yearNum = Number(ws.years.find((y) => y.id === yearId)?.name);
+          const termNum = Number(termId.replace(/\D/g, "")) || (ws.terms.findIndex((t) => t.id === termId) + 1);
+          const auto = reportTermDates(yearNum, termNum, "junior", ws.termDateOverrides);
+          if (!auto.closingDate && !auto.openingDate) { flash(`No Kenya term dates for ${yearNum} Term ${termNum} yet — add them in Kenya term dates editor above, or type dates manually.`, true); return; }
+          if (auto.closingDate) setClosing(auto.closingDate);
+          if (auto.openingDate) setOpening(auto.openingDate);
+          flash(`Closing ${auto.closingDate || "—"} and opening ${auto.openingDate || "—"} selected from term dates. Check, edit if needed, then Save these dates.`);
+        }}>📅 Auto select opening &amp; closing dates from term dates</button>
         <button className={btnClass} type="submit">Save these dates</button>
         <button className={btnGhost} type="button" onClick={async () => {
           try { await setActivePeriod({ data: { yearId, termId } }); flash("This is now the current term."); await refresh(); }

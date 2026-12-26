@@ -12,7 +12,9 @@ import { extrasFor } from "@/lib/school/extras";
 import { downloadReportPdf, qrFor } from "@/lib/school/pdf";
 import { buildReportExamChoices, chooseReportExams, filterReportMarksToGrade, remapMarksForReport, reportExamLabel } from "@/lib/school/report-period";
 import { reportProfileForDownload } from "@/lib/school/report-card-download";
-import { savePathwayScores, saveTermNote } from "@/lib/school/api";
+import { savePathwayScores, saveTermDate, saveTermNote } from "@/lib/school/api";
+import { reportTermDates } from "@/lib/school/term-dates";
+import { can } from "@/lib/school/model";
 import { canActorAccess } from "@/lib/school/role-access";
 
 export function ReportsView({ ws, flash, refresh, beginActivity }: Gate) {
@@ -237,6 +239,24 @@ export function ReportsView({ ws, flash, refresh, beginActivity }: Gate) {
         <span className="text-xs text-muted">Applies to downloaded report-card PDFs.</span>
       </div> : null}
       <PeriodBar ws={ws} yearId={period.yearId} termId={period.termId} onYear={period.setYearId} onTerm={period.setTermId} />
+      {can(ws.me, "calendar") ? <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-card p-3">
+        <button className={btnGhost} type="button" onClick={async () => {
+          const yearNum = Number(ws.years.find((y) => y.id === period.yearId)?.name);
+          const termNum = Number(period.termId.replace(/\D/g, "")) || (ws.terms.findIndex((t) => t.id === period.termId) + 1);
+          const auto = reportTermDates(yearNum, termNum, "junior", ws.termDateOverrides);
+          if (!auto.closingDate && !auto.openingDate) { flash(`No Kenya term dates for ${yearNum} Term ${termNum} yet — add them in Settings → Kenya term dates editor.`, true); return; }
+          try {
+            await saveTermDate({ data: { yearId: period.yearId, termId: period.termId,
+              closingDate: auto.closingDate || period.calendar?.closingDate || "",
+              openingDate: auto.openingDate || period.calendar?.openingDate || "",
+              reportTitle: period.calendar?.reportTitle ?? "", requirements: period.calendar?.requirements ?? "",
+              catNote: period.calendar?.catNote ?? "", greeting: period.calendar?.greeting ?? "" } });
+            await refresh();
+            flash(`Report closing ${auto.closingDate || "—"} and opening ${auto.openingDate || "—"} selected from term dates. Preview and PDF now use them; edit in Settings → Report dates if needed.`);
+          } catch (error) { flash(errText(error), true); }
+        }}>📅 Auto select opening &amp; closing dates from term dates</button>
+        <span className="text-xs text-muted">Closing {period.calendar?.closingDate || "not set"} · Opening {period.calendar?.openingDate || "not set"} (junior term dates; editable in Settings)</span>
+      </div> : null}
       <section className="space-y-3 rounded-md border border-line bg-card p-4" aria-labelledby="report-download-options-title">
         <div>
           <h2 id="report-download-options-title" className="font-serif text-xl text-navy">Report-card download options</h2>

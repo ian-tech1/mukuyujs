@@ -85,7 +85,7 @@ export function ReportSheet({
           {profile.showQr ? (
             <div className="w-28 shrink-0 border border-line bg-white p-1 text-center">
               {qr ? <img src={qr} alt="Scan to open this report" className="mx-auto block size-24 object-contain" /> : <span className="text-xs text-muted">Loading QR…</span>}
-              <span className="block text-[9px] leading-tight text-muted">SCAN REPORT</span>
+              <span className="block whitespace-nowrap text-[8px] font-semibold leading-tight tracking-wide text-muted">SCAN &amp; OPEN REPORT</span>
             </div>
           ) : null}
           <div className="min-w-0">
