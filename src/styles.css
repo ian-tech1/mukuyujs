@@ -2427,3 +2427,17 @@ html[data-portal-motion="reduced"] .holiday-bg-tree,html[data-portal-motion="red
 .portal-nav-item{transition:none}
 .portal-page-content :is(article,section)[class~="bg-card"][class~="shadow-card"]:hover{transform:none}
 }
+
+/* Per-tab background response restored (Ian 2026-12-26): one fixed
+   translucent themed layer under the holiday background (z70), above page
+   surface; CSS-variable swap + opacity/transform pulse only — no blur,
+   no filter, no re-render, so tabs/scrolling stay fast on phones. */
+.tab-bg-layer{position:fixed;inset:0;z-index:65;pointer-events:none;opacity:1;background:
+ radial-gradient(ellipse at 12% 8%,color-mix(in srgb,var(--tab-bg-a,#19c4e7) 26%,transparent),transparent 46%),
+ radial-gradient(ellipse at 88% 16%,color-mix(in srgb,var(--tab-bg-b,#d852cf) 22%,transparent),transparent 44%),
+ radial-gradient(ellipse at 50% 96%,color-mix(in srgb,var(--tab-bg-c,#f4ba55) 20%,transparent),transparent 50%),
+ linear-gradient(140deg,color-mix(in srgb,var(--tab-bg-a,#19c4e7) 10%,transparent),transparent 45%,color-mix(in srgb,var(--tab-bg-b,#d852cf) 10%,transparent))}
+.tab-bg-layer::after{content:var(--tab-bg-motif,"🏫");position:absolute;right:2vw;bottom:4vh;font-size:clamp(5rem,16vw,11rem);line-height:1;opacity:.08}
+.tab-bg-pressed{outline:3px solid var(--tab-bg-c,#c9a227)!important;outline-offset:2px}
+@media print{.tab-bg-layer{display:none!important}}
+@media (prefers-reduced-motion:reduce){.tab-bg-layer{animation:none!important;transition:none!important}}

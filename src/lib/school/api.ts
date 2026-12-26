@@ -26,6 +26,7 @@ import { reportCardColors } from "@/lib/school/report-card-presentation";
 import { DEFAULT_REPORT_BACKUP_DOMAIN, DEFAULT_REPORT_PRIMARY_DOMAIN, normalizeReportDomain, reportLinksEmailText } from "@/lib/school/report-link";
 import { sendSchoolBackupEmail } from "@/lib/school/backup-email";
 import { emailFooter, emailFromHeader, resolveSchoolName, withEmailFooter } from "@/lib/school/email-footer";
+import { passwordChangeConfirmationEmail, type PasswordChangeKind } from "@/lib/school/password-reset-email";
 import { MAX_EXPANDED_BACKUP_JSON_BYTES, MAX_GZIPPED_BACKUP_BASE64_CHARS, MAX_GZIPPED_BACKUP_BYTES, MAX_WEB_BACKUP_JSON_BYTES } from "@/lib/school/backup-format";
 import { decodeBackupFromStorage, encodeBackupForStorage } from "@/lib/school/backup-storage";
 import { isValidSchoolAppIconDataUrl } from "@/lib/school/app-icon";
@@ -676,7 +677,9 @@ export const completeParentFirstLoginPasswordChange = createServerFn({ method: "
       return rows;
     });
     if (!updated[0]) throw new Error("The password could not be changed. Please sign in again.");
-    return { ok: true };
+    const emailSent = await sendPasswordChangeConfirmation(me.email, me.fullName, "first-login");
+    try { await writeServiceAudit(sql, me, "password_set_first_login", "user", me.id, `Parent set password on first sign-in; confirmation email ${emailSent ? "sent" : "not sent"}.`); } catch { /* audit best-effort */ }
+    return { ok: true, emailSent };
   });
 
 function parentCodeDigest(email: string, code: string) {
@@ -810,6 +813,17 @@ function parentPasswordResetDigest(email: string, code: string) {
   return createHmac("sha256", secret).update(`parent-password-reset:${email}:${code}`).digest("hex");
 }
 
+// Confirmation email after a SELF-SERVICE password change/reset (Ian
+// 2026-12-26). Never emails the password itself. Failure never blocks the
+// already-completed change; caller surfaces emailSent honestly.
+async function sendPasswordChangeConfirmation(email: string, fullName: string | null, kind: PasswordChangeKind) {
+  try {
+    const { subject, body } = passwordChangeConfirmationEmail({ fullName, kind });
+    const delivery = await sendPasswordEmail(email, subject, body);
+    return delivery.sent;
+  } catch { return false; }
+}
+
 export const requestParentPasswordResetCode = createServerFn({ method: "POST" })
   .validator((input: { email: string }) => input)
   .handler(async ({ data }) => {
@@ -857,7 +871,7 @@ export const resetParentPassword = createServerFn({ method: "POST" })
         await tx`update parent_password_reset_codes set attempts = attempts + 1, consumed_at = case when attempts + 1 >= 5 then now() else consumed_at end where id = ${challenge.id}`;
         return null;
       }
-      const users = await tx<{ id: string; role: string; active: boolean; session_version: number }>`select id, role, active, session_version from users where email = ${email} for update`;
+      const users = await tx<{ id: string; role: string; active: boolean; session_version: number; full_name: string }>`select id, role, active, session_version, full_name from users where email = ${email} for update`;
       const user = users[0];
       if (!user || user.role !== "parent" || !user.active) {
         await tx`update parent_password_reset_codes set consumed_at = now() where id = ${challenge.id}`;
@@ -867,11 +881,13 @@ export const resetParentPassword = createServerFn({ method: "POST" })
       await tx`update users set password_hash = ${hashPassword(password)}, session_version = ${sessionVersion}, must_change_password = false, must_change_password_expires_at = null where id = ${user.id}`;
       await captureRowAfterWrite(tx, capture, "staff_directory", [user.id], { actorId: user.id, origin: "web" }, { deleteIfMissing: false });
       await tx`update parent_password_reset_codes set consumed_at = now() where id = ${challenge.id}`;
-      return { userId: user.id, sessionVersion };
+      return { userId: user.id, sessionVersion, fullName: user.full_name };
     });
     if (!reset) throw new Error("That email or code is not valid. Request a new reset code and try again.");
     await clearLoginAccountLimitForEmail(sql, email);
-    return { ok: true };
+    const emailSent = await sendPasswordChangeConfirmation(email, reset.fullName, "reset");
+    try { await writeServiceAudit(sql, { id: reset.userId, fullName: reset.fullName, role: "parent" } as Me, "password_reset_self", "user", reset.userId, `Parent reset own password via email code; confirmation email ${emailSent ? "sent" : "not sent"}.`); } catch { /* audit best-effort */ }
+    return { ok: true, emailSent };
   });
 
 export const getParentLoginAudit = createServerFn({ method: "GET" }).handler(async () => {
@@ -1138,6 +1154,7 @@ export const changePassword = createServerFn({ method: "POST" })
       select password_hash, session_version from users where id = ${me.id}`;
     const row = rows[0];
     if (!row || !verifyPassword(data.current ?? "", row.password_hash)) throw new Error("Current password is not correct.");
+    if (verifyPassword(data.next, row.password_hash)) throw new Error("Choose a new password different from your current password.");
     const version = row.session_version + 1;
     await withSyncCapture(sql, async (tx, capture) => {
       await tx`update users set password_hash = ${hashPassword(data.next)}, session_version = ${version} where id = ${me.id}`;
@@ -1145,7 +1162,9 @@ export const changePassword = createServerFn({ method: "POST" })
     });
     const session = await sessionApi();
     await session.update({ userId: me.id, v: version });
-    return { ok: true };
+    const emailSent = await sendPasswordChangeConfirmation(me.email, me.fullName, "change");
+    try { await writeServiceAudit(sql, me, "password_changed_self", "user", me.id, `Changed own password in Settings; confirmation email ${emailSent ? "sent" : "not sent"}.`); } catch { /* audit best-effort */ }
+    return { ok: true, emailSent };
   });
 
 export const saveProfile = createServerFn({ method: "POST" })

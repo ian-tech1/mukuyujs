@@ -8,6 +8,7 @@ import { getWelcomePage } from "@/lib/school/api";
 import { maybeSendDueHolidayWishes } from "@/lib/school/holiday-wishes-server";
 import { PORTAL_BACKDROP_THEME_IDS, type AppearancePalette } from "@/lib/school/model";
 import { applyDisplayPreferences, applyPortalBackdropColors, readDisplayPreferences } from "@/lib/school/display";
+import { installTabBackgroundResponse } from "@/lib/school/tab-background";
 import { initializePwaInstallCapture } from "@/lib/pwa-install";
 import { registerOfflineServiceWorker } from "@/lib/pwa-offline";
 import appCss from "../styles.css?url";
@@ -85,6 +86,7 @@ function DeferredHolidayBackground() {
 
 function AppearanceBootstrap() {
   useEffect(() => {
+    const uninstallTabBg = installTabBackgroundResponse();
     initializePwaInstallCapture();
     void registerOfflineServiceWorker();
     const apply = (colors: Record<string, unknown>) => {
@@ -110,6 +112,7 @@ function AppearanceBootstrap() {
         // Invalid or unavailable browser storage should not prevent the portal from loading.
       }
     }).finally(() => applyDisplayPreferences(readDisplayPreferences()));
+    return uninstallTabBg;
   }, []);
   return null;
 }

@@ -67,6 +67,7 @@ import { normalizeWelcomeDisplay } from "@/lib/school/welcome-display";
 import { applyDisplayPreferences, applyPortalBackdropColors, DEFAULT_DISPLAY_PREFERENCES, DISPLAY_PALETTES, NATURE_BACKDROP_SCENES, NATURE_BACKDROP_SCENE_LABELS, readDisplayPreferences, saveDisplayPreferences, type LocalDisplayPreferences } from "@/lib/school/display";
 import { shouldNavigateFromPortalNavEvent } from "@/lib/school/portal-navigation";
 import { isNativeAndroidApp } from "@/lib/pwa-install";
+import { applyTabBackground } from "@/lib/school/tab-background";
 
 const LABELS: Record<string, string> = {
   home: "Overview",
@@ -701,6 +702,7 @@ function PortalPage() {
     // the new tab for 300ms, blocked taps, and cost a heavy blurred paint
     // on every switch — the main "tabs respond slowly" feel on phones.
     prefetchView(item);
+    applyTabBackground(item); // instant related background, no re-render cost
     setTabOpeningView(item);
     if (open) closeNavigationDrawer();
     setDisplaySettingsOpen(false);
@@ -725,8 +727,8 @@ function PortalPage() {
       <div inert={open}><InstallAppPrompt /></div>
       {open ? <button
         type="button"
-        className="fixed inset-0 z-40 cursor-default bg-black/50"
         aria-hidden="true"
+        className="fixed inset-0 z-40 cursor-default bg-black/50"
         tabIndex={-1}
         onClick={closeNavigationDrawer}
       /> : null}
