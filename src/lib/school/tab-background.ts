@@ -1,93 +1,252 @@
-// Per-tab background response (Ian 2026-12-26): every tab across the
-// website answers a tap with a related themed background. Implemented as
-// ONE fixed translucent layer + CSS variables set imperatively on <html>:
-// no React state, no whole-portal re-render, transform/opacity pulse only,
-// so tab loading/scrolling speed is untouched (PR #144 gains preserved).
-export type TabBackgroundTheme = { key: string; a: string; b: string; c: string; motif: string };
-const T = (key: string, a: string, b: string, c: string, motif: string): TabBackgroundTheme => ({ key, a, b, c, motif });
-export const TAB_BACKGROUNDS: Record<string, TabBackgroundTheme> = {
-  home: T("home", "#19c4e7", "#d852cf", "#f4ba55", "🏫"), overview: T("overview", "#19c4e7", "#416ce5", "#f4ba55", "🏫"),
-  calendar: T("calendar", "#f59e0b", "#dc2626", "#16a34a", "📅"), learners: T("learners", "#19c99a", "#36aede", "#e4bd43", "🎓"),
-  marks: T("marks", "#16b8df", "#6358e8", "#e7a944", "✏️"), analysis: T("analysis", "#626ce8", "#dc55c1", "#e3ad48", "📊"),
-  reports: T("reports", "#268be0", "#9153db", "#e15fa8", "🏆"), marklists: T("marklists", "#20bcae", "#499edc", "#8b64d6", "📋"),
-  "students-progress": T("students-progress", "#22c55e", "#0ea5e9", "#f59e0b", "📈"), staff: T("staff", "#24aee8", "#725ce1", "#d65ba8", "👩‍🏫"),
-  mail: T("mail", "#20a9dc", "#d957a4", "#745dde", "✉️"), notifications: T("notifications", "#f59e0b", "#ef4444", "#8b5cf6", "🔔"),
-  newsletters: T("newsletters", "#ec4899", "#8b5cf6", "#f59e0b", "📰"), timetable: T("timetable", "#f97316", "#2563eb", "#eab308", "🕐📅"),
-  services: T("services", "#1fc49a", "#4e97da", "#faa645", "🛎️"), "parent-feedback": T("parent-feedback", "#28b7d2", "#dc58a9", "#7164df", "👨‍👩‍👧"),
-  settings: T("settings", "#299ed8", "#a65bd0", "#e1b34f", "⚙️"), results: T("results", "#26b9dd", "#a95cc9", "#e6ab43", "🎯"),
-  textbooks: T("textbooks", "#16a34a", "#0ea5e9", "#f59e0b", "📚"), documents: T("documents", "#f59e0b", "#dc2626", "#2563eb", "📁🗂️"),
-  performance: T("performance", "#22c55e", "#06b6d4", "#a855f7", "📈"), quality: T("quality", "#f59e0b", "#22c55e", "#0ea5e9", "✅"),
-  interventions: T("interventions", "#ef4444", "#f59e0b", "#22c55e", "🛟"), download: T("download", "#059669", "#0ea5e9", "#f59e0b", "⬇️"),
-  print: T("print", "#475569", "#c9a227", "#0ea5e9", "🖨️"), preview: T("preview", "#a855f7", "#ec4899", "#f59e0b", "👀"),
-  selections: T("selections", "#6366f1", "#06b6d4", "#22c55e", "☑️"), layout: T("layout", "#0ea5e9", "#6366f1", "#f59e0b", "🧩"),
-  colors: T("colors", "#ef4444", "#f59e0b", "#22c55e", "🎨"), links: T("links", "#06b6d4", "#3b82f6", "#a855f7", "🔗"),
-  account: T("account", "#0ea5e9", "#22c55e", "#f59e0b", "👤"), contact: T("contact", "#14b8a6", "#f59e0b", "#ec4899", "📞"),
-  music: T("music", "#a855f7", "#ec4899", "#06b6d4", "🎵"), radio: T("radio", "#f43f5e", "#f59e0b", "#06b6d4", "📻"),
-  install: T("install", "#059669", "#0ea5e9", "#c9a227", "📲"), update: T("update", "#2563eb", "#22c55e", "#f59e0b", "🔄"),
+// Per-tab background response (Ian 2026-12-26, clarified): tapping ANY tab
+// answers instantly with a background RELATED TO THAT TAB — marks blue
+// grid/pencil, timetable clock/calendar, documents folder, calendar dates,
+// analysis charts, reports certificate, learners people, mail envelope,
+// settings gear… — at the same quality/strength/auto-response as the
+// first-open background (garland strip, large horizontal headline rows
+// flowing downwards, big corner motif, strong related gradient), NOT a
+// copy of the holiday splash. The holiday headline stays as its own
+// subtle layer above (z70); this tab scene is the response (z65).
+//
+// Why Ian saw "no auto-response" before: the old layer was only faint
+// translucent edge gradients (transparent centre, motif at 0.2 opacity
+// bottom-right, no headline/garland/scene), mostly covered by opaque
+// white cards, under the holiday layer, fading in from 0.55 opacity —
+// and re-tapping the current tab early-returned without applying at all.
+//
+// Implementation stays phone-light: ONE fixed layer built once, children
+// updated imperatively (textContent/CSS vars/dataset) on pointerdown —
+// no React state, no whole-portal re-render, no blur/filter/heavy
+// particles, transform/opacity animation only, paused on scroll/hidden,
+// reduced-motion respected, print-hidden (styles.css). The scene
+// PERSISTS as the tab's background until another tab is tapped.
+export type TabBackgroundTheme = {
+  key: string; a: string; b: string; c: string; motif: string;
+  headline: string; pattern: string;
 };
+const T = (key: string, a: string, b: string, c: string, motif: string, headline: string, pattern: string): TabBackgroundTheme =>
+  ({ key, a, b, c, motif, headline, pattern });
+export const TAB_BACKGROUNDS: Record<string, TabBackgroundTheme> = {
+  home: T("home", "#19c4e7", "#d852cf", "#f4ba55", "🏫", "Mukuyu Junior School", "school"),
+  overview: T("overview", "#19c4e7", "#416ce5", "#f4ba55", "🏫", "Overview", "school"),
+  calendar: T("calendar", "#f59e0b", "#dc2626", "#16a34a", "📅", "Calendar & Term Dates", "calendar"),
+  learners: T("learners", "#19c99a", "#36aede", "#e4bd43", "🎓", "Learners", "people"),
+  marks: T("marks", "#16b8df", "#6358e8", "#e7a944", "✏️", "Enter Marks", "grid"),
+  analysis: T("analysis", "#626ce8", "#dc55c1", "#e3ad48", "📊", "Analysis", "chart"),
+  reports: T("reports", "#268be0", "#9153db", "#e15fa8", "🏆", "Report Cards", "certificate"),
+  marklists: T("marklists", "#20bcae", "#499edc", "#8b64d6", "📋", "Mark Lists", "list"),
+  "students-progress": T("students-progress", "#22c55e", "#0ea5e9", "#f59e0b", "📈", "Students Progress", "growth"),
+  staff: T("staff", "#24aee8", "#725ce1", "#d65ba8", "👩‍🏫", "Staff", "people"),
+  mail: T("mail", "#20a9dc", "#d957a4", "#745dde", "✉️", "Mail Log", "envelope"),
+  notifications: T("notifications", "#f59e0b", "#ef4444", "#8b5cf6", "🔔", "Notifications", "bell"),
+  newsletters: T("newsletters", "#ec4899", "#8b5cf6", "#f59e0b", "📰", "Newsletters", "newspaper"),
+  timetable: T("timetable", "#f97316", "#2563eb", "#eab308", "🕐📅", "Timetable", "clock"),
+  services: T("services", "#1fc49a", "#4e97da", "#faa645", "🛎️", "School Services", "rings"),
+  "parent-feedback": T("parent-feedback", "#28b7d2", "#dc58a9", "#7164df", "💬", "Parents Feedback", "chat"),
+  settings: T("settings", "#299ed8", "#a65bd0", "#e1b34f", "⚙️", "Settings", "gear"),
+  results: T("results", "#26b9dd", "#a95cc9", "#e6ab43", "🎯", "My Results", "target"),
+  textbooks: T("textbooks", "#16a34a", "#0ea5e9", "#f59e0b", "📚", "Textbooks", "book"),
+  documents: T("documents", "#f59e0b", "#dc2626", "#2563eb", "📁🗂️", "Documents", "folder"),
+  attendance: T("attendance", "#0ea5e9", "#22c55e", "#f59e0b", "📝", "Attendance", "list"),
+  performance: T("performance", "#22c55e", "#06b6d4", "#a855f7", "📈", "Performance", "growth"),
+  quality: T("quality", "#f59e0b", "#22c55e", "#0ea5e9", "✅", "Data Quality", "check"),
+  interventions: T("interventions", "#ef4444", "#f59e0b", "#22c55e", "🛟", "Interventions", "rings"),
+  download: T("download", "#059669", "#0ea5e9", "#f59e0b", "⬇️", "Download", "download"),
+  print: T("print", "#475569", "#c9a227", "#0ea5e9", "🖨️", "Print", "print"),
+  save: T("save", "#059669", "#2563eb", "#c9a227", "💾", "Saving", "check"),
+  preview: T("preview", "#a855f7", "#ec4899", "#f59e0b", "👀", "Preview", "eye"),
+  selections: T("selections", "#6366f1", "#06b6d4", "#22c55e", "☑️", "Selections", "check"),
+  layout: T("layout", "#0ea5e9", "#6366f1", "#f59e0b", "🧩", "Layout", "puzzle"),
+  colors: T("colors", "#ef4444", "#f59e0b", "#22c55e", "🎨", "Colours", "palette"),
+  links: T("links", "#06b6d4", "#3b82f6", "#a855f7", "🔗", "Links & Domains", "link"),
+  account: T("account", "#0ea5e9", "#22c55e", "#f59e0b", "👤", "Parent Account", "people"),
+  contact: T("contact", "#14b8a6", "#f59e0b", "#ec4899", "📞", "Contact Details", "phone"),
+  music: T("music", "#a855f7", "#ec4899", "#06b6d4", "🎵", "Music", "rings"),
+  radio: T("radio", "#f43f5e", "#f59e0b", "#06b6d4", "📻", "Radio", "rings"),
+  install: T("install", "#059669", "#0ea5e9", "#c9a227", "📲", "Install App", "download"),
+  update: T("update", "#2563eb", "#22c55e", "#f59e0b", "🔄", "Update App", "rings"),
+};
+// Order matters: specific labels before the substrings they contain
+// ("Students progress" is not Learners, "Newsletters" is not Mail,
+// "Mark lists" is not Enter marks, "Parents Feedback" is not Account).
 const KEYWORDS: [RegExp, string][] = [
-  [/calendar|term dates/i, "calendar"], [/learner|student progress/i, "learners"], [/enter marks|marks entry/i, "marks"],
-  [/analysis|analytics/i, "analysis"], [/report card/i, "reports"], [/mark list/i, "marklists"], [/staff|teacher/i, "staff"],
-  [/mail|email|message to/i, "mail"], [/notification|notice/i, "notifications"], [/newsletter/i, "newsletters"],
-  [/timetable/i, "timetable"], [/service/i, "services"], [/parent.*feedback|feedback/i, "parent-feedback"],
-  [/setting/i, "settings"], [/my results|results/i, "results"], [/textbook/i, "textbooks"], [/document/i, "documents"],
-  [/performance/i, "performance"], [/data quality|quality/i, "quality"], [/intervention/i, "interventions"],
-  [/download/i, "download"], [/print/i, "print"], [/preview/i, "preview"], [/selection/i, "selections"],
-  [/layout/i, "layout"], [/colour|color/i, "colors"], [/link|domain/i, "links"],
-  [/create parent account|parent account/i, "account"], [/contact/i, "contact"],
-  [/music/i, "music"], [/radio/i, "radio"], [/install/i, "install"], [/update app|download.*app/i, "update"],
-  [/overview|home/i, "home"],
+  [/students?\s*progress/i, "students-progress"], [/mark\s*lists?/i, "marklists"],
+  [/report\s*cards?/i, "reports"], [/parents?\s*feedback|feedback/i, "parent-feedback"],
+  [/download|export|backup/i, "download"], [/print/i, "print"],
+  [/^save\b|save\s+(changes|settings|term|dates|subjects|exams|grading|report|colour|color|parent|admission|cat)/i, "save"],
+  [/preview/i, "preview"], [/selections?/i, "selections"], [/layout/i, "layout"],
+  [/calendar|term\s*dates/i, "calendar"], [/timetable/i, "timetable"],
+  [/documents?|circulars?/i, "documents"], [/textbooks?/i, "textbooks"],
+  [/notifications?|notices?/i, "notifications"], [/newsletters?/i, "newsletters"],
+  [/analysis|analytics/i, "analysis"], [/settings?|appearance|display/i, "settings"],
+  [/school\s*services|services/i, "services"], [/attendance/i, "attendance"],
+  [/staff|teachers?/i, "staff"], [/learners?/i, "learners"],
+  [/enter\s*marks|marks\s*entry|open\s*marks|\bmarks\b/i, "marks"],
+  [/my\s*results|results/i, "results"], [/performance/i, "performance"],
+  [/data\s*quality|quality/i, "quality"], [/interventions?/i, "interventions"],
+  [/colours?|colors?/i, "colors"], [/links?|domains?/i, "links"],
+  [/parent\s*account|create\s*parent|account/i, "account"], [/contact/i, "contact"],
+  [/mail|e-?mail|message\s*to/i, "mail"], [/music/i, "music"], [/radio/i, "radio"],
+  [/install/i, "install"], [/update\s*app|app\s*update/i, "update"],
+  [/overview|home|welcome/i, "home"],
 ];
 const PALETTE = Object.values(TAB_BACKGROUNDS);
-export function resolveTabBackground(input: string): TabBackgroundTheme {
+export function matchTabBackground(input: string): { theme: TabBackgroundTheme; matched: boolean } {
   const raw = (input || "").trim();
   const direct = TAB_BACKGROUNDS[raw.toLowerCase()];
-  if (direct) return direct;
-  for (const [re, key] of KEYWORDS) if (re.test(raw)) return TAB_BACKGROUNDS[key];
+  if (direct) return { theme: direct, matched: true };
+  for (const [re, key] of KEYWORDS) if (re.test(raw)) return { theme: TAB_BACKGROUNDS[key], matched: true };
   // Every other tab still responds: stable colour from its label.
   let h = 0; for (const ch of raw.toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return PALETTE[h % PALETTE.length];
+  return { theme: PALETTE[h % PALETTE.length], matched: false };
 }
+export function resolveTabBackground(input: string): TabBackgroundTheme {
+  return matchTabBackground(input).theme;
+}
+
 let layer: HTMLDivElement | null = null;
+let flowRows: HTMLElement[] = [];
+let motifEl: HTMLElement | null = null;
+let currentKey = "";
+let lastAppliedAt = 0;
+export function currentTabBackgroundKey() { return currentKey; }
+
+function ensureLayer(): HTMLDivElement {
+  if (layer && layer.isConnected) return layer;
+  layer = document.createElement("div");
+  layer.className = "tab-bg-layer";
+  layer.setAttribute("aria-hidden", "true");
+  // Same treatment family as first-open, tab-related content: garland
+  // strip, related pattern, large horizontal headline rows flowing
+  // downwards, big corner motif. Built once; taps only swap text/vars.
+  layer.innerHTML =
+    '<div class="tab-bg-garland"></div>' +
+    '<div class="tab-bg-pattern"></div>' +
+    '<div class="tab-bg-flow"><span class="tab-bg-flow-row"></span>' +
+    '<span class="tab-bg-flow-row tab-bg-flow-row-sub"></span></div>' +
+    '<div class="tab-bg-motif"></div>';
+  document.body.appendChild(layer);
+  flowRows = Array.from(layer.querySelectorAll<HTMLElement>(".tab-bg-flow-row"));
+  motifEl = layer.querySelector<HTMLElement>(".tab-bg-motif");
+  return layer;
+}
+
 export function applyTabBackground(input: string) {
   if (typeof document === "undefined") return;
   const theme = resolveTabBackground(input);
+  const now = Date.now();
+  // Portal re-applies the same view on route commit right after the tap;
+  // don't double-pulse, but a deliberate re-tap (>800ms) pulses again.
+  const repeat = theme.key === currentKey && now - lastAppliedAt < 800;
+  currentKey = theme.key;
+  lastAppliedAt = now;
   const root = document.documentElement;
   root.dataset.tabBackground = theme.key;
+  root.dataset.tabPattern = theme.pattern;
   root.style.setProperty("--tab-bg-a", theme.a);
   root.style.setProperty("--tab-bg-b", theme.b);
   root.style.setProperty("--tab-bg-c", theme.c);
   root.style.setProperty("--tab-bg-motif", `"${theme.motif}"`);
-  if (!layer || !layer.isConnected) {
-    layer = document.createElement("div");
-    layer.className = "tab-bg-layer"; layer.setAttribute("aria-hidden", "true");
-    document.body.appendChild(layer);
-  }
-  const reduced = root.dataset.portalMotion === "reduced" || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (!reduced && layer.animate) {
-    layer.animate(
-      [{ opacity: 0.55, transform: "scale(1.04)" }, { opacity: 1, transform: "scale(1)" }],
-      { duration: 450, easing: "ease-out" },
+  const el = ensureLayer();
+  const headline = `${theme.motif} ${theme.headline} ${theme.motif}`;
+  for (const row of flowRows) if (row.textContent !== headline) row.textContent = headline;
+  if (motifEl && motifEl.textContent !== theme.motif) motifEl.textContent = theme.motif;
+  if (repeat) return;
+  const reduced = root.dataset.portalMotion === "reduced" ||
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!reduced && el.animate) {
+    // Strong from the first frame (never a faint fade-in): a quick
+    // settle from slightly larger, like the splash arriving.
+    el.animate(
+      [{ opacity: 0.92, transform: "scale(1.045)" }, { opacity: 1, transform: "scale(1)" }],
+      { duration: 420, easing: "ease-out" },
+    );
+    motifEl?.animate?.(
+      [{ transform: "scale(1.35) rotate(-6deg)" }, { transform: "scale(1) rotate(0deg)" }],
+      { duration: 480, easing: "ease-out" },
     );
   }
 }
-// One delegated listener covers ALL tab systems site-wide (drawer, dashboard
-// sub-tabs, parent dashboard, settings, calendar download/print, reports…)
+
+// One delegated listener covers ALL tab systems site-wide (drawer,
+// dashboard sub-tabs, parent dashboard, settings sections, calendar
+// Download/Print, analysis/report sub-tabs, download/save controls)
 // without touching each component or adding renders.
 export function installTabBackgroundResponse() {
   if (typeof document === "undefined") return () => {};
-  const onPointerDown = (event: Event) => {
+  let lastPointerEl: Element | null = null;
+  let lastPointerAt = 0;
+
+  const respond = (event: Event) => {
     const target = event.target as Element | null;
-    const el = target?.closest?.("button, a, [role='tab']") as HTMLElement | null;
+    const el = target?.closest?.("button, a, [role='tab'], summary, [data-tab-bg]") as HTMLElement | null;
     if (!el || el.closest("input, textarea, select")) return;
+    if ((el as HTMLButtonElement).disabled) return;
+    const aria = el.getAttribute("aria-label") || "";
+    if (/hide holiday|sign out/i.test(aria) || /^sign out$/i.test((el.textContent || "").trim())) return;
     const href = el.getAttribute("href") || "";
     const view = href.match(/[?&]view=([a-z-]+)/)?.[1];
-    const label = el.dataset.tabBg || view || el.getAttribute("aria-label") || el.textContent || "";
+    const label = el.dataset.tabBg || view || aria || el.textContent || "";
     if (!label.trim()) return;
-    applyTabBackground(label.slice(0, 80));
+    const { theme, matched } = matchTabBackground(label.slice(0, 80));
+    const tabLike = matched || el.dataset.tabBg || view ||
+      el.getAttribute("role") === "tab" || el.hasAttribute("aria-selected") ||
+      Boolean(el.closest("nav, [role='tablist']"));
+    if (tabLike) {
+      applyTabBackground(theme.key);
+    } else if (currentKey) {
+      // Ordinary controls (edit/add/delete/…) still get the auto-response
+      // pulse, but keep the current tab's related scene instead of
+      // switching the whole background to an unrelated hash theme.
+      lastAppliedAt = 0; // force the pulse
+      applyTabBackground(currentKey);
+    } else {
+      return; // e.g. login page before any tab: splash owns the screen
+    }
     el.classList.add("tab-bg-pressed");
     window.setTimeout(() => el.classList.remove("tab-bg-pressed"), 350);
   };
+
+  const onPointerDown = (event: Event) => {
+    lastPointerEl = (event.target as Element | null)?.closest?.("button, a, [role='tab'], summary, [data-tab-bg]") ?? null;
+    lastPointerAt = Date.now();
+    respond(event);
+  };
+  // Keyboard/programmatic activation has no pointerdown; click covers it
+  // without double-applying after a real tap.
+  const onClick = (event: Event) => {
+    const el = (event.target as Element | null)?.closest?.("button, a, [role='tab'], summary, [data-tab-bg]");
+    if (el && el === lastPointerEl && Date.now() - lastPointerAt < 700) return;
+    respond(event);
+  };
+  // Pause the flowing headline while scrolling (phone paint) and when
+  // the page is hidden; it resumes shortly after interaction stops.
+  let pauseTimer = 0;
+  const pause = () => {
+    layer?.classList.add("tab-bg-paused");
+    window.clearTimeout(pauseTimer);
+    pauseTimer = window.setTimeout(() => layer?.classList.remove("tab-bg-paused"), 600);
+  };
+  const onVisibility = () => layer?.classList.toggle("tab-bg-paused", document.hidden);
+  // Direct load / refresh / back-forward on a portal tab shows that
+  // tab's related background immediately, not only after a tap.
+  const applyFromUrl = () => {
+    if (!window.location.pathname.includes("/portal")) return;
+    const view = new URLSearchParams(window.location.search).get("view") || "home";
+    applyTabBackground(view);
+  };
+  applyFromUrl();
   document.addEventListener("pointerdown", onPointerDown, { capture: true, passive: true });
-  return () => document.removeEventListener("pointerdown", onPointerDown, { capture: true });
+  document.addEventListener("click", onClick, { capture: true, passive: true });
+  window.addEventListener("scroll", pause, { passive: true });
+  window.addEventListener("popstate", applyFromUrl);
+  document.addEventListener("visibilitychange", onVisibility);
+  return () => {
+    document.removeEventListener("pointerdown", onPointerDown, { capture: true });
+    document.removeEventListener("click", onClick, { capture: true });
+    window.removeEventListener("scroll", pause);
+    window.removeEventListener("popstate", applyFromUrl);
+    document.removeEventListener("visibilitychange", onVisibility);
+    window.clearTimeout(pauseTimer);
+  };
 }
