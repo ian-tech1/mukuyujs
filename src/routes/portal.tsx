@@ -723,12 +723,12 @@ function PortalPage() {
 
 
   return (
-      <div inert={open}><InstallAppPrompt /></div>
     <div className={`portal-animated-background min-h-screen w-full min-w-0 max-w-none overflow-x-clip bg-paper${tabOpeningView ? " portal-tab-opening-active" : ""}`} data-portal-section={current} data-tab-opening-backgrounds={tabOpeningBackgroundsEnabled && tabOpeningSettingsLoaded ? "on" : "off"}>
+      <div inert={open}><InstallAppPrompt /></div>
       {open ? <button
         type="button"
-        className="fixed inset-0 z-40 cursor-default bg-black/50"
         aria-hidden="true"
+        className="fixed inset-0 z-40 cursor-default bg-black/50"
         tabIndex={-1}
         onClick={closeNavigationDrawer}
       /> : null}
