@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Bell, Menu, Newspaper, Palette, SlidersHorizontal, X } from "lucide-react";
 import { SchoolLogo } from "@/components/school/logo";
 import { PortalLoadingBackdrop } from "@/components/school/portal-loading-backdrop";
@@ -123,6 +123,7 @@ function TabSkeleton({ viewKey }: { viewKey: string }) {
   return (
     <div className="tab-skeleton" role="status" aria-live="polite" aria-label={`Opening ${LABELS[viewKey] ?? viewKey}`}
       style={{ ["--tab-bg-a" as string]: theme.a, ["--tab-bg-b" as string]: theme.b, ["--tab-bg-c" as string]: theme.c }}>
+      <div className="tab-skeleton-banner" aria-hidden="true">{theme.motif} {theme.headline} {theme.motif}</div>
       <div className="tab-skeleton-head">
         <span className="tab-skeleton-motif" aria-hidden="true">{theme.motif}</span>
         <div><h2>{LABELS[viewKey] ?? viewKey}</h2><p>{ACTIVITY_NOTES[viewKey] ?? "Preparing this part of the school portal."}</p></div>
@@ -150,11 +151,21 @@ function showInstantTabShell(viewKey: string) {
   shell.style.setProperty("--tab-bg-a", theme.a);
   shell.style.setProperty("--tab-bg-b", theme.b);
   shell.style.setProperty("--tab-bg-c", theme.c);
-  shell.innerHTML = `<div class="tab-skeleton-head"><span class="tab-skeleton-motif">${theme.motif}</span><div><h2></h2><p></p></div></div><div class="tab-skeleton-filters"><span></span><span></span><span></span></div><div class="tab-skeleton-rows">${"<span></span>".repeat(6)}</div>`;
+  shell.innerHTML = `<div class="tab-skeleton-banner"></div><div class="tab-skeleton-head"><span class="tab-skeleton-motif">${theme.motif}</span><div><h2></h2><p></p></div></div><div class="tab-skeleton-filters"><span></span><span></span><span></span></div><div class="tab-skeleton-rows">${"<span></span>".repeat(6)}</div>`;
+  shell.querySelector(".tab-skeleton-banner")!.textContent = `${theme.motif} ${theme.headline} ${theme.motif}`;
   shell.querySelector("h2")!.textContent = LABELS[viewKey] ?? viewKey;
   shell.querySelector("p")!.textContent = ACTIVITY_NOTES[viewKey] ?? "Preparing this part of the school portal.";
   if (instantShellTimer !== null) window.clearTimeout(instantShellTimer);
-  instantShellTimer = window.setTimeout(() => { shell?.remove(); instantShellTimer = null; }, 1500);
+  // Safety net only: normally removed the moment React commits the new
+  // tab (effect on `view`), handing over to the identical Suspense
+  // skeleton / loaded tab. On a very slow chunk it must not vanish at
+  // 1.5s and reveal the old tab as if the tap did nothing.
+  instantShellTimer = window.setTimeout(() => { shell?.remove(); instantShellTimer = null; }, 6000);
+}
+
+function hideInstantTabShell() {
+  if (instantShellTimer !== null) { window.clearTimeout(instantShellTimer); instantShellTimer = null; }
+  document.getElementById("mukuyu-instant-tab-shell")?.remove();
 }
 
 const browserOfflineStore = new BrowserOfflineStore();
@@ -630,6 +641,11 @@ function PortalPage() {
     return () => document.removeEventListener("keydown", handleDrawerKeys);
   }, [open]);
 
+  // The open tab's related background is present from first paint /
+  // refresh / back-forward, and the imperative instant shell hands over
+  // as soon as React commits the tapped tab.
+  useEffect(() => { applyTabBackground(view); hideInstantTabShell(); }, [view]);
+
   useEffect(() => () => {
     if (activityTimerRef.current !== null) window.clearTimeout(activityTimerRef.current);
     if (tabOpeningTimerRef.current !== null) window.clearTimeout(tabOpeningTimerRef.current);
@@ -758,6 +774,9 @@ function PortalPage() {
     activityTokenRef.current += 1;
     setActivityMessage("");
     if (item === current) {
+      // Re-tap still gets the auto-response (previously this early
+      // return meant tapping the open tab showed no background at all).
+      applyTabBackground(item);
       if (open) closeNavigationDrawer();
       return;
     }
@@ -786,6 +805,8 @@ function PortalPage() {
     }, 600);
   }
 
+  // Plain object (not useMemo): this line sits after early returns, and
+  // a hook there changes hook count when the workspace loads (#310).
   const gate = { ws, refresh, flash, beginActivity, onWelcomeChange: (settings: { enabled: boolean; url: string }) => setStaffMusic({ ...settings, options: parseMusicSetting(settings.url || "").options }) };
 
   return (
@@ -867,10 +888,10 @@ function PortalPage() {
             <p className="truncate text-base text-muted">{ws.profile.termName} {ws.profile.academicYear}</p>
             <NetworkStatusIndicator />
             {isAndroidApp === false ? <Suspense fallback={null}><OfflineCachePanel workspace={ws} disabled={offlineOnly || !networkOnline} credentialReady={offlineCredentialOwnerId === ws.me.id} onCredential={(ownerId, passphrase) => { offlineCredentialRef.current = { ownerId, passphrase }; setOfflineCredentialOwnerId(ownerId); }} onLock={() => { offlineCredentialRef.current = null; setOfflineCredentialOwnerId(null); }} /></Suspense> : null}
-            {views.includes("notifications") ? <button type="button" className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-line bg-card px-3 text-xs font-semibold text-navy shadow-sm" onClick={() => navigateToView("notifications")} aria-label={`${communicationCounts.notifications} unread notifications`}>
+            {views.includes("notifications") ? <button type="button" className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-line bg-card px-3 text-xs font-semibold text-navy shadow-sm" data-tab-bg="notifications" onPointerDown={() => navigateToView("notifications")} onClick={() => navigateToView("notifications")} aria-label={`${communicationCounts.notifications} unread notifications`}>
               <Bell size={16} aria-hidden="true" /><span className="hidden sm:inline">Notifications</span><span className="rounded-full bg-brass-soft px-2 py-0.5 text-[11px] font-bold text-navy">{communicationCounts.notifications > 99 ? "99+" : communicationCounts.notifications}</span>
             </button> : null}
-            {views.includes("newsletters") ? <button type="button" className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-line bg-card px-3 text-xs font-semibold text-navy shadow-sm" onClick={() => navigateToView("newsletters")} aria-label={`${communicationCounts.newsletters} unread newsletters`}>
+            {views.includes("newsletters") ? <button type="button" className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-line bg-card px-3 text-xs font-semibold text-navy shadow-sm" data-tab-bg="newsletters" onPointerDown={() => navigateToView("newsletters")} onClick={() => navigateToView("newsletters")} aria-label={`${communicationCounts.newsletters} unread newsletters`}>
               <Newspaper size={16} aria-hidden="true" /><span className="hidden sm:inline">Newsletters</span><span className="rounded-full bg-brass-soft px-2 py-0.5 text-[11px] font-bold text-navy">{communicationCounts.newsletters > 99 ? "99+" : communicationCounts.newsletters}</span>
             </button> : null}
           </div>
