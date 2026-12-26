@@ -2394,3 +2394,25 @@ html[data-portal-motion="reduced"] .holiday-bg-tree,html[data-portal-motion="red
 /* QR scanned report: one light loading screen (no heavy blurred animation layers). */
 .portal-loading-light::before,.portal-loading-light::after{animation:none;filter:none;opacity:.35}
 @media (max-width:640px){.portal-loading-light::before,.portal-loading-light::after{display:none}}
+
+/* Main dashboard phone speed (2026-12-26): Ian's Redmi 14C Chrome — main tabs
+   and scrolling still slow while cloud desktop was instant. Causes were
+   continuous full-page paint, not data: animated cosmic background-position,
+   huge ::before/::after gradient layers drifting, every card cycling
+   background-color, 18 backdrop scene layers, backdrop-blur sticky bars.
+   Phones keep the same colours/branding, static; desktop unchanged.
+   No content-visibility (caused blank sections). */
+.portal-tab-progress{position:fixed;top:0;left:0;right:0;height:3px;z-index:2147483000;pointer-events:none;background:transparent}
+.portal-tab-progress span{display:block;height:100%;width:40%;border-radius:999px;background:linear-gradient(90deg,#19cbe5,#c9a227,#b91c1c);animation:portal-tab-progress-slide .6s ease-in-out infinite alternate}
+@keyframes portal-tab-progress-slide{from{transform:translateX(0)}to{transform:translateX(150%)}}
+@media (max-width:640px){
+.portal-animated-background{animation:none;background-size:100% 100%}
+.portal-page-content::before,.portal-page-content::after{animation:none}
+.portal-background-scene{animation:none;transition:none}
+.portal-background-scene:not([data-active="true"]){display:none}
+.portal-page-content.portal-panel-color-motion :is(article,section,form)[class~="bg-card"],.portal-page-content.portal-panel-color-motion div[class~="bg-card"][class~="shadow-card"],.portal-page-content.portal-panel-color-motion .dashboard-panel-color-cycle,.portal-page-content.portal-panel-color-motion .marks-import-panel{animation:none}
+.portal-page-content [class*="backdrop-blur"],.music-dock-mini-button,.music-dock-panel{backdrop-filter:none;-webkit-backdrop-filter:none}
+.shadow-card{box-shadow:0 1px 3px rgba(14,42,74,.08)}
+.portal-nav-item{transition:none}
+.portal-page-content :is(article,section)[class~="bg-card"][class~="shadow-card"]:hover{transform:none}
+}
