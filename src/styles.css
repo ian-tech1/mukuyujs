@@ -2489,3 +2489,16 @@ html[data-portal-motion="reduced"] .tab-skeleton-rows span{animation:none}
 .tab-skeleton-head h2{font-size:1.3rem}
 }
 @media print{.tab-skeleton-instant{display:none!important}}
+/* Timetable/Documents were faint/plain vs other tabs (Ian 2026-12-26 live
+   check): muted teal / slate-grey themes washed out under the holiday
+   layer. Vivid clock/calendar + folder themes (tab-background.ts) with a
+   stronger edge gradient, denser related grid and a large dual motif.
+   Edges strong, centre clear for text; transform/opacity only, no blur. */
+html[data-tab-background="timetable"] .tab-bg-layer,html[data-tab-background="documents"] .tab-bg-layer{background:
+ radial-gradient(ellipse at 0% 0%,color-mix(in srgb,var(--tab-bg-a) 62%,transparent),transparent 54%),
+ radial-gradient(ellipse at 100% 6%,color-mix(in srgb,var(--tab-bg-b) 56%,transparent),transparent 52%),
+ radial-gradient(ellipse at 50% 108%,color-mix(in srgb,var(--tab-bg-c) 52%,transparent),transparent 56%),
+ linear-gradient(140deg,color-mix(in srgb,var(--tab-bg-a) 24%,transparent),transparent 42%,transparent 60%,color-mix(in srgb,var(--tab-bg-b) 24%,transparent))}
+html[data-tab-background="timetable"] .tab-bg-layer::before,html[data-tab-background="documents"] .tab-bg-layer::before{opacity:.22}
+html[data-tab-background="timetable"] .tab-bg-layer::after,html[data-tab-background="documents"] .tab-bg-layer::after{opacity:.34;font-size:clamp(4.5rem,13vw,9rem);right:1vw;bottom:3vh}
+@media print{html[data-tab-background="timetable"] .tab-bg-layer,html[data-tab-background="documents"] .tab-bg-layer{display:none!important}}

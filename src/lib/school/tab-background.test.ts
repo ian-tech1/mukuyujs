@@ -22,3 +22,16 @@ test("marks skeleton theme is blue/purple grid family, distinct per tab", () => 
   assert.notEqual(marks.a, resolveTabBackground("analysis").a);
   assert.notEqual(resolveTabBackground("calendar").motif, marks.motif);
 });
+test("timetable/documents themes are strong and related, not faint/plain", () => {
+  const tt = resolveTabBackground("timetable"), docs = resolveTabBackground("documents");
+  assert.equal(tt.motif, "🕐📅"); assert.equal(docs.motif, "📁🗂️");
+  // Vivid colours only — no slate/grey washout like the old documents theme.
+  for (const t of [tt, docs]) for (const c of [t.a, t.b, t.c]) assert.notEqual(c, "#64748b");
+  assert.equal(tt.a, "#f97316"); assert.equal(docs.a, "#f59e0b");
+});
+test("holiday wishes card interpolates send times, never literal braces", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const src = await readFile(new URL("../../components/school/holiday-wishes-card.tsx", import.meta.url), "utf8");
+  assert.ok(!src.includes("auto-send {s.sendTimes.slot1} & {s.sendTimes.slot2}"), "literal {s.sendTimes…} must not render");
+  assert.ok(src.includes("auto-send ${s.sendTimes.slot1} & ${s.sendTimes.slot2} EAT"));
+});
