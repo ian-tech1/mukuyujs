@@ -51,7 +51,9 @@ export function DownloadActivityOverlay() {
       }
 
       const button = target.closest<HTMLButtonElement>("button");
-      if (!button || button.disabled) return;
+      // Opening a sub-tab (e.g. Analysis "Download Merit List") is
+      // navigation, not a download — never show the preparing splash.
+      if (!button || button.disabled || button.getAttribute("role") === "tab" || button.hasAttribute("data-no-download-overlay")) return;
       const buttonLabel = button.getAttribute("aria-label") || button.textContent || "";
       if (!DOWNLOAD_LABEL.test(buttonLabel)) return;
       start(`Preparing ${buttonLabel.trim().replace(/\s+/g, " ")}`);
@@ -67,6 +69,7 @@ export function DownloadActivityOverlay() {
       const target = event.target;
       if (!(target instanceof Element)) return;
       const el = target.closest("button, a[download]");
+      if (el?.getAttribute("role") === "tab" || el?.hasAttribute("data-no-download-overlay")) return;
       const label = el?.getAttribute("aria-label") || el?.textContent || "";
       if (el && DOWNLOAD_LABEL.test(label)) prefetchPdfLibraries();
     };
