@@ -724,6 +724,7 @@ function PortalPage() {
       const gate = { ws, refresh, flash, beginActivity, onWelcomeChange: (settings: { enabled: boolean; url: string }) => setStaffMusic({ ...settings, options: parseMusicSetting(settings.url || "").options }) };
 
   return (
+      <div className={`portal-animated-background min-h-screen w-full min-w-0 max-w-none overflow-x-clip bg-paper${tabOpeningView ? " portal-tab-opening-active" : ""}`} data-portal-section={current} data-tab-opening-backgrounds={tabOpeningBackgroundsEnabled && tabOpeningSettingsLoaded ? "on" : "off"}>
       <div inert={open}><InstallAppPrompt /></div>
       {open ? <button
         type="button"
