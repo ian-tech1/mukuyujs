@@ -2323,14 +2323,24 @@ html[data-portal-motion="reduced"] .welcome-static.welcome-hero::after {
 .holiday-bg-ribbon small{display:block;font-size:.7rem;opacity:.92;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .holiday-bg-ribbon button{pointer-events:auto;border:0;background:rgba(255,255,255,.22);color:#fff;width:1.5rem;height:1.5rem;border-radius:999px;font-size:1rem;line-height:1}
 
+/* Large HORIZONTAL holiday headline rows flowing DOWNWARDS (Ian 2026-12-26:
+   e.g. HAPPY BOXING DAY in large font, written horizontally, moving down).
+   Transform/opacity only, pointer-events none (parent), pauses on
+   scroll/touch/hidden via .holiday-bg-paused, still under reduced motion. */
 .holiday-bg-flow{position:absolute;inset:0;overflow:hidden}
-.holiday-bg-flow-col{position:absolute;top:0;display:flex;flex-direction:column;gap:2.2rem;writing-mode:vertical-rl;white-space:nowrap;font-weight:800;letter-spacing:.14em;font-size:clamp(.8rem,2.4vw,1.15rem);opacity:.20;color:transparent;background:linear-gradient(180deg,var(--holiday-a,#14532d),var(--holiday-b,#b91c1c),#c9a227);-webkit-background-clip:text;background-clip:text;filter:drop-shadow(0 1px 2px rgba(255,255,255,.55));animation:holiday-flow-down linear infinite;will-change:transform}
-.holiday-bg-flow-col em{font-style:normal}
-@keyframes holiday-flow-down{from{transform:translate3d(-50%,-55%,0)}to{transform:translate3d(-50%,55vh,0)}}
-.holiday-bg-paused .holiday-bg-flow-col,.holiday-bg-paused .holiday-bg-particle,.holiday-bg-paused .holiday-bg-garland span{animation-play-state:paused}
-@media (max-width:640px){.holiday-bg-flow-col:nth-child(2),.holiday-bg-flow-col:nth-child(3){display:none}.holiday-bg-flow-col{opacity:.16}}
-@media (prefers-reduced-motion:reduce){.holiday-bg-particle,.holiday-bg-garland span,.holiday-bg-flow-col{animation:none}}
-html[data-portal-motion="reduced"] .holiday-bg-particle,html[data-portal-motion="reduced"] .holiday-bg-garland span,html[data-portal-motion="reduced"] .holiday-bg-flow-col{animation:none}
+.holiday-bg-flow-row{position:absolute;top:0;left:50%;white-space:nowrap;text-transform:uppercase;font-weight:900;letter-spacing:.06em;line-height:1.1;font-size:clamp(2.4rem,6.5vw,4.8rem);opacity:.17;color:transparent;background:linear-gradient(90deg,var(--holiday-a,#14532d),var(--holiday-b,#b91c1c),#c9a227,var(--holiday-a,#14532d));-webkit-background-clip:text;background-clip:text;animation:holiday-flow-down linear infinite;will-change:transform}
+.holiday-bg-flow-row-sub{font-size:clamp(1.5rem,4vw,2.9rem);opacity:.13;letter-spacing:.12em}
+@keyframes holiday-flow-down{0%{transform:translate3d(calc(-50% + var(--flow-x,0vw)),-18vh,0);opacity:0}8%{opacity:.17}88%{opacity:.17}100%{transform:translate3d(calc(-50% + var(--flow-x,0vw)),108vh,0);opacity:0}}
+.holiday-bg-flow-row-sub{animation-name:holiday-flow-down-sub}
+@keyframes holiday-flow-down-sub{0%{transform:translate3d(calc(-50% + var(--flow-x,0vw)),-14vh,0);opacity:0}8%{opacity:.13}88%{opacity:.13}100%{transform:translate3d(calc(-50% + var(--flow-x,0vw)),108vh,0);opacity:0}}
+.holiday-bg-paused .holiday-bg-flow-row,.holiday-bg-paused .holiday-bg-particle,.holiday-bg-paused .holiday-bg-garland span{animation-play-state:paused}
+@media (max-width:640px){.holiday-bg-flow-row:nth-child(n+4){display:none}.holiday-bg-flow-row{font-size:clamp(1.9rem,9.5vw,2.7rem);opacity:.14}.holiday-bg-flow-row-sub{font-size:clamp(1.25rem,6.5vw,1.8rem);opacity:.11}}
+@media (prefers-reduced-motion:reduce){.holiday-bg-particle,.holiday-bg-garland span,.holiday-bg-flow-row{animation:none}.holiday-bg-flow-row{transform:translate3d(calc(-50% + var(--flow-x,0vw)),16vh,0)}.holiday-bg-flow-row:nth-child(2){transform:translate3d(calc(-50% + var(--flow-x,0vw)),44vh,0)}.holiday-bg-flow-row:nth-child(3){transform:translate3d(calc(-50% + var(--flow-x,0vw)),72vh,0)}.holiday-bg-flow-row:nth-child(n+4){display:none}}
+html[data-portal-motion="reduced"] .holiday-bg-particle,html[data-portal-motion="reduced"] .holiday-bg-garland span,html[data-portal-motion="reduced"] .holiday-bg-flow-row{animation:none}
+html[data-portal-motion="reduced"] .holiday-bg-flow-row{transform:translate3d(calc(-50% + var(--flow-x,0vw)),16vh,0)}
+html[data-portal-motion="reduced"] .holiday-bg-flow-row:nth-child(2){transform:translate3d(calc(-50% + var(--flow-x,0vw)),44vh,0)}
+html[data-portal-motion="reduced"] .holiday-bg-flow-row:nth-child(3){transform:translate3d(calc(-50% + var(--flow-x,0vw)),72vh,0)}
+html[data-portal-motion="reduced"] .holiday-bg-flow-row:nth-child(n+4){display:none}
 /* Moving Christmas tree (Christmas season): walks with pauses and a hop,
    swaying, twinkling lights/baubles/bells, pulsing star, companion mini-tree.
    Transform/opacity only; pauses hidden; still under reduced motion. */
@@ -2365,7 +2375,7 @@ html[data-portal-motion="reduced"] .holiday-bg-tree,html[data-portal-motion="red
 .holiday-bg-particle:nth-of-type(n+8){display:none}
 .holiday-bg-particle{text-shadow:none;will-change:auto}
 .holiday-bg-garland span{box-shadow:none}
-.holiday-bg-flow-col{filter:none;will-change:auto}
+.holiday-bg-flow-row{will-change:auto}
 .holiday-bg-tree{filter:none;will-change:auto}
 .holiday-bg-tree-svg{will-change:auto}
 .holiday-bg-tree-light,.holiday-bg-tree-star,.holiday-bg-tree-bell,.holiday-bg-tree-shadow{animation:none}
@@ -2378,16 +2388,17 @@ html[data-portal-motion="reduced"] .holiday-bg-tree,html[data-portal-motion="red
 @media (max-width:640px){
 .holiday-bg-garland{display:none}
 .holiday-bg-particle:nth-of-type(n+5){display:none}
-.holiday-bg-flow-col{animation-duration:64s}
+/* flow rows keep their slow downward motion on phones (3 rows, transform only) */
 .holiday-bg-tree{animation-duration:40s}
 .holiday-bg-ribbon{box-shadow:none}
 }
 
 /* Parent tabs blank/slow fix (2026-12-25): on phones the fixed animated
    overlay repainted over the whole page and starved taps; keep the moving
-   tree, make snow/flow static faint decoration. Desktop unchanged. */
+   tree and the large horizontal headline rows flowing downwards
+   (3 rows, transform/opacity only, pause on scroll/touch). Desktop unchanged. */
 @media (max-width:640px){
-.holiday-bg-particle,.holiday-bg-flow-col{animation:none}
+.holiday-bg-particle{animation:none}
 .holiday-bg-tree-svg{animation:none}
 }
 
