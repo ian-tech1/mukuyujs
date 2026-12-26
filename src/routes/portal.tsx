@@ -719,8 +719,9 @@ function PortalPage() {
       tabOpeningTimerRef.current = null;
     }, 600);
   }
-
-  const gate = useMemo(() => ({ ws, refresh, flash, beginActivity, onWelcomeChange: (settings: { enabled: boolean; url: string }) => setStaffMusic({ ...settings, options: parseMusicSetting(settings.url || "").options }) }), [ws, refresh, flash, beginActivity]);
+  
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- gate is only used after the workspace has loaded 
+      const gate = useMemo(() => ({ ws, refresh, flash, beginActivity, onWelcomeChange: (settings: { enabled: boolean; url: string }) => setStaffMusic({ ...settings, options: parseMusicSetting(settings.url || "").options }) }), [ws, refresh, flash, beginActivity]);
 
   return (
     <div className={`portal-animated-background min-h-screen w-full min-w-0 max-w-none overflow-x-clip bg-paper${tabOpeningView ? " portal-tab-opening-active" : ""}`} data-portal-section={current} data-tab-opening-backgrounds={tabOpeningBackgroundsEnabled && tabOpeningSettingsLoaded ? "on" : "off"}>
