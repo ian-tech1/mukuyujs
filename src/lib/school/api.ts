@@ -3562,6 +3562,7 @@ function safeAppearance(value: unknown): AppearancePalette {
   next.autoTextContrast = source.autoTextContrast !== false;
   next.textColorCycle = source.textColorCycle !== false && next.autoTextContrast;
   next.tabOpeningBackgrounds = source.tabOpeningBackgrounds !== false;
+  { const s = Number(source.tabSplashSeconds); next.tabSplashSeconds = Number.isFinite(s) ? Math.min(10, Math.max(0.5, Math.round(s * 2) / 2)) : 2; }
   return next;
 }
 
