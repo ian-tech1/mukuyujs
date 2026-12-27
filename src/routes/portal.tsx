@@ -67,7 +67,7 @@ import { normalizeWelcomeDisplay } from "@/lib/school/welcome-display";
 import { applyDisplayPreferences, applyPortalBackdropColors, DEFAULT_DISPLAY_PREFERENCES, DISPLAY_PALETTES, NATURE_BACKDROP_SCENES, NATURE_BACKDROP_SCENE_LABELS, readDisplayPreferences, saveDisplayPreferences, type LocalDisplayPreferences } from "@/lib/school/display";
 import { shouldNavigateFromPortalNavEvent } from "@/lib/school/portal-navigation";
 import { isNativeAndroidApp } from "@/lib/pwa-install";
-import { applyTabBackground, resolveTabBackground } from "@/lib/school/tab-background";
+import { applyTabBackground, markTabContentReady, resolveTabBackground } from "@/lib/school/tab-background";
 
 const LABELS: Record<string, string> = {
   home: "Overview",
@@ -644,7 +644,7 @@ function PortalPage() {
   // The open tab's related background is present from first paint /
   // refresh / back-forward, and the imperative instant shell hands over
   // as soon as React commits the tapped tab.
-  useEffect(() => { applyTabBackground(view); hideInstantTabShell(); }, [view]);
+  useEffect(() => { applyTabBackground(view); hideInstantTabShell(); markTabContentReady(); }, [view]);
 
   useEffect(() => () => {
     if (activityTimerRef.current !== null) window.clearTimeout(activityTimerRef.current);
