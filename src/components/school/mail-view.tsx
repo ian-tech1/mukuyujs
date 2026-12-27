@@ -4,13 +4,15 @@ import type { Gate } from "@/components/school/gate";
 import { listMail } from "@/lib/school/api";
 import { errText } from "@/components/school/error-text";
 
+let mailCache: MailItem[] | null = null;
+let mailInFlight: Promise<MailItem[]> | null = null;
+function fetchMail(): Promise<MailItem[]> { if (!mailInFlight) mailInFlight = listMail().then((r) => { mailCache = r; return r; }).finally(() => { mailInFlight = null; }); return mailInFlight; }
 export function MailView({ flash }: Gate) {
-  const [rows, setRows] = useState<MailItem[] | null>(null);
+  const [rows, setRows] = useState<MailItem[] | null>(mailCache);
   const [loadError, setLoadError] = useState(false);
   const loadRows = useCallback(() => {
-    setRows(null);
     setLoadError(false);
-    listMail().then(setRows).catch((error) => {
+    fetchMail().then(setRows).catch((error) => {
       setLoadError(true);
       flash(errText(error), true);
     });
