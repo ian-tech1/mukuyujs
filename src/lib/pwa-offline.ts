@@ -5,7 +5,7 @@ export async function registerOfflineServiceWorker(): Promise<boolean> {
     // updateViaCache:"none" + explicit update(): phones must never stay
     // pinned to an old bundle (Ian 2026-12-27 "NOT FIXED" — tab background
     // merged but his Chrome/PWA kept serving the previous build).
-    const registration = await navigator.serviceWorker.register("/service-worker.js?v=9-logo-full-20261227", {
+    const registration = await navigator.serviceWorker.register("/service-worker.js?v=11-settings-speed-20261227", {
       scope: "/", updateViaCache: "none",
     });
     const activateWaiting = () => registration.waiting?.postMessage({ type: "SKIP_WAITING" });
@@ -24,8 +24,8 @@ export async function registerOfflineServiceWorker(): Promise<boolean> {
     navigator.serviceWorker.addEventListener("controllerchange", () => {
       if (reloading) return;
       try {
-        if (sessionStorage.getItem("mukuyu-sw-reloaded-v10-wishes-bg-20261227")) return;
-        sessionStorage.setItem("mukuyu-sw-reloaded-v10-wishes-bg-20261227", "1");
+        if (sessionStorage.getItem("mukuyu-sw-reloaded-v11-settings-speed-20261227")) return;
+        sessionStorage.setItem("mukuyu-sw-reloaded-v11-settings-speed-20261227", "1");
       } catch { /* private mode: still reload once via flag */ }
       reloading = true;
       window.location.reload();

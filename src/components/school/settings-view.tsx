@@ -37,11 +37,13 @@ function LazyCard({ label, children }: { label: string; delayMs?: number; childr
     if (!el || typeof IntersectionObserver === "undefined") { setShow(true); return; }
     const io = new IntersectionObserver((entries) => {
       if (entries.some((e) => e.isIntersecting)) { setShow(true); io.disconnect(); }
-    }, { rootMargin: "1600px 0px" });
+    }, { rootMargin: "500px 0px" }); // was 1600px: mounted ~1741 controls while scrolling
     io.observe(el);
     return () => io.disconnect();
   }, [show]);
-  return <div ref={ref}>{show ? children : null}</div>; // no skeleton bars (Ian)
+  // content-visibility:auto on the wrapper only (never page root — that
+  // blanked dashboard before); intrinsic size stops scroll jump, no skeleton.
+  return <div ref={ref} className="settings-lazy-card" data-settings-lazy={label}>{show ? children : null}</div>;
 }
 
 export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChange }: Gate) {
@@ -54,7 +56,7 @@ export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChang
         <p className="text-sm text-muted">{can(ws.me, "settings") ? "School identity, the printed report, streams, subjects, exams and the grading scale." : "Change the password for this account."}</p>
       </header>
       <PasswordCard flash={flash} />
-      <DesktopSyncClientCard flash={flash} />
+      <LazyCard label="Desktop sync client"><DesktopSyncClientCard flash={flash} /></LazyCard>
       {isAdmin(ws.me.role) ? <section className="rounded-xl border border-sky-200 bg-gradient-to-r from-sky-50 to-indigo-50 p-4">
         <h2 className="font-serif text-xl text-navy">School records backup</h2>
         <p className="mt-1 text-sm text-muted">This export includes private school and learner records, parent and guardian contact details, and support information. Passwords and password hashes are excluded. Downloads are available only when the Super Admin has enabled parent-detail downloads for your role.</p>
@@ -71,36 +73,36 @@ export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChang
             flash("School records backup downloaded successfully. Store it somewhere private.");
           } catch (error) { flash(errText(error), true); }
         }}>Download school backup</button> : <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">School backup downloads are locked by the Super Admin because they contain parent and guardian details.</p>}
-        {ws.me.role === "super_admin" ? <RestoreBackupPanel flash={flash} refresh={refresh} /> : null}
+        {ws.me.role === "super_admin" ? <LazyCard label="Restore backup"><RestoreBackupPanel flash={flash} refresh={refresh} /></LazyCard> : null}
       </section> : null}
-      {canDownloadParentDetails ? <ParentContactsExportCard flash={flash} /> : null}
-      {ws.me.role === "super_admin" ? <RoleAccessCard policy={ws.roleAccess} staff={ws.staff} refresh={refresh} flash={flash} /> : null}
+      {canDownloadParentDetails ? <LazyCard label="Parent contacts"><ParentContactsExportCard flash={flash} /></LazyCard> : null}
+      {ws.me.role === "super_admin" ? <LazyCard label="Role access"><RoleAccessCard policy={ws.roleAccess} staff={ws.staff} refresh={refresh} flash={flash} /></LazyCard> : null}
       {ws.me.role === "super_admin" ? <LazyCard label="Parent logins"><ParentLoginAuditCard flash={flash} /></LazyCard> : null}
       {ws.me.role === "super_admin" ? <LazyCard label="Device synchronization"><DesktopSyncAdminCard flash={flash} /></LazyCard> : null}
       {ws.me.role === "super_admin" ? <LazyCard label="Offline sync"><NativeSyncAdminCard flash={flash} staff={ws.staff} /></LazyCard> : null}
       {ws.me.role === "super_admin" ? <LazyCard label="Holiday wishes"><HolidayWishesCard flash={flash} schoolName={ws.profile.name} motto={ws.profile.motto} /></LazyCard> : null}
-      {ws.me.role === "super_admin" ? <TermDatesEditorCard overrides={ws.termDateOverrides} flash={flash} refresh={refresh} /> : null}
-      {ws.me.role === "super_admin" ? <AdmissionNumberFormatCard flash={flash} /> : null}
-      {ws.me.role === "super_admin" ? <SchoolNameCard name={ws.profile.name} flash={flash} refresh={refresh} /> : null}
+      {ws.me.role === "super_admin" ? <LazyCard label="Kenya term dates"><TermDatesEditorCard overrides={ws.termDateOverrides} flash={flash} refresh={refresh} /></LazyCard> : null}
+      {ws.me.role === "super_admin" ? <LazyCard label="Admission numbers"><AdmissionNumberFormatCard flash={flash} /></LazyCard> : null}
+      {ws.me.role === "super_admin" ? <LazyCard label="School name"><SchoolNameCard name={ws.profile.name} flash={flash} refresh={refresh} /></LazyCard> : null}
       {ws.me.role === "super_admin" ? <LazyCard label="Welcome page"><WelcomePageCard flash={flash} refresh={refresh} beginActivity={beginActivity} onWelcomeChange={onWelcomeChange} /></LazyCard> : null}
-      {ws.me.role === "super_admin" ? <AppIconCard flash={flash} /> : null}
-      {ws.me.role === "super_admin" ? <PwaInstallPopupCard flash={flash} /> : null}
+      {ws.me.role === "super_admin" ? <LazyCard label="App icon"><AppIconCard flash={flash} /></LazyCard> : null}
+      {ws.me.role === "super_admin" ? <LazyCard label="Install popup"><PwaInstallPopupCard flash={flash} /></LazyCard> : null}
       {ws.me.role === "super_admin" ? <LazyCard label="Appearance"><AppearanceColorsCard flash={flash} /></LazyCard> : null}
       {ws.me.role === "super_admin" ? <LazyCard label="Automation"><AdminAutomationCards flash={flash} /></LazyCard> : null}
-      {ws.me.role === "super_admin" ? <WhatsAppGroupCard profile={ws.profile} flash={flash} refresh={refresh} /> : null}
-      {(ws.me.role === "super_admin" || ws.me.isDeputy) ? <ReportOptionsCard ws={ws} flash={flash} refresh={refresh} /> : null}
-      {(ws.me.role === "super_admin" || ws.me.isDeputy) ? <MarkEntryControlsCard ws={ws} flash={flash} refresh={refresh} /> : null}
+      {ws.me.role === "super_admin" ? <LazyCard label="WhatsApp group"><WhatsAppGroupCard profile={ws.profile} flash={flash} refresh={refresh} /></LazyCard> : null}
+      {(ws.me.role === "super_admin" || ws.me.isDeputy) ? <LazyCard label="Report options"><ReportOptionsCard ws={ws} flash={flash} refresh={refresh} /></LazyCard> : null}
+      {(ws.me.role === "super_admin" || ws.me.isDeputy) ? <LazyCard label="Mark controls"><MarkEntryControlsCard ws={ws} flash={flash} refresh={refresh} /></LazyCard> : null}
       {can(ws.me, "settings") ? (
         <>
-          <ProfileCard profile={ws.profile} flash={flash} refresh={refresh} />
-          <StreamsCard ws={ws} flash={flash} refresh={refresh} />
-          <SubjectsCard ws={ws} flash={flash} refresh={refresh} />
-          <ExamsCard ws={ws} flash={flash} refresh={refresh} />
-          <TermCatsCard ws={ws} flash={flash} refresh={refresh} />
-          <BandsCard bands={ws.bands} flash={flash} refresh={refresh} />
+          <LazyCard label="School profile"><ProfileCard profile={ws.profile} flash={flash} refresh={refresh} /></LazyCard>
+          <LazyCard label="Streams"><StreamsCard ws={ws} flash={flash} refresh={refresh} /></LazyCard>
+          <LazyCard label="Subjects"><SubjectsCard ws={ws} flash={flash} refresh={refresh} /></LazyCard>
+          <LazyCard label="Exams"><ExamsCard ws={ws} flash={flash} refresh={refresh} /></LazyCard>
+          <LazyCard label="Term assessments"><TermCatsCard ws={ws} flash={flash} refresh={refresh} /></LazyCard>
+          <LazyCard label="Grading scale"><BandsCard bands={ws.bands} flash={flash} refresh={refresh} /></LazyCard>
         </>
       ) : null}
-      {can(ws.me, "calendar") ? <CalendarCard ws={ws} flash={flash} refresh={refresh} /> : null}
+      {can(ws.me, "calendar") ? <LazyCard label="Calendar settings"><CalendarCard ws={ws} flash={flash} refresh={refresh} /></LazyCard> : null}
     </div>
   );
 }
@@ -484,10 +486,10 @@ function RoleAccessCard({ policy, staff, refresh, flash }: { policy: RoleAccessP
     <div className="rounded-xl border-2 border-rose-200 bg-white/80 p-4">
       <h3 className="font-semibold text-navy">Selected admins &amp; deputy super admins — prevent downloads</h3>
       <p className="mt-1 text-sm text-muted">Tick to prevent that person downloading, printing or exporting, even if their role group above allows it. They can still view on screen. Deputy super admins now have their own role row above, separate from ordinary admins. Super Admin is never blocked. Press “Save role access controls” to apply.</p>
-      {blockableStaff.length ? <div className="mt-3 space-y-2">{blockableStaff.map((member) => <div key={member.id} className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border border-line bg-white p-3">
+      {blockableStaff.length ? <details className="mt-3"><summary className="cursor-pointer text-sm font-semibold text-navy">Show {blockableStaff.length} admins / deputies — tap to open</summary><div className="mt-3 space-y-2">{blockableStaff.map((member) => <div key={member.id} className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border border-line bg-white p-3">
         <span className="min-w-52"><strong className="block text-sm text-navy">{member.fullName}</strong><span className="text-xs text-muted">{member.isDeputy ? "Deputy super admin" : "Admin"} · {member.email}</span></span>
         {(["reports", "analysis", "marklists"] as AccessArea[]).map((area) => <label key={area} className="inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-rose-800"><input className="size-5 accent-rose-700" type="checkbox" checked={Boolean(draft.userDownloadBlocks?.[member.id]?.[area])} onChange={(event) => toggleUserBlock(member.id, area, event.target.checked)} aria-label={`Prevent ${member.fullName} downloading ${areaLabels[area]}`} />Prevent {areaLabels[area]} download</label>)}
-      </div>)}</div> : <p className="mt-3 text-sm text-muted">No active admins or deputy super admins yet. Add them under Staff first.</p>}
+      </div>)}</div></details> : <p className="mt-3 text-sm text-muted">No active admins or deputy super admins yet. Add them under Staff first.</p>}
     </div>
     <p className="rounded-lg border border-amber-200 bg-white/70 p-3 text-xs text-muted">Parent contact downloads and full school-backup exports are checked by the server against this permission. Parent-contact CSV downloads are also recorded in the school audit log. Download locks cannot prevent screenshots. The public QR control above is enforced by the server.</p>
     <button className={btnClass} type="button" disabled={busy} onClick={async () => { setBusy(true); try { const saved = await saveRoleAccessPolicy({ data: { policy: draft } }); setDraft(saved); await refresh(); flash(`Role access controls saved. Public QR report viewing is ${saved.qr_guest.reports.view ? "UNLOCKED" : "LOCKED"}.`); } catch (error) { flash(errText(error), true); } finally { setBusy(false); } }}>{busy ? "Saving…" : "Save role access controls"}</button>
@@ -1236,7 +1238,7 @@ function TermDatesEditorCard({ overrides, flash, refresh }: { overrides: TermDat
     </div> : null}
     {current ? <>
       <p className="text-xs text-muted">{edited ? "✏️ Edited year — overrides built-in Ministry dates." : "Built-in Ministry dates (not edited)."} Source: {current.source}</p>
-      <div className="space-y-2">
+      <details><summary className="cursor-pointer text-sm font-semibold text-navy">Show {current.periods.length} term periods — tap to edit dates</summary><div className="mt-2 space-y-2">
         {current.periods.map((period, index) => <div key={`${period.level}-${period.key}-${index}`} className="grid gap-2 rounded-md border border-line p-2 sm:grid-cols-6">
           <label className="text-xs font-semibold">Label<input className={`${inputClass} mt-1`} value={period.label} onChange={(e) => updatePeriod(index, { label: e.target.value })} /></label>
           <label className="text-xs font-semibold">Level<select className={`${inputClass} mt-1`} value={period.level} onChange={(e) => updatePeriod(index, { level: e.target.value as TermPeriod["level"] })}><option value="junior">Junior</option><option value="senior">Senior</option><option value="all">All</option></select></label>
@@ -1245,7 +1247,7 @@ function TermDatesEditorCard({ overrides, flash, refresh }: { overrides: TermDat
           <label className="text-xs font-semibold">Closes / ends<input className={`${inputClass} mt-1`} type="date" value={period.end} onChange={(e) => updatePeriod(index, { end: e.target.value })} /></label>
           <button className={`${btnGhost} self-end text-bad`} type="button" onClick={() => current && setDraft({ ...current, periods: current.periods.filter((_, i) => i !== index) })}>Remove</button>
         </div>)}
-      </div>
+      </div></details>
       <div className="flex flex-wrap gap-2">
         <button className={btnGhost} type="button" onClick={() => current && setDraft({ ...current, periods: [...current.periods, { key: `custom-${current.periods.length + 1}`, label: "Half-term", level: "junior", kind: "half-term", start: `${yearNum}-01-01`, end: `${yearNum}-01-01`, duration: "", emoji: "🌤️" }] })}>Add period (half-term / holiday)</button>
         <button className={btnClass} type="button" disabled={busy || !draft} onClick={() => draft && save([...overrides.filter((y) => y.year !== draft.year), draft], `Kenya term dates for ${draft.year} saved. Calendar, downloads, notices and report auto-dates now use them.`)}>Save term dates</button>
@@ -1570,6 +1572,8 @@ function MarkEntryControlsCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash"
   const [draft, setDraft] = useState<MarkControl>({ yearId, termId, examId, entryAllowed: true, editAllowed: true, reason: "", deadlineAt: null, adminsCanEnter: true, subjectTeachersCanEnter: true, classTeachersCanEnter: true, classTeachersAllSubjects: true, adminsCanViewMarks: true, subjectTeachersCanViewMarks: true, classTeachersCanViewMarks: true, adminsCanEditLocked: false, subjectTeachersCanEditLocked: false, classTeachersCanEditLocked: false });
   const [history, setHistory] = useState<Array<{id:string;actorName:string;actorRole:string;action:string;source:string;learnerName:string;subjectName:string;examId:string;yearId:string;termId:string;oldScore:number|null;newScore:number|null;reason:string;createdAt:string}>>([]);
   const [busy, setBusy] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyShown, setHistoryShown] = useState(25);
   const localDateTimeValue = (value?: string | null) => {
     if (!value) return "";
     const date = new Date(value);
@@ -1580,7 +1584,8 @@ function MarkEntryControlsCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash"
     const saved = ws.markControls.find((row) => row.yearId === yearId && row.termId === termId && row.examId === examId);
     setDraft({ yearId, termId, examId, entryAllowed: saved?.entryAllowed ?? true, editAllowed: saved?.editAllowed ?? true, reason: saved?.reason ?? "", deadlineAt: saved?.deadlineAt ?? null, adminsCanEnter: saved?.adminsCanEnter ?? true, subjectTeachersCanEnter: saved?.subjectTeachersCanEnter ?? true, classTeachersCanEnter: saved?.classTeachersCanEnter ?? true, classTeachersAllSubjects: saved?.classTeachersAllSubjects ?? true, adminsCanViewMarks: saved?.adminsCanViewMarks ?? true, subjectTeachersCanViewMarks: saved?.subjectTeachersCanViewMarks ?? true, classTeachersCanViewMarks: saved?.classTeachersCanViewMarks ?? true, adminsCanEditLocked: saved?.adminsCanEditLocked ?? false, subjectTeachersCanEditLocked: saved?.subjectTeachersCanEditLocked ?? false, classTeachersCanEditLocked: saved?.classTeachersCanEditLocked ?? false });
   }, [ws.markControls, yearId, termId, examId]);
-  useEffect(() => { getMarkAuditHistory().then(setHistory).catch(() => setHistory([])); }, [ws.marks.length]);
+  // Defer 200-row history fetch/render until Ian opens it (scroll speed).
+  useEffect(() => { if (historyOpen) getMarkAuditHistory().then(setHistory).catch(() => setHistory([])); }, [historyOpen, ws.marks.length]);
   function set<K extends keyof MarkControl>(key: K, value: MarkControl[K]) { setDraft((old) => ({ ...old, [key]: value })); }
   const expired = Boolean(draft.deadlineAt && new Date(draft.deadlineAt).getTime() <= Date.now());
   const permissionOptions: Array<[keyof MarkControl, string]> = [["adminsCanEnter", "Admins may enter new marks"], ["subjectTeachersCanEnter", "Subject teachers may enter assigned subjects"], ["classTeachersCanEnter", "Class teachers may enter marks"], ["classTeachersAllSubjects", "Class teachers may enter every subject in their class"], ["adminsCanViewMarks", "Admins may view marks"], ["subjectTeachersCanViewMarks", "Subject teachers may view assigned-subject marks"], ["classTeachersCanViewMarks", "Class teachers may view class marks"], ["adminsCanEditLocked", "Admins may edit marks after lock/deadline"], ["subjectTeachersCanEditLocked", "Subject teachers may edit assigned marks after lock/deadline"], ["classTeachersCanEditLocked", "Class teachers may edit class marks after lock/deadline"]];
@@ -1599,7 +1604,12 @@ function MarkEntryControlsCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash"
     <label className="block text-sm">Reason / instruction (optional)<input className={inputClass + " mt-1"} value={draft.reason} onChange={(event) => set("reason", event.target.value)} maxLength={300} placeholder="e.g. Results close after approval" /></label>
     <div className="rounded bg-paper p-3 text-sm"><strong>Status:</strong> {expired ? "Deadline passed — automatically locked" : draft.entryAllowed && draft.editAllowed ? "Entry and editing open" : "One or more actions locked"}{draft.deadlineAt ? ` · deadline ${new Date(draft.deadlineAt).toLocaleString()}` : ""}.</div>
     <button className={btnClass} type="button" disabled={busy || !yearId || !termId || !examId} onClick={async () => { setBusy(true); try { await saveMarkControl({ data: { ...draft, yearId, termId, examId } }); flash("Mark governance controls saved for this year, term and CAT."); await refresh(); } catch (error) { flash(errText(error), true); } finally { setBusy(false); } }}>{busy ? "Saving…" : "Save mark controls"}</button>
-    <div className="border-t border-line pt-3"><h3 className="font-semibold text-navy">Recent mark history (last 200 changes)</h3><p className="text-xs text-muted">Visible only to Super Admin and Deputy Super Admins. Each event records who changed which learner/subject, when, and the old/new value.</p><div className="mt-2 max-h-64 overflow-auto rounded-lg border border-line"><table className="w-full min-w-[42rem] text-left text-xs"><thead className="sticky top-0 bg-paper"><tr><th className="p-2">When / account</th><th className="p-2">Learner · subject</th><th className="p-2">Action / source</th><th className="p-2">Old → new</th></tr></thead><tbody>{history.map((item) => <tr key={item.id} className="border-t border-line"><td className="p-2">{new Date(item.createdAt).toLocaleString()}<br/>{item.actorName} · {item.actorRole}</td><td className="p-2">{item.learnerName}<br/>{item.subjectName}</td><td className="p-2">{item.action} · {item.source}</td><td className="p-2">{item.oldScore ?? "—"} → {item.newScore ?? "—"}</td></tr>)}</tbody></table>{!history.length ? <p className="p-3 text-xs text-muted">No mark-history events yet.</p> : null}</div></div>
+    <details className="border-t border-line pt-3" onToggle={(e) => setHistoryOpen((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary className="cursor-pointer font-semibold text-navy">Recent mark history (last 200 changes) — tap to open</summary>
+      <p className="mt-1 text-xs text-muted">Visible only to Super Admin and Deputy Super Admins. Each event records who changed which learner/subject, when, and the old/new value. Shown 25 at a time for fast scrolling.</p>
+      {historyOpen ? <><div className="mt-2 max-h-64 overflow-auto rounded-lg border border-line"><table className="w-full min-w-[42rem] text-left text-xs"><thead className="sticky top-0 bg-paper"><tr><th className="p-2">When / account</th><th className="p-2">Learner · subject</th><th className="p-2">Action / source</th><th className="p-2">Old → new</th></tr></thead><tbody>{history.slice(0, historyShown).map((item) => <tr key={item.id} className="border-t border-line"><td className="p-2">{new Date(item.createdAt).toLocaleString()}<br/>{item.actorName} · {item.actorRole}</td><td className="p-2">{item.learnerName}<br/>{item.subjectName}</td><td className="p-2">{item.action} · {item.source}</td><td className="p-2">{item.oldScore ?? "—"} → {item.newScore ?? "—"}</td></tr>)}</tbody></table>{!history.length ? <p className="p-3 text-xs text-muted">Loading history… or no mark-history events yet.</p> : null}</div>
+      {history.length > historyShown ? <button className={`${btnGhost} mt-2`} type="button" onClick={() => setHistoryShown((n) => Math.min(history.length, n + 25))}>Show more history ({historyShown} of {history.length})</button> : null}</> : null}
+    </details>
   </section>;
 }
 
