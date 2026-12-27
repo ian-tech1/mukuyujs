@@ -2,7 +2,6 @@ import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-r
 import { useEffect, useState } from "react";
 import { AuthProvider } from "@/lib/auth/provider";
 import { PreviewHostBridge } from "@/components/preview-host-bridge";
-import { HolidayBackground } from "@/components/school/holiday-background";
 import { DownloadActivityOverlay } from "@/components/school/download-activity-overlay";
 import { getWelcomePage } from "@/lib/school/api";
 import { maybeSendDueHolidayWishes } from "@/lib/school/holiday-wishes-server";
@@ -81,7 +80,7 @@ function DeferredHolidayBackground() {
     const t = window.setTimeout(() => setReady(true), 1200);
     return () => window.clearTimeout(t);
   }, []);
-  return ready ? <HolidayBackground /> : null;
+  return null; // Ian: no holiday headline/rays behind content; splash only
 }
 
 function AppearanceBootstrap() {
