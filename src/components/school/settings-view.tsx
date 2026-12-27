@@ -26,7 +26,7 @@ import { mergedTermYears, reportTermDates, type TermDateOverrides, type TermPeri
 
 /** Mount heavy Settings cards only when scrolled near: Settings previously
  * mounted ~20 cards at once, each firing its own API load, which hung phones. */
-function LazyCard({ label, delayMs = 2500, children }: { label: string; delayMs?: number; children: ReactNode }) {
+function LazyCard({ label, delayMs = 800, children }: { label: string; delayMs?: number; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [show, setShow] = useState(false);
   useEffect(() => {
@@ -79,17 +79,17 @@ export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChang
       </section> : null}
       {canDownloadParentDetails ? <ParentContactsExportCard flash={flash} /> : null}
       {ws.me.role === "super_admin" ? <RoleAccessCard policy={ws.roleAccess} staff={ws.staff} refresh={refresh} flash={flash} /> : null}
-      {ws.me.role === "super_admin" ? <LazyCard label="Parent logins" delayMs={600}><ParentLoginAuditCard flash={flash} /></LazyCard> : null}
-      {ws.me.role === "super_admin" ? <LazyCard label="Device synchronization" delayMs={1100}><DesktopSyncAdminCard flash={flash} /></LazyCard> : null}
-      {ws.me.role === "super_admin" ? <LazyCard label="Offline sync" delayMs={1600}><NativeSyncAdminCard flash={flash} staff={ws.staff} /></LazyCard> : null}
-      {ws.me.role === "super_admin" ? <LazyCard label="Holiday wishes" delayMs={2100}><HolidayWishesCard flash={flash} schoolName={ws.profile.name} motto={ws.profile.motto} /></LazyCard> : null}
+      {ws.me.role === "super_admin" ? <LazyCard label="Parent logins" delayMs={0}><ParentLoginAuditCard flash={flash} /></LazyCard> : null}
+      {ws.me.role === "super_admin" ? <LazyCard label="Device synchronization" delayMs={150}><DesktopSyncAdminCard flash={flash} /></LazyCard> : null}
+      {ws.me.role === "super_admin" ? <LazyCard label="Offline sync" delayMs={300}><NativeSyncAdminCard flash={flash} staff={ws.staff} /></LazyCard> : null}
+      {ws.me.role === "super_admin" ? <LazyCard label="Holiday wishes" delayMs={450}><HolidayWishesCard flash={flash} schoolName={ws.profile.name} motto={ws.profile.motto} /></LazyCard> : null}
       {ws.me.role === "super_admin" ? <TermDatesEditorCard overrides={ws.termDateOverrides} flash={flash} refresh={refresh} /> : null}
       {ws.me.role === "super_admin" ? <AdmissionNumberFormatCard flash={flash} /> : null}
       {ws.me.role === "super_admin" ? <SchoolNameCard name={ws.profile.name} flash={flash} refresh={refresh} /> : null}
-      {ws.me.role === "super_admin" ? <LazyCard label="Welcome page" delayMs={2600}><WelcomePageCard flash={flash} refresh={refresh} beginActivity={beginActivity} onWelcomeChange={onWelcomeChange} /></LazyCard> : null}
+      {ws.me.role === "super_admin" ? <LazyCard label="Welcome page" delayMs={600}><WelcomePageCard flash={flash} refresh={refresh} beginActivity={beginActivity} onWelcomeChange={onWelcomeChange} /></LazyCard> : null}
       {ws.me.role === "super_admin" ? <AppIconCard flash={flash} /> : null}
       {ws.me.role === "super_admin" ? <PwaInstallPopupCard flash={flash} /> : null}
-      {ws.me.role === "super_admin" ? <LazyCard label="Appearance" delayMs={3100}><AppearanceColorsCard flash={flash} /></LazyCard> : null}
+      {ws.me.role === "super_admin" ? <LazyCard label="Appearance" delayMs={750}><AppearanceColorsCard flash={flash} /></LazyCard> : null}
       {ws.me.role === "super_admin" ? <LazyCard label="Automation" delayMs={3600}><AdminAutomationCards flash={flash} /></LazyCard> : null}
       {ws.me.role === "super_admin" ? <WhatsAppGroupCard profile={ws.profile} flash={flash} refresh={refresh} /> : null}
       {(ws.me.role === "super_admin" || ws.me.isDeputy) ? <ReportOptionsCard ws={ws} flash={flash} refresh={refresh} /> : null}

@@ -47,10 +47,11 @@ const VIEW_PREFETCH: Record<string, () => Promise<unknown>> = {
   results: () => import("@/components/school/results-view"),
 };
 const prefetchedViews = new Set<string>();
+const readyViews = new Set<string>(["home"]);
 function prefetchView(item: string) {
   if (prefetchedViews.has(item)) return;
   prefetchedViews.add(item);
-  void VIEW_PREFETCH[item]?.().catch(() => prefetchedViews.delete(item));
+  void VIEW_PREFETCH[item]?.().then(() => readyViews.add(item)).catch(() => prefetchedViews.delete(item));
 }
 function connectionIsSlow() {
   const c = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
@@ -146,10 +147,11 @@ function showInstantTabShell(viewKey: string) {
     shell.setAttribute("aria-hidden", "true");
     document.body.appendChild(shell);
   }
+  if (readyViews.has(viewKey)) return; // chunk ready: splash alone, no skeleton DOM/layout cost
   shell.className = "tab-skeleton tab-skeleton-instant";
   // Old section beam/glow colours already copied to <html> by
   // applyTabBackground; skeleton CSS reads those vars directly.
-  shell.innerHTML = `<div class="tab-skeleton-banner"></div><div class="tab-skeleton-head"><span class="tab-skeleton-motif">${theme.motif}</span><div><h2></h2><p></p></div></div><div class="tab-skeleton-filters"><span></span><span></span><span></span></div><div class="tab-skeleton-rows">${"<span></span>".repeat(6)}</div>`;
+  if (!shell.firstChild) shell.innerHTML = `<div class="tab-skeleton-banner"></div><div class="tab-skeleton-head"><span class="tab-skeleton-motif">${theme.motif}</span><div><h2></h2><p></p></div></div><div class="tab-skeleton-filters"><span></span><span></span><span></span></div><div class="tab-skeleton-rows">${"<span></span>".repeat(6)}</div>`;
   shell.querySelector(".tab-skeleton-banner")!.textContent = `${theme.motif} ${theme.headline} ${theme.motif}`;
   shell.querySelector("h2")!.textContent = LABELS[viewKey] ?? viewKey;
   shell.querySelector("p")!.textContent = ACTIVITY_NOTES[viewKey] ?? "Preparing this part of the school portal.";
@@ -235,8 +237,8 @@ const PortalBackdropScenes = memo(function PortalBackdropScenes({ backdropTheme,
     return () => window.clearInterval(timer);
   }, [backdropTheme, backgroundMode, motion, systemReducedMotion]);
   return <>
-    {Array.from({ length: 18 }, (_, i) => <span key={i} className="portal-background-scene" data-background-scene={i} data-active={scene === i} aria-hidden="true" />)}
-    <NatureBackdropVideo scene={scene % NATURE_BACKDROP_SCENES.length} visible={backdropTheme === "nature-cycle"} motionEnabled={motion && !systemReducedMotion && !tabOpening} />
+    {/* Ian: no persistent background scene behind content */}
+    
   </>;
 });
 
@@ -262,7 +264,6 @@ function PortalPage() {
   // instant — no chunk reload, no refetch, no heavy recompute. Capped at 6
   // to bound phone memory/DOM; oldest non-current tab is evicted.
   const [visitedViews, setVisitedViews] = useState<string[]>([view]);
-  const [tabOpeningView, setTabOpeningView] = useState<string | null>(null);
   const [staffMusic, setStaffMusic] = useState<{ enabled: boolean; url: string; options?: Partial<MusicOptions> }>({ enabled: false, url: "" });
   const [display, setDisplay] = useState<LocalDisplayPreferences>(DEFAULT_DISPLAY_PREFERENCES);
   const [dashboardPanelColorsEnabled, setDashboardPanelColorsEnabled] = useState(true);
@@ -411,7 +412,9 @@ function PortalPage() {
     if (workspaceCached) void enrollAndroidDevice(next);
     // Prepare the local projection automatically after every authorized load.
     // The legacy passphrase snapshot below remains only for backwards compatibility.
-    await localFirstRepository.saveWorkspace(next).catch(() => undefined);
+    const persist = () => { void localFirstRepository.saveWorkspace(next).catch(() => undefined); };
+    const ric2 = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+    if (ric2) ric2(persist, { timeout: 3000 }); else window.setTimeout(persist, 800);
     const credential = offlineCredentialRef.current;
     if (credential?.ownerId === next.me.id) {
       try {
@@ -537,7 +540,7 @@ function PortalPage() {
 
   useEffect(() => {
     if (!wsMeId || connectionIsSlow()) return;
-    const warm = () => { ["marks", "learners", "analysis", "reports", "calendar", "marklists", "timetable", "settings"].forEach((item, i) => window.setTimeout(() => prefetchView(item), i * 250)); };
+    const warm = () => { ["marks","learners","analysis","reports","calendar","marklists","timetable","settings","mail","services","documents","textbooks","staff","notifications","newsletters","parent-feedback","students-progress","results"].forEach((item, i) => window.setTimeout(() => prefetchView(item), i * 120)); };
     const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
     if (ric) { const id = ric(warm, { timeout: 4000 }); return () => (window as Window & { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback?.(id); }
     const t = window.setTimeout(warm, 2500);
@@ -603,7 +606,7 @@ function PortalPage() {
     if (!open || !ws) return;
     // Drawer open = intent: warm every visible tab chunk staggered so the
     // tap that follows is already downloaded even on slow phone data.
-    const timers = visibleViews(ws.me, ws.roleAccess).map((item, i) => window.setTimeout(() => prefetchView(item), i * 150));
+    const timers = visibleViews(ws.me, ws.roleAccess).map((item, i) => window.setTimeout(() => prefetchView(item), i * 40));
     return () => timers.forEach((t) => window.clearTimeout(t));
   }, [open, ws]);
 
@@ -787,7 +790,7 @@ function PortalPage() {
     applyTabBackground(item); // instant related background, no re-render cost
     showActivitySplash(item); // exact welcome motion, every main tab, pointerdown
     showInstantTabShell(item); // header/skeleton paints in the tap itself
-    setTabOpeningView(item);
+    document.documentElement.dataset.portalTabOpening = item;
     setOpen(false); // drawer closes immediately, before chunk/data arrive
     setDisplaySettingsOpen(false);
     window.scrollTo(0, 0);
@@ -800,7 +803,7 @@ function PortalPage() {
     void navigate({ to: "/portal", search: { view: item } });
     if (tabOpeningTimerRef.current !== null) window.clearTimeout(tabOpeningTimerRef.current);
     tabOpeningTimerRef.current = window.setTimeout(() => {
-      setTabOpeningView(null);
+      delete document.documentElement.dataset.portalTabOpening;
       tabOpeningTimerRef.current = null;
     }, 600);
   }
@@ -810,7 +813,7 @@ function PortalPage() {
   const gate = { ws, refresh, flash, beginActivity, onWelcomeChange: (settings: { enabled: boolean; url: string }) => setStaffMusic({ ...settings, options: parseMusicSetting(settings.url || "").options }) };
 
   return (
-    <div className={`portal-animated-background min-h-screen w-full min-w-0 max-w-none overflow-x-clip bg-paper${tabOpeningView ? " portal-tab-opening-active" : ""}`} data-portal-section={current} data-tab-opening-backgrounds={tabOpeningBackgroundsEnabled && tabOpeningSettingsLoaded ? "on" : "off"}>
+    <div className="portal-animated-background min-h-screen w-full min-w-0 max-w-none overflow-x-clip bg-paper" data-portal-section={current} data-tab-opening-backgrounds={tabOpeningBackgroundsEnabled && tabOpeningSettingsLoaded ? "on" : "off"}>
       <div inert={open}><InstallAppPrompt /></div>
       {open ? <button
         type="button"
@@ -947,7 +950,7 @@ function PortalPage() {
           </div>
         </header>
         <main id="main-content" tabIndex={-1} className={`portal-page-content w-full min-w-0 max-w-none px-4 py-6 lg:px-8 ${dashboardPanelColorsEnabled && display.motion && display.accentMotion ? "portal-panel-color-motion" : ""}`}>
-          <PortalBackdropScenes backdropTheme={backdropTheme} motion={display.motion} backgroundMode={display.backgroundMode} systemReducedMotion={systemReducedMotion} tabOpening={Boolean(tabOpeningView)} />
+          <PortalBackdropScenes backdropTheme={backdropTheme} motion={display.motion} backgroundMode={display.backgroundMode} systemReducedMotion={systemReducedMotion} tabOpening={false} />
           {offlineOnly || !networkOnline ? <p className="relative z-[1] mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950" role="status" aria-live="polite">{offlineOnly ? "Offline copy unlocked: this authorized snapshot is read-only and expires after 7 days." : "Connection lost: this open workspace is read-only. No edits are queued or saved while offline."} Reconnect to revalidate your account and refresh the copy.</p> : null}
           {error ? <p className="mb-4 rounded-md border border-bad/30 bg-card px-3 py-2 text-sm text-bad">{error}</p> : null}
           {notice ? <p className="mb-4 rounded-md border border-good/30 bg-card px-3 py-2 text-sm text-good">{notice}</p> : null}
@@ -988,7 +991,6 @@ function PortalPage() {
           <div className="portal-loading-track mt-5" aria-hidden="true"><span /></div>
         </section>
       </div> : null}
-      {tabOpeningView ? <div className="portal-tab-progress" role="status" aria-label={`Opening ${LABELS[tabOpeningView] ?? tabOpeningView}`}><span /></div> : null}
     </div>
   );
 }
