@@ -20,51 +20,56 @@
 // particles, transform/opacity animation only, paused on scroll/hidden,
 // reduced-motion respected, print-hidden (styles.css). The scene
 // PERSISTS as the tab's background until another tab is tapped.
+// Colours are NOT per-tab inventions (Ian 2026-12-27, rejecting the
+// 26-Dec palette): the splash uses the exact pre-25-Dec welcome colours
+// (.portal-loading + --portal-user-glow-a..d from school appearance)
+// and the persistent scene uses the old per-section --portal-beam/glow
+// colours from styles.css (.portal-animated-background[data-portal-
+// section]). Only motif/headline/pattern are related per tab.
 export type TabBackgroundTheme = {
-  key: string; a: string; b: string; c: string; motif: string;
-  headline: string; pattern: string;
+  key: string; motif: string; headline: string; pattern: string;
 };
-const T = (key: string, a: string, b: string, c: string, motif: string, headline: string, pattern: string): TabBackgroundTheme =>
-  ({ key, a, b, c, motif, headline, pattern });
+const T = (key: string, motif: string, headline: string, pattern: string): TabBackgroundTheme =>
+  ({ key, motif, headline, pattern });
 export const TAB_BACKGROUNDS: Record<string, TabBackgroundTheme> = {
-  home: T("home", "#19c4e7", "#d852cf", "#f4ba55", "🏫", "Mukuyu Junior School", "school"),
-  overview: T("overview", "#19c4e7", "#416ce5", "#f4ba55", "🏫", "Overview", "school"),
-  calendar: T("calendar", "#f59e0b", "#dc2626", "#16a34a", "📅", "Calendar & Term Dates", "calendar"),
-  learners: T("learners", "#19c99a", "#36aede", "#e4bd43", "🎓", "Learners", "people"),
-  marks: T("marks", "#16b8df", "#6358e8", "#e7a944", "✏️", "Enter Marks", "grid"),
-  analysis: T("analysis", "#626ce8", "#dc55c1", "#e3ad48", "📊", "Analysis", "chart"),
-  reports: T("reports", "#268be0", "#9153db", "#e15fa8", "🏆", "Report Cards", "certificate"),
-  marklists: T("marklists", "#20bcae", "#499edc", "#8b64d6", "📋", "Mark Lists", "list"),
-  "students-progress": T("students-progress", "#22c55e", "#0ea5e9", "#f59e0b", "📈", "Students Progress", "growth"),
-  staff: T("staff", "#24aee8", "#725ce1", "#d65ba8", "👩‍🏫", "Staff", "people"),
-  mail: T("mail", "#20a9dc", "#d957a4", "#745dde", "✉️", "Mail Log", "envelope"),
-  notifications: T("notifications", "#f59e0b", "#ef4444", "#8b5cf6", "🔔", "Notifications", "bell"),
-  newsletters: T("newsletters", "#ec4899", "#8b5cf6", "#f59e0b", "📰", "Newsletters", "newspaper"),
-  timetable: T("timetable", "#f97316", "#2563eb", "#eab308", "🕐📅", "Timetable", "clock"),
-  services: T("services", "#1fc49a", "#4e97da", "#faa645", "🛎️", "School Services", "rings"),
-  "parent-feedback": T("parent-feedback", "#28b7d2", "#dc58a9", "#7164df", "💬", "Parents Feedback", "chat"),
-  settings: T("settings", "#299ed8", "#a65bd0", "#e1b34f", "⚙️", "Settings", "gear"),
-  results: T("results", "#26b9dd", "#a95cc9", "#e6ab43", "🎯", "My Results", "target"),
-  textbooks: T("textbooks", "#16a34a", "#0ea5e9", "#f59e0b", "📚", "Textbooks", "book"),
-  documents: T("documents", "#f59e0b", "#dc2626", "#2563eb", "📁🗂️", "Documents", "folder"),
-  attendance: T("attendance", "#0ea5e9", "#22c55e", "#f59e0b", "📝", "Attendance", "list"),
-  performance: T("performance", "#22c55e", "#06b6d4", "#a855f7", "📈", "Performance", "growth"),
-  quality: T("quality", "#f59e0b", "#22c55e", "#0ea5e9", "✅", "Data Quality", "check"),
-  interventions: T("interventions", "#ef4444", "#f59e0b", "#22c55e", "🛟", "Interventions", "rings"),
-  download: T("download", "#059669", "#0ea5e9", "#f59e0b", "⬇️", "Download", "download"),
-  print: T("print", "#475569", "#c9a227", "#0ea5e9", "🖨️", "Print", "print"),
-  save: T("save", "#059669", "#2563eb", "#c9a227", "💾", "Saving", "check"),
-  preview: T("preview", "#a855f7", "#ec4899", "#f59e0b", "👀", "Preview", "eye"),
-  selections: T("selections", "#6366f1", "#06b6d4", "#22c55e", "☑️", "Selections", "check"),
-  layout: T("layout", "#0ea5e9", "#6366f1", "#f59e0b", "🧩", "Layout", "puzzle"),
-  colors: T("colors", "#ef4444", "#f59e0b", "#22c55e", "🎨", "Colours", "palette"),
-  links: T("links", "#06b6d4", "#3b82f6", "#a855f7", "🔗", "Links & Domains", "link"),
-  account: T("account", "#0ea5e9", "#22c55e", "#f59e0b", "👤", "Parent Account", "people"),
-  contact: T("contact", "#14b8a6", "#f59e0b", "#ec4899", "📞", "Contact Details", "phone"),
-  music: T("music", "#a855f7", "#ec4899", "#06b6d4", "🎵", "Music", "rings"),
-  radio: T("radio", "#f43f5e", "#f59e0b", "#06b6d4", "📻", "Radio", "rings"),
-  install: T("install", "#059669", "#0ea5e9", "#c9a227", "📲", "Install App", "download"),
-  update: T("update", "#2563eb", "#22c55e", "#f59e0b", "🔄", "Update App", "rings"),
+  home: T("home", "🏫", "Mukuyu Junior School", "school"),
+  overview: T("overview", "🏫", "Overview", "school"),
+  calendar: T("calendar", "📅", "Calendar & Term Dates", "calendar"),
+  learners: T("learners", "🎓", "Learners", "people"),
+  marks: T("marks", "✏️", "Enter Marks", "grid"),
+  analysis: T("analysis", "📊", "Analysis", "chart"),
+  reports: T("reports", "🏆", "Report Cards", "certificate"),
+  marklists: T("marklists", "📋", "Mark Lists", "list"),
+  "students-progress": T("students-progress", "📈", "Students Progress", "growth"),
+  staff: T("staff", "👩‍🏫", "Staff", "people"),
+  mail: T("mail", "✉️", "Mail Log", "envelope"),
+  notifications: T("notifications", "🔔", "Notifications", "bell"),
+  newsletters: T("newsletters", "📰", "Newsletters", "newspaper"),
+  timetable: T("timetable", "🕐📅", "Timetable", "clock"),
+  services: T("services", "🛎️", "School Services", "rings"),
+  "parent-feedback": T("parent-feedback", "💬", "Parents Feedback", "chat"),
+  settings: T("settings", "⚙️", "Settings", "gear"),
+  results: T("results", "🎯", "My Results", "target"),
+  textbooks: T("textbooks", "📚", "Textbooks", "book"),
+  documents: T("documents", "📁🗂️", "Documents", "folder"),
+  attendance: T("attendance", "📝", "Attendance", "list"),
+  performance: T("performance", "📈", "Performance", "growth"),
+  quality: T("quality", "✅", "Data Quality", "check"),
+  interventions: T("interventions", "🛟", "Interventions", "rings"),
+  download: T("download", "⬇️", "Download", "download"),
+  print: T("print", "🖨️", "Print", "print"),
+  save: T("save", "💾", "Saving", "check"),
+  preview: T("preview", "👀", "Preview", "eye"),
+  selections: T("selections", "☑️", "Selections", "check"),
+  layout: T("layout", "🧩", "Layout", "puzzle"),
+  colors: T("colors", "🎨", "Colours", "palette"),
+  links: T("links", "🔗", "Links & Domains", "link"),
+  account: T("account", "👤", "Parent Account", "people"),
+  contact: T("contact", "📞", "Contact Details", "phone"),
+  music: T("music", "🎵", "Music", "rings"),
+  radio: T("radio", "📻", "Radio", "rings"),
+  install: T("install", "📲", "Install App", "download"),
+  update: T("update", "🔄", "Update App", "rings"),
 };
 // Order matters: specific labels before the substrings they contain
 // ("Students progress" is not Learners, "Newsletters" is not Mail,
@@ -173,9 +178,18 @@ export function applyTabBackground(input: string) {
   const root = document.documentElement;
   root.dataset.tabBackground = theme.key;
   root.dataset.tabPattern = theme.pattern;
-  root.style.setProperty("--tab-bg-a", theme.a);
-  root.style.setProperty("--tab-bg-b", theme.b);
-  root.style.setProperty("--tab-bg-c", theme.c);
+  // Exact old section colours: copy the computed --portal-beam/glow
+  // vars the pre-25-Dec backdrop already defines for this section, so
+  // the body-level tab layer/header/band match it. No invented palette.
+  const sectionEl = document.querySelector(".portal-animated-background");
+  if (sectionEl) {
+    const cs = getComputedStyle(sectionEl);
+    for (const v of ["--portal-beam-a", "--portal-beam-b", "--portal-beam-c",
+      "--portal-glow-a", "--portal-glow-b", "--portal-glow-c", "--portal-glow-d"]) {
+      const val = cs.getPropertyValue(v).trim();
+      if (val) root.style.setProperty(v, val);
+    }
+  }
   root.style.setProperty("--tab-bg-motif", `"${theme.motif}"`);
   const el = ensureLayer();
   const headline = `${theme.motif} ${theme.headline} ${theme.motif}`;
@@ -206,7 +220,7 @@ export function applyTabBackground(input: string) {
 // Full-screen auto-response splash (Ian screenshot 2026-12-27): same
 // style family as the download/first-open splash — dark aurora/ribbons/
 // stars, MKJ, logo ring, big headline, progress bar — but RELATED per
-// tab/action (own motif/colours/headline), never one copied screen.
+// tab/action (own motif/headline, exact welcome colours), never one copied screen.
 // Built once imperatively; pointer-events none so taps/content are
 // never blocked; min ~450ms, fades to content, caps so it never lingers.
 // Tab splash display duration (Ian 2026-12-27): super-admin Settings
@@ -259,7 +273,7 @@ function ensureSplash(): HTMLDivElement {
   // routes/index.tsx OpeningIntro + PortalLoadingBackdrop openingOrbitals,
   // so centre logo (.portal-loading-orbit, logo inside) ROTATES and the
   // orbital rings/atom/glints rotate identically — not a recreation.
-  // activity-splash only adds show/hide + related colours; pointer-events
+  // activity-splash only adds show/hide only; pointer-events
   // none, pre-mounted once, taps never blocked, no React re-render.
   splash.className = "activity-splash portal-loading portal-loading-opening portal-opening-link";
   splash.setAttribute("role", "status");
@@ -313,9 +327,7 @@ export function showActivitySplash(label: string) {
   splashKind = kind;
   const el = ensureSplash();
   el.dataset.kind = kind;
-  el.style.setProperty("--splash-a", theme.a);
-  el.style.setProperty("--splash-b", theme.b);
-  el.style.setProperty("--splash-c", theme.c);
+  // No colour override: exact welcome .portal-loading colours show.
   if (splashTitle) splashTitle.textContent = headline;
   if (splashSub) splashSub.textContent = sub;
   if (splashMotif) splashMotif.textContent = theme.motif;
