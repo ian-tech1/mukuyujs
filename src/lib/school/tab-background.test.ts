@@ -115,7 +115,7 @@ test("colour never blocks letters: clean paper content", async () => {
 test("service worker cannot pin phone to old bundle", async () => {
   const { readFile } = await import("node:fs/promises");
   const sw = await readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
-  assert.ok(sw.includes("v8-force-clean-20261227"), "cache version bumped");
+  assert.ok(sw.includes("v9-logo-full-20261227"), "cache version bumped");
   const reg = await readFile(new URL("../pwa-offline.ts", import.meta.url), "utf8");
   for (const n of ['updateViaCache: "none"', "registration.update()", "controllerchange"])
     assert.ok(reg.includes(n), n);
@@ -138,7 +138,7 @@ test("full-screen splash: opening/saving/downloading/printing related, distinct"
   const css = await (await import("node:fs/promises")).readFile(new URL("../../styles.css", import.meta.url), "utf8");
   for (const n of [".activity-splash{", ".activity-splash-ring", ".activity-splash-track", "pointer-events:none", "@media print{.activity-splash"]) assert.ok(css.includes(n), n);
   const sw = await (await import("node:fs/promises")).readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
-  assert.ok(sw.includes("v8-force-clean-20261227"), "SW bump so phone gets it");
+  assert.ok(sw.includes("v9-logo-full-20261227"), "SW bump so phone gets it");
 });
 
 test("moving objects restored, not a static photo (Ian 2026-12-27)", async () => {
@@ -152,7 +152,7 @@ test("moving objects restored, not a static photo (Ian 2026-12-27)", async () =>
     "prefers-reduced-motion:reduce"])
     assert.ok(css.includes(n), n);
   const sw = await readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
-  assert.ok(sw.includes("v8-force-clean-20261227"));
+  assert.ok(sw.includes("v9-logo-full-20261227"));
 });
 
 test("exact welcome motion + seconds control (Ian 2026-12-27)", async () => {
@@ -191,4 +191,16 @@ test("exact old/welcome colours, invented palette removed (Ian 2026-12-27)", asy
   assert.ok(!css.includes('.portal-background-scene[data-background-scene="17"]'));
   const portal = await readFile(new URL("../../routes/portal.tsx", import.meta.url), "utf8");
   assert.ok(!/--tab-bg-[abc]/.test(portal), "skeleton uses old beam vars via CSS");
+});
+
+test("centre logo full circular rotating, no square card (Ian 2026-12-27)", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const src = await readFile(new URL("./tab-background.ts", import.meta.url), "utf8");
+  assert.ok(src.includes("activity-splash-logo"), "dedicated logo class");
+  assert.ok(src.includes("rounded-full bg-white object-contain"), "welcome SchoolLogo classes");
+  const css = await readFile(new URL("../../styles.css", import.meta.url), "utf8");
+  assert.ok(css.includes("clip-path:circle(50% at 50% 50%)"), "hard circle clip");
+  assert.ok(css.includes("border-radius:50%!important"), "full round disc");
+  const sw = await readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
+  assert.ok(sw.includes("v9-logo-full-20261227"), "SW v9 force update");
 });
