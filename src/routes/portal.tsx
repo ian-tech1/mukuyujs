@@ -121,8 +121,7 @@ const ACTIVITY_NOTES: Record<string, string> = {
 function TabSkeleton({ viewKey }: { viewKey: string }) {
   const theme = resolveTabBackground(viewKey);
   return (
-    <div className="tab-skeleton" role="status" aria-live="polite" aria-label={`Opening ${LABELS[viewKey] ?? viewKey}`}
-      style={{ ["--tab-bg-a" as string]: theme.a, ["--tab-bg-b" as string]: theme.b, ["--tab-bg-c" as string]: theme.c }}>
+    <div className="tab-skeleton" role="status" aria-live="polite" aria-label={`Opening ${LABELS[viewKey] ?? viewKey}`}>
       <div className="tab-skeleton-banner" aria-hidden="true">{theme.motif} {theme.headline} {theme.motif}</div>
       <div className="tab-skeleton-head">
         <span className="tab-skeleton-motif" aria-hidden="true">{theme.motif}</span>
@@ -148,9 +147,8 @@ function showInstantTabShell(viewKey: string) {
     document.body.appendChild(shell);
   }
   shell.className = "tab-skeleton tab-skeleton-instant";
-  shell.style.setProperty("--tab-bg-a", theme.a);
-  shell.style.setProperty("--tab-bg-b", theme.b);
-  shell.style.setProperty("--tab-bg-c", theme.c);
+  // Old section beam/glow colours already copied to <html> by
+  // applyTabBackground; skeleton CSS reads those vars directly.
   shell.innerHTML = `<div class="tab-skeleton-banner"></div><div class="tab-skeleton-head"><span class="tab-skeleton-motif">${theme.motif}</span><div><h2></h2><p></p></div></div><div class="tab-skeleton-filters"><span></span><span></span><span></span></div><div class="tab-skeleton-rows">${"<span></span>".repeat(6)}</div>`;
   shell.querySelector(".tab-skeleton-banner")!.textContent = `${theme.motif} ${theme.headline} ${theme.motif}`;
   shell.querySelector("h2")!.textContent = LABELS[viewKey] ?? viewKey;

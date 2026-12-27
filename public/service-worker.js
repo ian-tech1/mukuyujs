@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "mukuyu-static-shell-";
-const CACHE_NAME = `${CACHE_PREFIX}v5-exact-motion-20261227`;
+const CACHE_NAME = `${CACHE_PREFIX}v6-old-colours-20261227`;
 const OFFLINE_URL = "/offline.html";
 const MAX_STATIC_ASSETS = 80;
 const STATIC_ASSET_PATH = /^\/assets\/[A-Za-z0-9._-]+\.(?:m?js|css|woff2?|ttf|otf)$/i;

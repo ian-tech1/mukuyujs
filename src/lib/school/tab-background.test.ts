@@ -16,18 +16,15 @@ test("unknown tabs still respond, stably", () => {
   assert.equal(resolveTabBackground("Something new").key, resolveTabBackground("Something new").key);
   assert.ok(Object.keys(TAB_BACKGROUNDS).length >= 30);
 });
-test("marks skeleton theme is blue/purple grid family, distinct per tab", () => {
+test("marks/timetable/documents related motif+pattern, no invented colours", () => {
   const marks = resolveTabBackground("marks");
-  assert.equal(marks.motif, "✏️");
-  assert.notEqual(marks.a, resolveTabBackground("analysis").a);
+  assert.equal(marks.motif, "✏️"); assert.equal(marks.pattern, "grid");
   assert.notEqual(resolveTabBackground("calendar").motif, marks.motif);
-});
-test("timetable/documents themes are strong and related, not faint/plain", () => {
-  const tt = resolveTabBackground("timetable"), docs = resolveTabBackground("documents");
-  assert.equal(tt.motif, "🕐📅"); assert.equal(docs.motif, "📁🗂️");
-  // Vivid colours only — no slate/grey washout like the old documents theme.
-  for (const t of [tt, docs]) for (const c of [t.a, t.b, t.c]) assert.notEqual(c, "#64748b");
-  assert.equal(tt.a, "#f97316"); assert.equal(docs.a, "#f59e0b");
+  assert.equal(resolveTabBackground("timetable").motif, "🕐📅");
+  assert.equal(resolveTabBackground("documents").motif, "📁🗂️");
+  // Ian 2026-12-27: exact old/welcome colours only — themes carry none.
+  for (const t of Object.values(TAB_BACKGROUNDS))
+    assert.deepEqual(Object.keys(t).sort(), ["headline", "key", "motif", "pattern"]);
 });
 test("holiday wishes card interpolates send times, never literal braces", async () => {
   const { readFile } = await import("node:fs/promises");
@@ -121,7 +118,7 @@ test("colour never blocks letters: scenes behind opaque content", async () => {
 test("service worker cannot pin phone to old bundle", async () => {
   const { readFile } = await import("node:fs/promises");
   const sw = await readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
-  assert.ok(sw.includes("v5-exact-motion-20261227"), "cache version bumped");
+  assert.ok(sw.includes("v6-old-colours-20261227"), "cache version bumped");
   const reg = await readFile(new URL("../pwa-offline.ts", import.meta.url), "utf8");
   for (const n of ['updateViaCache: "none"', "registration.update()", "controllerchange"])
     assert.ok(reg.includes(n), n);
@@ -137,14 +134,14 @@ test("full-screen splash: opening/saving/downloading/printing related, distinct"
   assert.equal(activitySplashFor("Download parent contacts (CSV)").kind, "downloading");
   assert.equal(activitySplashFor("Download parent contacts (CSV)").headline, "Preparing your download");
   assert.equal(activitySplashFor("Print tab").kind, "printing");
-  // Related, not same: different tabs, different colours/motifs.
-  assert.notEqual(activitySplashFor("Enter marks").theme.a, activitySplashFor("Calendar").theme.a);
+  // Related motif/headline, exact welcome colours (no per-tab tint).
+  assert.notEqual(activitySplashFor("Enter marks").theme.motif, activitySplashFor("Calendar").theme.motif);
   const ts = await (await import("node:fs/promises")).readFile(new URL("./tab-background.ts", import.meta.url), "utf8");
   for (const n of ["activity-splash", "MKJ", "markTabContentReady", "450"]) assert.ok(ts.includes(n), n);
   const css = await (await import("node:fs/promises")).readFile(new URL("../../styles.css", import.meta.url), "utf8");
   for (const n of [".activity-splash{", ".activity-splash-ring", ".activity-splash-track", "pointer-events:none", "@media print{.activity-splash"]) assert.ok(css.includes(n), n);
   const sw = await (await import("node:fs/promises")).readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
-  assert.ok(sw.includes("v5-exact-motion-20261227"), "SW bump so phone gets it");
+  assert.ok(sw.includes("v6-old-colours-20261227"), "SW bump so phone gets it");
 });
 
 test("moving objects restored, not a static photo (Ian 2026-12-27)", async () => {
@@ -158,7 +155,7 @@ test("moving objects restored, not a static photo (Ian 2026-12-27)", async () =>
     ".tab-bg-paused .tab-bg-orbital", "prefers-reduced-motion:reduce"])
     assert.ok(css.includes(n), n);
   const sw = await readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
-  assert.ok(sw.includes("v5-exact-motion-20261227"));
+  assert.ok(sw.includes("v6-old-colours-20261227"));
 });
 
 test("exact welcome motion + seconds control (Ian 2026-12-27)", async () => {
@@ -181,4 +178,22 @@ test("exact welcome motion + seconds control (Ian 2026-12-27)", async () => {
   for (const n of [".activity-splash.portal-loading", "portal-loading-mobile-orbit",
     ".activity-splash .portal-loading-object-opening-extra{display:none"])
     assert.ok(css.includes(n), n);
+});
+
+test("exact old/welcome colours, invented palette removed (Ian 2026-12-27)", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const ts = await readFile(new URL("./tab-background.ts", import.meta.url), "utf8");
+  assert.ok(!/--(?:splash|tab-bg)-[abc]/.test(ts), "no invented colour vars set");
+  assert.ok(ts.includes('querySelector(".portal-animated-background")'), "copies old section beam/glow");
+  assert.ok(ts.includes('"--portal-beam-a"') && ts.includes('"--portal-glow-d"'));
+  const css = await readFile(new URL("../../styles.css", import.meta.url), "utf8");
+  assert.ok(!/var\(--(?:splash|tab-bg)-[abc]\b/.test(css), "no invented colour vars in CSS");
+  assert.ok(css.includes("var(--portal-beam-a,#19c4e7)"), "old beam default");
+  assert.ok(css.includes("var(--portal-user-glow-a,#20c9e8)"), "welcome glow");
+  assert.ok(!css.includes("#04122e"), "no invented splash tint over welcome bg");
+  // Old per-section colours + 18 scenes still defined (pre-25-Dec).
+  assert.ok(css.includes('.portal-animated-background[data-portal-section="marks"]'));
+  assert.ok(css.includes('.portal-background-scene[data-background-scene="17"]'));
+  const portal = await readFile(new URL("../../routes/portal.tsx", import.meta.url), "utf8");
+  assert.ok(!/--tab-bg-[abc]/.test(portal), "skeleton uses old beam vars via CSS");
 });
