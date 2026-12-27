@@ -169,54 +169,10 @@ function ensureLayer(): HTMLDivElement {
 export function applyTabBackground(input: string) {
   if (typeof document === "undefined") return;
   const theme = resolveTabBackground(input);
-  const now = Date.now();
-  // Portal re-applies the same view on route commit right after the tap;
-  // don't double-pulse, but a deliberate re-tap (>800ms) pulses again.
-  const repeat = theme.key === currentKey && now - lastAppliedAt < 800;
-  currentKey = theme.key;
-  lastAppliedAt = now;
-  const root = document.documentElement;
-  root.dataset.tabBackground = theme.key;
-  root.dataset.tabPattern = theme.pattern;
-  // Exact old section colours: copy the computed --portal-beam/glow
-  // vars the pre-25-Dec backdrop already defines for this section, so
-  // the body-level tab layer/header/band match it. No invented palette.
-  const sectionEl = document.querySelector(".portal-animated-background");
-  if (sectionEl) {
-    const cs = getComputedStyle(sectionEl);
-    for (const v of ["--portal-beam-a", "--portal-beam-b", "--portal-beam-c",
-      "--portal-glow-a", "--portal-glow-b", "--portal-glow-c", "--portal-glow-d"]) {
-      const val = cs.getPropertyValue(v).trim();
-      if (val) root.style.setProperty(v, val);
-    }
-  }
-  root.style.setProperty("--tab-bg-motif", `"${theme.motif}"`);
-  const el = ensureLayer();
-  const headline = `${theme.motif} ${theme.headline} ${theme.motif}`;
-  for (const row of flowRows) if (row.textContent !== headline) row.textContent = headline;
-  if (motifEl && motifEl.textContent !== theme.motif) motifEl.textContent = theme.motif;
-  if (bandEl && bandEl.textContent !== headline) bandEl.textContent = headline;
-  if (repeat) return;
-  const reduced = root.dataset.portalMotion === "reduced" ||
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (!reduced && el.animate) {
-    // Strong from the first frame (never a faint fade-in): a quick
-    // settle from slightly larger, like the splash arriving.
-    el.animate(
-      [{ opacity: 0.92, transform: "scale(1.045)" }, { opacity: 1, transform: "scale(1)" }],
-      { duration: 420, easing: "ease-out" },
-    );
-    bandEl?.animate?.(
-      [{ transform: "translate(-50%,-130%)", opacity: 0 }, { transform: "translate(-50%,0)", opacity: 1 }],
-      { duration: 380, easing: "ease-out" },
-    );
-    motifEl?.animate?.(
-      [{ transform: "scale(1.35) rotate(-6deg)" }, { transform: "scale(1) rotate(0deg)" }],
-      { duration: 480, easing: "ease-out" },
-    );
-  }
+  currentKey = theme.key; lastAppliedAt = Date.now();
+  document.documentElement.dataset.tabBackground = theme.key;
+  document.querySelector(".tab-bg-layer")?.remove(); // Ian: splash only, clean content
 }
-
 // Full-screen auto-response splash (Ian screenshot 2026-12-27): same
 // style family as the download/first-open splash — dark aurora/ribbons/
 // stars, MKJ, logo ring, big headline, progress bar — but RELATED per
@@ -333,6 +289,7 @@ export function showActivitySplash(label: string) {
   if (splashMotif) splashMotif.textContent = theme.motif;
   el.setAttribute("aria-label", headline);
   splashShownAt = Date.now();
+  document.documentElement.classList.add("activity-splash-active");
   window.clearTimeout(splashHideTimer);
   el.classList.remove("activity-splash-hide");
   el.classList.add("activity-splash-show");
@@ -356,6 +313,7 @@ export function hideActivitySplash() {
   splashHideTimer = window.setTimeout(() => {
     splash?.classList.remove("activity-splash-show");
     splash?.classList.add("activity-splash-hide");
+    document.documentElement.classList.remove("activity-splash-active");
   }, wait);
 }
 // Portal calls this when the tapped tab commits: splash fades to the
@@ -407,6 +365,10 @@ export function installTabBackgroundResponse() {
   };
 
   const onPointerDown = (event: Event) => {
+    if (splash?.classList.contains("activity-splash-show") && Date.now() - splashShownAt > 350) {
+      const t = (event.target as Element | null)?.closest?.("button, a, [role='tab'], summary, [data-tab-bg]");
+      if (!t) { splashShownAt = 0; hideActivitySplash(); }
+    }
     lastPointerEl = (event.target as Element | null)?.closest?.("button, a, [role='tab'], summary, [data-tab-bg]") ?? null;
     lastPointerAt = Date.now();
     respond(event);

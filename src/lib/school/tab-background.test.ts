@@ -118,7 +118,7 @@ test("colour never blocks letters: scenes behind opaque content", async () => {
 test("service worker cannot pin phone to old bundle", async () => {
   const { readFile } = await import("node:fs/promises");
   const sw = await readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
-  assert.ok(sw.includes("v6-old-colours-20261227"), "cache version bumped");
+  assert.ok(sw.includes("v7-speed-20261227"), "cache version bumped");
   const reg = await readFile(new URL("../pwa-offline.ts", import.meta.url), "utf8");
   for (const n of ['updateViaCache: "none"', "registration.update()", "controllerchange"])
     assert.ok(reg.includes(n), n);
@@ -141,7 +141,7 @@ test("full-screen splash: opening/saving/downloading/printing related, distinct"
   const css = await (await import("node:fs/promises")).readFile(new URL("../../styles.css", import.meta.url), "utf8");
   for (const n of [".activity-splash{", ".activity-splash-ring", ".activity-splash-track", "pointer-events:none", "@media print{.activity-splash"]) assert.ok(css.includes(n), n);
   const sw = await (await import("node:fs/promises")).readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
-  assert.ok(sw.includes("v6-old-colours-20261227"), "SW bump so phone gets it");
+  assert.ok(sw.includes("v7-speed-20261227"), "SW bump so phone gets it");
 });
 
 test("moving objects restored, not a static photo (Ian 2026-12-27)", async () => {
@@ -155,7 +155,7 @@ test("moving objects restored, not a static photo (Ian 2026-12-27)", async () =>
     ".tab-bg-paused .tab-bg-orbital", "prefers-reduced-motion:reduce"])
     assert.ok(css.includes(n), n);
   const sw = await readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
-  assert.ok(sw.includes("v6-old-colours-20261227"));
+  assert.ok(sw.includes("v7-speed-20261227"));
 });
 
 test("exact welcome motion + seconds control (Ian 2026-12-27)", async () => {
@@ -184,8 +184,7 @@ test("exact old/welcome colours, invented palette removed (Ian 2026-12-27)", asy
   const { readFile } = await import("node:fs/promises");
   const ts = await readFile(new URL("./tab-background.ts", import.meta.url), "utf8");
   assert.ok(!/--(?:splash|tab-bg)-[abc]/.test(ts), "no invented colour vars set");
-  assert.ok(ts.includes('querySelector(".portal-animated-background")'), "copies old section beam/glow");
-  assert.ok(ts.includes('"--portal-beam-a"') && ts.includes('"--portal-glow-d"'));
+  assert.ok(ts.includes("splash only"), "no persistent layer behind content");
   const css = await readFile(new URL("../../styles.css", import.meta.url), "utf8");
   assert.ok(!/var\(--(?:splash|tab-bg)-[abc]\b/.test(css), "no invented colour vars in CSS");
   assert.ok(css.includes("var(--portal-beam-a,#19c4e7)"), "old beam default");
