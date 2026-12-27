@@ -13,7 +13,7 @@ export function DownloadActivityOverlay() {
   useEffect(() => {
     let dismissTimer = 0;
     let safetyTimer = 0;
-    let showTimer = 0;
+    const showTimer = 0;
     const dismiss = () => {
       window.clearTimeout(dismissTimer);
       window.clearTimeout(safetyTimer);
