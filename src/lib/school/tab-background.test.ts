@@ -97,7 +97,8 @@ test("tab scene CSS is strong, persistent, phone-light and print-hidden", async 
     ".tab-bg-paused", "@media print{.tab-bg-layer", "prefers-reduced-motion:reduce"])
     assert.ok(css.includes(needle), needle);
   // Headline rows clearly stronger than the old faint holiday phone rows.
-  assert.ok(css.includes("opacity:.16"), "phone headline behind text");
+  assert.ok(css.includes(".tab-bg-band"), "visible related band every tap");
+  assert.ok(css.includes("portal-animated-background{background:transparent}"), "root not opaque over scene");
   const ts = await readFile(new URL("./tab-background.ts", import.meta.url), "utf8");
   assert.ok(ts.includes('"pointerdown"'), "instant on tap");
   assert.ok(ts.includes("applyFromUrl"), "direct load shows tab scene");
@@ -109,10 +110,19 @@ test("colour never blocks letters: scenes behind opaque content", async () => {
   const css = await readFile(new URL("../../styles.css", import.meta.url), "utf8");
   for (const needle of [".tab-bg-layer{z-index:0}", ".holiday-bg{z-index:1}",
     ".portal-page-content{position:relative;z-index:2}",
-    "rgba(246,242,233,.94)", "background-color:#fffdf8", ".text-muted{color:#4f463c}"])
+    "rgba(255,253,248,.97)", ".text-muted{color:#4f463c}"])
     assert.ok(css.includes(needle), needle);
   // Contrast: ink #1c1915 and muted #4f463c on card #fffdf8 both > 7:1.
   const lum=(h:string)=>{const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:((v+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2]};
   for (const fg of ["#1c1915","#4f463c","#0e2a4a"])
     assert.ok((lum("#fffdf8")+.05)/(lum(fg)+.05) > 7, fg);
+});
+
+test("service worker cannot pin phone to old bundle", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const sw = await readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
+  assert.ok(sw.includes("v2-tab-bg-20261227"), "cache version bumped");
+  const reg = await readFile(new URL("../pwa-offline.ts", import.meta.url), "utf8");
+  for (const n of ['updateViaCache: "none"', "registration.update()", "controllerchange"])
+    assert.ok(reg.includes(n), n);
 });
