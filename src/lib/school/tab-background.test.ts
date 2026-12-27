@@ -115,7 +115,7 @@ test("colour never blocks letters: clean paper content", async () => {
 test("service worker cannot pin phone to old bundle", async () => {
   const { readFile } = await import("node:fs/promises");
   const sw = await readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
-  assert.ok(sw.includes("v10-wishes-bg-20261227"), "cache version bumped");
+  assert.ok(sw.includes("v11-settings-speed-20261227"), "cache version bumped");
   const reg = await readFile(new URL("../pwa-offline.ts", import.meta.url), "utf8");
   for (const n of ['updateViaCache: "none"', "registration.update()", "controllerchange"])
     assert.ok(reg.includes(n), n);
@@ -138,7 +138,7 @@ test("full-screen splash: opening/saving/downloading/printing related, distinct"
   const css = await (await import("node:fs/promises")).readFile(new URL("../../styles.css", import.meta.url), "utf8");
   for (const n of [".activity-splash{", ".activity-splash-ring", ".activity-splash-track", "pointer-events:none", "@media print{.activity-splash"]) assert.ok(css.includes(n), n);
   const sw = await (await import("node:fs/promises")).readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
-  assert.ok(sw.includes("v10-wishes-bg-20261227"), "SW bump so phone gets it");
+  assert.ok(sw.includes("v11-settings-speed-20261227"), "SW bump so phone gets it");
 });
 
 test("moving objects restored, not a static photo (Ian 2026-12-27)", async () => {
@@ -152,7 +152,7 @@ test("moving objects restored, not a static photo (Ian 2026-12-27)", async () =>
     "prefers-reduced-motion:reduce"])
     assert.ok(css.includes(n), n);
   const sw = await readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
-  assert.ok(sw.includes("v10-wishes-bg-20261227"));
+  assert.ok(sw.includes("v11-settings-speed-20261227"));
 });
 
 test("exact welcome motion + seconds control (Ian 2026-12-27)", async () => {
@@ -202,7 +202,7 @@ test("centre logo full circular rotating, no square card (Ian 2026-12-27)", asyn
   assert.ok(css.includes("clip-path:circle(50% at 50% 50%)"), "hard circle clip");
   assert.ok(css.includes("border-radius:50%!important"), "full round disc");
   const sw = await readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
-  assert.ok(sw.includes("v10-wishes-bg-20261227"), "SW v10 force update");
+  assert.ok(sw.includes("v11-settings-speed-20261227"), "SW v11 force update");
 });
 
 test("auto holiday wishes display restored, no rays (Ian 2026-12-27)", async () => {
@@ -217,5 +217,23 @@ test("auto holiday wishes display restored, no rays (Ian 2026-12-27)", async () 
   assert.ok(css.includes("animation:holiday-flow-down"), "headline moving downwards");
   assert.ok(!css.includes("repeating-conic"), "no rays");
   const sw = await readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
-  assert.ok(sw.includes("v10-wishes-bg-20261227"), "SW v10 force update");
+  assert.ok(sw.includes("v11-settings-speed-20261227"), "SW v11 force update");
+});
+
+test("settings scroll speed: lazy cards, paginated history, light splash (Ian 2026-12-27)", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const settings = await readFile(new URL("../../components/school/settings-view.tsx", import.meta.url), "utf8");
+  assert.ok((settings.match(/<LazyCard/g) || []).length >= 24, "heavy cards lazy-mounted");
+  assert.ok(settings.includes('rootMargin: "500px 0px"'), "no 1600px eager preload");
+  assert.ok(!settings.includes('rootMargin: "1600px'), "old margin gone");
+  assert.ok(settings.includes("history.slice(0, historyShown)"), "history paginated 25");
+  assert.ok(settings.includes("if (historyOpen) getMarkAuditHistory()"), "history fetch deferred until opened");
+  assert.ok(settings.includes("Show more history"), "show-more control");
+  const css = await readFile(new URL("../../styles.css", import.meta.url), "utf8");
+  assert.ok(css.includes(".settings-lazy-card{content-visibility:auto;contain-intrinsic-size:auto 420px}"), "wrapper-only content-visibility");
+  assert.ok(!/\.portal-page-content\{[^}]*content-visibility/.test(css), "never page-root content-visibility");
+  assert.ok(css.includes(".holiday-bg{position:fixed"), "wishes bg kept");
+  assert.ok(css.includes("clip-path:circle(50% at 50% 50%)"), "full circular logo kept");
+  const sw = await readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
+  assert.ok(sw.includes("v11-settings-speed-20261227"), "SW v11");
 });
