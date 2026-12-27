@@ -121,7 +121,7 @@ test("colour never blocks letters: scenes behind opaque content", async () => {
 test("service worker cannot pin phone to old bundle", async () => {
   const { readFile } = await import("node:fs/promises");
   const sw = await readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
-  assert.ok(sw.includes("v3-fullscreen-response-20261227"), "cache version bumped");
+  assert.ok(sw.includes("v4-moving-restore-20261227"), "cache version bumped");
   const reg = await readFile(new URL("../pwa-offline.ts", import.meta.url), "utf8");
   for (const n of ['updateViaCache: "none"', "registration.update()", "controllerchange"])
     assert.ok(reg.includes(n), n);
@@ -144,5 +144,19 @@ test("full-screen splash: opening/saving/downloading/printing related, distinct"
   const css = await (await import("node:fs/promises")).readFile(new URL("../../styles.css", import.meta.url), "utf8");
   for (const n of [".activity-splash{", ".activity-splash-ring", ".activity-splash-track", "pointer-events:none", "@media print{.activity-splash"]) assert.ok(css.includes(n), n);
   const sw = await (await import("node:fs/promises")).readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
-  assert.ok(sw.includes("v3-fullscreen-response-20261227"), "SW bump so phone gets it");
+  assert.ok(sw.includes("v4-moving-restore-20261227"), "SW bump so phone gets it");
+});
+
+test("moving objects restored, not a static photo (Ian 2026-12-27)", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const ts = await readFile(new URL("./tab-background.ts", import.meta.url), "utf8");
+  for (const n of ["movingOrbitals", "activity-splash-aurora", "activity-splash-orbitals", "activity-splash-comets", "tab-bg-orbitals"])
+    assert.ok(ts.includes(n), n);
+  const css = await readFile(new URL("../../styles.css", import.meta.url), "utf8");
+  for (const n of ["@keyframes splash-orbital-orbit", "@keyframes splash-ribbon-drift", "@keyframes splash-aurora-flow",
+    "@keyframes splash-star-drift", "@keyframes splash-comet-cross", ".activity-splash-paused",
+    ".tab-bg-paused .tab-bg-orbital", "prefers-reduced-motion:reduce"])
+    assert.ok(css.includes(n), n);
+  const sw = await readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
+  assert.ok(sw.includes("v4-moving-restore-20261227"));
 });

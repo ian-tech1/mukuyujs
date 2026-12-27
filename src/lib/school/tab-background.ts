@@ -124,6 +124,20 @@ let currentKey = "";
 let lastAppliedAt = 0;
 export function currentTabBackgroundKey() { return currentKey; }
 
+// Moving objects restored from the pre-25-Dec PortalLoadingBackdrop
+// (Ian 2026-12-27: #155 splash was "just a photo", the old one had
+// moving objects): orbital diamonds/rings/stars/hexagons drifting and
+// rotating, built once, transform/opacity only.
+const ORBITAL_SHAPES = ["diamond", "ring", "star", "hex"];
+function movingOrbitals(cls: string, count: number): string {
+  let out = "";
+  for (let i = 0; i < count; i++) {
+    const left = (i * 53) % 92 + 3, top = (i * 37) % 86 + 5;
+    const dx = (i % 2 ? -1 : 1) * (18 + (i % 4) * 7), dy = (i % 3 - 1) * 26 - 8;
+    out += `<span class="${cls} ${cls}-${ORBITAL_SHAPES[i % 4]}" style="left:${left}%;top:${top}%;--odx:${dx}px;--ody:${dy}px;--odur:${7 + (i % 5)}s;--odel:${-(i * 1.3).toFixed(1)}s"></span>`;
+  }
+  return out;
+}
 function ensureLayer(): HTMLDivElement {
   if (layer && layer.isConnected) return layer;
   layer = document.createElement("div");
@@ -134,6 +148,7 @@ function ensureLayer(): HTMLDivElement {
   // downwards, big corner motif. Built once; taps only swap text/vars.
   layer.innerHTML =
     '<div class="tab-bg-garland"></div>' +
+    '<div class="tab-bg-orbitals" aria-hidden="true">' + movingOrbitals("tab-bg-orbital", 12) + '</div>' +
     '<div class="tab-bg-pattern"></div>' +
     '<div class="tab-bg-flow"><span class="tab-bg-flow-row"></span>' +
     '<span class="tab-bg-flow-row tab-bg-flow-row-sub"></span></div>' +
@@ -208,7 +223,12 @@ function ensureSplash(): HTMLDivElement {
   splash.setAttribute("role", "status");
   splash.setAttribute("aria-live", "polite");
   splash.innerHTML =
-    '<div class="activity-splash-stars"></div><div class="activity-splash-ribbons"></div>' +
+    '<div class="activity-splash-aurora"></div>' +
+    '<div class="activity-splash-ribbons"><span></span><span></span><span></span><span></span></div>' +
+    '<div class="activity-splash-atom"></div>' +
+    '<div class="activity-splash-stars"></div><div class="activity-splash-dust"></div>' +
+    '<div class="activity-splash-orbitals">' + movingOrbitals("activity-splash-orbital", 18) + '</div>' +
+    '<div class="activity-splash-comets"><span></span><span></span><span></span></div>' +
     '<div class="activity-splash-card"><p class="activity-splash-mkj">MKJ</p>' +
     '<p class="activity-splash-kicker">MUKUYU JUNIOR SCHOOL · LEARNING PORTAL</p>' +
     '<span class="activity-splash-ring"><img src="/logo.png" alt="" /></span>' +
@@ -325,7 +345,7 @@ export function installTabBackgroundResponse() {
     window.clearTimeout(pauseTimer);
     pauseTimer = window.setTimeout(() => layer?.classList.remove("tab-bg-paused"), 600);
   };
-  const onVisibility = () => layer?.classList.toggle("tab-bg-paused", document.hidden);
+  const onVisibility = () => { layer?.classList.toggle("tab-bg-paused", document.hidden); splash?.classList.toggle("activity-splash-paused", document.hidden); };
   // Direct load / refresh / back-forward on a portal tab shows that
   // tab's related background immediately, not only after a tap.
   const applyFromUrl = () => {

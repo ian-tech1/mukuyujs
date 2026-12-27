@@ -2686,3 +2686,101 @@ html[data-tab-background] header{position:relative;z-index:3;background:linear-g
 @media (prefers-reduced-motion:reduce){.activity-splash{transition:none}.activity-splash-track span{animation:none;width:100%}}
 html[data-portal-motion="reduced"] .activity-splash-track span{animation:none;width:100%}
 @media print{.activity-splash{display:none!important}}
+
+/* MOVING OBJECTS RESTORED (Ian 2026-12-27): #155 splash was a static
+   photo. Restore pre-25-Dec PortalLoadingBackdrop motion — aurora
+   flowing, ribbons drifting, stars drifting/twinkling, 18 orbital
+   diamonds/rings/stars/hexagons orbiting, comets crossing, atom rings
+   rotating, logo ring spinning, motif floating — on every tab-open /
+   save / print splash (related colours/motif per tab) and as moving
+   orbitals in the persistent tab background. Download already uses
+   the real PortalLoadingBackdrop. Phone-safe: transform/opacity
+   ONLY (no blur/filter/background-position paint), animations run
+   only while splash is shown, paused on scroll/hidden, fewer
+   orbitals on phones, reduced-motion static, letters white on dark
+   splash / opaque cards over tab scene. */
+.activity-splash-aurora{position:absolute;inset:-25%;opacity:.6;background:radial-gradient(ellipse 48% 22% at 22% 32%,color-mix(in srgb,var(--splash-a,#20c9e8) 45%,transparent),transparent 75%),radial-gradient(ellipse 42% 20% at 78% 42%,color-mix(in srgb,var(--splash-b,#d74db8) 42%,transparent),transparent 76%),radial-gradient(ellipse 54% 24% at 58% 80%,color-mix(in srgb,var(--splash-c,#f3b747) 36%,transparent),transparent 78%);animation:splash-aurora-flow 9s ease-in-out infinite alternate;will-change:transform,opacity}
+@keyframes splash-aurora-flow{from{transform:translate3d(-2.5%,1%,0) rotate(-4deg) scale(.96);opacity:.5}to{transform:translate3d(2.5%,-1%,0) rotate(4deg) scale(1.06);opacity:.75}}
+.activity-splash-ribbons{background:none;transform:none;opacity:.9}
+.activity-splash-ribbons span{position:absolute;left:-14%;width:128%;height:clamp(3rem,8vw,6.5rem);border-radius:50%;will-change:transform,opacity}
+.activity-splash-ribbons span:nth-child(1){top:10%;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--splash-a,#20c9e8) 42%,transparent) 30%,color-mix(in srgb,var(--splash-b,#d74db8) 42%,transparent) 55%,color-mix(in srgb,var(--splash-c,#f3b747) 38%,transparent) 75%,transparent);animation:splash-ribbon-drift 7s ease-in-out infinite alternate}
+.activity-splash-ribbons span:nth-child(2){top:30%;opacity:.6;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--splash-c,#f3b747) 40%,transparent),color-mix(in srgb,var(--splash-a,#20c9e8) 38%,transparent),color-mix(in srgb,var(--splash-b,#d74db8) 36%,transparent),transparent);animation:splash-ribbon-drift 9s ease-in-out -3s infinite alternate-reverse}
+.activity-splash-ribbons span:nth-child(3){bottom:20%;opacity:.55;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--splash-b,#d74db8) 38%,transparent),color-mix(in srgb,var(--splash-a,#20c9e8) 38%,transparent),color-mix(in srgb,var(--splash-c,#f3b747) 34%,transparent),transparent);animation:splash-ribbon-drift 8s ease-in-out -5s infinite alternate}
+.activity-splash-ribbons span:nth-child(4){bottom:4%;height:2.6rem;opacity:.45;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--splash-a,#20c9e8) 36%,transparent),color-mix(in srgb,var(--splash-b,#d74db8) 36%,transparent),transparent);animation:splash-ribbon-drift 10s ease-in-out -2s infinite alternate-reverse}
+@keyframes splash-ribbon-drift{from{transform:translate3d(-4%,-10px,0) rotate(-9deg) skewX(-10deg) scaleY(.9);opacity:.55}to{transform:translate3d(4%,12px,0) rotate(-5deg) skewX(-6deg) scaleY(1.1);opacity:.95}}
+.activity-splash-atom{position:absolute;left:50%;top:44%;width:min(80vw,44rem);height:min(46vh,23rem);transform:translate(-50%,-50%)}
+.activity-splash-atom::before,.activity-splash-atom::after{content:"";position:absolute;inset:0;border:1px solid color-mix(in srgb,var(--splash-a,#20c9e8) 45%,transparent);border-radius:50%}
+.activity-splash-atom::before{animation:splash-atom-a 14s linear infinite}
+.activity-splash-atom::after{inset:7% 5%;border-color:color-mix(in srgb,var(--splash-b,#d74db8) 42%,transparent);animation:splash-atom-b 18s linear infinite}
+@keyframes splash-atom-a{from{transform:rotate(-18deg) scaleY(.56)}to{transform:rotate(342deg) scaleY(.56)}}
+@keyframes splash-atom-b{from{transform:rotate(63deg) scaleY(.68)}to{transform:rotate(423deg) scaleY(.68)}}
+.activity-splash-stars{inset:-12%;animation:splash-star-drift 12s ease-in-out infinite alternate,splash-star-glimmer 2.2s ease-in-out infinite alternate;will-change:transform,opacity}
+@keyframes splash-star-drift{from{transform:translate3d(-1.5%,-1%,0) scale(1)}to{transform:translate3d(1.5%,1%,0) scale(1.04)}}
+@keyframes splash-star-glimmer{from{opacity:.65}to{opacity:1}}
+.activity-splash-dust{position:absolute;inset:-10%;opacity:.5;background-image:radial-gradient(1px 1px at 6% 22%,#d3f0ff 50%,transparent 100%),radial-gradient(1px 1px at 18% 84%,#ffe1a7 50%,transparent 100%),radial-gradient(1px 1px at 34% 12%,#fff 50%,transparent 100%),radial-gradient(1px 1px at 52% 68%,#b5f4ff 50%,transparent 100%),radial-gradient(1px 1px at 71% 28%,#ffd38a 50%,transparent 100%),radial-gradient(1px 1px at 88% 76%,#fff 50%,transparent 100%);animation:splash-star-drift 16s ease-in-out infinite alternate-reverse,splash-star-glimmer 3.4s ease-in-out infinite alternate}
+.activity-splash-orbitals,.tab-bg-orbitals{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.activity-splash-orbital,.tab-bg-orbital{position:absolute;display:block;width:1.15rem;aspect-ratio:1;background:currentColor;border:1px solid rgba(255,255,255,.7);opacity:.85;animation:splash-orbital-orbit var(--odur,9s) ease-in-out var(--odel,0s) infinite alternate;will-change:transform,opacity}
+.activity-splash-orbital:nth-child(3n+1){color:var(--splash-a,#52e4ff)}
+.activity-splash-orbital:nth-child(3n+2){color:var(--splash-b,#ff8bd3)}
+.activity-splash-orbital:nth-child(3n){color:var(--splash-c,#ffd36d)}
+.activity-splash-orbital-diamond,.tab-bg-orbital-diamond{clip-path:polygon(50% 0%,100% 50%,50% 100%,0% 50%)}
+.activity-splash-orbital-ring,.tab-bg-orbital-ring{border:2px solid currentColor;border-radius:50%;background:transparent}
+.activity-splash-orbital-star,.tab-bg-orbital-star{clip-path:polygon(50% 0%,61% 37%,100% 50%,61% 63%,50% 100%,39% 63%,0% 50%,39% 37%)}
+.activity-splash-orbital-hex,.tab-bg-orbital-hex{clip-path:polygon(25% 4%,75% 4%,100% 50%,75% 96%,25% 96%,0% 50%)}
+@keyframes splash-orbital-orbit{from{opacity:.65;transform:translate3d(0,0,0) rotate(0deg) scale(.9)}to{opacity:1;transform:translate3d(var(--odx,24px),var(--ody,-24px),0) rotate(300deg) scale(1.25)}}
+.activity-splash-comets{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.activity-splash-comets span{position:absolute;left:-16rem;width:clamp(8rem,20vw,15rem);height:2px;border-radius:999px;opacity:0;background:linear-gradient(90deg,transparent,var(--splash-a,#68e7ff),#fff 80%,transparent);animation:splash-comet-cross 6s linear infinite;will-change:transform,opacity}
+.activity-splash-comets span:nth-child(1){top:14%}
+.activity-splash-comets span:nth-child(2){top:48%;background:linear-gradient(90deg,transparent,var(--splash-b,#d84cbb),#fff 80%,transparent);animation-duration:7.5s;animation-delay:-3s}
+.activity-splash-comets span:nth-child(3){top:78%;background:linear-gradient(90deg,transparent,var(--splash-c,#f3b747),#fff 80%,transparent);animation-duration:8.5s;animation-delay:-5.5s}
+@keyframes splash-comet-cross{0%,8%{opacity:0;transform:translate3d(0,0,0) rotate(-24deg)}14%{opacity:1}42%{opacity:.85;transform:translate3d(calc(100vw + 20rem),26vh,0) rotate(-24deg)}43%,100%{opacity:0;transform:translate3d(calc(100vw + 20rem),26vh,0) rotate(-24deg)}}
+/* Logo ring spins (conic layer), logo itself stays upright; MKJ shimmers,
+   motif floats — letters stay white/gold on dark. */
+.activity-splash-ring{position:relative;background:none;box-shadow:none;overflow:visible}
+.activity-splash-ring::before{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(var(--splash-a,#20c9e8),var(--splash-b,#d74db8),var(--splash-c,#f3b747),#22c55e,var(--splash-a,#20c9e8));animation:splash-ring-spin 5s linear infinite;will-change:transform}
+.activity-splash-ring img{position:relative;z-index:1;margin:.45rem;width:calc(100% - .9rem);height:calc(100% - .9rem)}
+@keyframes splash-ring-spin{to{transform:rotate(360deg)}}
+.activity-splash-mkj{background-size:220% 100%;animation:splash-mkj-shine 3.2s ease-in-out infinite alternate}
+@keyframes splash-mkj-shine{from{background-position:0% 50%;transform:translateY(0) scale(.99)}to{background-position:100% 50%;transform:translateY(-3px) scale(1.02)}}
+.activity-splash-motif{animation:splash-motif-float 1.6s ease-in-out infinite alternate}
+@keyframes splash-motif-float{from{transform:translateY(0) rotate(-4deg) scale(1)}to{transform:translateY(-8px) rotate(4deg) scale(1.14)}}
+.activity-splash-card{animation:splash-card-rise .45s ease-out}
+@keyframes splash-card-rise{from{opacity:0;transform:translate3d(0,16px,0) scale(.985)}to{opacity:1;transform:none}}
+/* Motion only while shown / visible: no battery or paint when hidden. */
+.activity-splash:not(.activity-splash-show) *,.activity-splash-paused *{animation-play-state:paused!important}
+/* Persistent tab background: moving orbitals + twinkling garland +
+   floating motif behind opaque cards (letters clear), paused on
+   scroll/hidden via .tab-bg-paused. */
+.tab-bg-orbital{width:.85rem;opacity:.5}
+.tab-bg-orbital:nth-child(3n+1){color:var(--tab-bg-a,#19c4e7)}
+.tab-bg-orbital:nth-child(3n+2){color:var(--tab-bg-b,#d852cf)}
+.tab-bg-orbital:nth-child(3n){color:var(--tab-bg-c,#f4ba55)}
+.tab-bg-garland{animation:splash-garland-twinkle 1.8s ease-in-out infinite alternate}
+@keyframes splash-garland-twinkle{from{opacity:.55;transform:translateY(0)}to{opacity:1;transform:translateY(2px)}}
+.tab-bg-motif{animation:splash-motif-float 5s ease-in-out infinite alternate}
+.tab-bg-paused .tab-bg-orbital,.tab-bg-paused .tab-bg-garland,.tab-bg-paused .tab-bg-motif{animation-play-state:paused}
+/* Holiday moving objects back on phones, phone-safe: garland twinkle,
+   4 falling particles, tree sway (transform/opacity only, behind
+   content z1, paused class already exists). */
+@media (max-width:640px){
+.activity-splash-orbital:nth-child(n+10){display:none}
+.tab-bg-orbital:nth-child(n+7){display:none}
+.activity-splash-ribbons span:nth-child(4){display:none}
+.activity-splash-title{text-shadow:0 2px 10px rgba(0,0,0,.6)}
+.holiday-bg-garland{display:flex}
+.holiday-bg-particle{animation:holiday-fall linear infinite}
+.holiday-bg-particle:nth-of-type(n+5){display:none}
+.holiday-bg-tree-svg{animation:holiday-tree-sway 2.6s ease-in-out infinite alternate}
+}
+@media (prefers-reduced-motion:reduce){
+.activity-splash-aurora,.activity-splash-ribbons span,.activity-splash-atom::before,.activity-splash-atom::after,
+.activity-splash-stars,.activity-splash-dust,.activity-splash-orbital,.activity-splash-comets span,
+.activity-splash-ring::before,.activity-splash-mkj,.activity-splash-motif,.activity-splash-card,
+.tab-bg-orbital,.tab-bg-garland,.tab-bg-motif{animation:none!important}
+.activity-splash-comets{display:none}
+}
+html[data-portal-motion="reduced"] .activity-splash-aurora,html[data-portal-motion="reduced"] .activity-splash-ribbons span,
+html[data-portal-motion="reduced"] .activity-splash-stars,html[data-portal-motion="reduced"] .activity-splash-orbital,
+html[data-portal-motion="reduced"] .activity-splash-ring::before,html[data-portal-motion="reduced"] .activity-splash-motif,
+html[data-portal-motion="reduced"] .tab-bg-orbital,html[data-portal-motion="reduced"] .tab-bg-motif{animation:none!important}
+@media print{.activity-splash,.tab-bg-orbitals{display:none!important}}
