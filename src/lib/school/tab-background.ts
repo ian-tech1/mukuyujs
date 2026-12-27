@@ -107,6 +107,7 @@ export function resolveTabBackground(input: string): TabBackgroundTheme {
 let layer: HTMLDivElement | null = null;
 let flowRows: HTMLElement[] = [];
 let motifEl: HTMLElement | null = null;
+let bandEl: HTMLElement | null = null;
 let currentKey = "";
 let lastAppliedAt = 0;
 export function currentTabBackgroundKey() { return currentKey; }
@@ -124,10 +125,12 @@ function ensureLayer(): HTMLDivElement {
     '<div class="tab-bg-pattern"></div>' +
     '<div class="tab-bg-flow"><span class="tab-bg-flow-row"></span>' +
     '<span class="tab-bg-flow-row tab-bg-flow-row-sub"></span></div>' +
-    '<div class="tab-bg-motif"></div>';
+    '<div class="tab-bg-motif"></div>' +
+    '<div class="tab-bg-band"></div>';
   document.body.appendChild(layer);
   flowRows = Array.from(layer.querySelectorAll<HTMLElement>(".tab-bg-flow-row"));
   motifEl = layer.querySelector<HTMLElement>(".tab-bg-motif");
+  bandEl = layer.querySelector<HTMLElement>(".tab-bg-band");
   return layer;
 }
 
@@ -151,6 +154,7 @@ export function applyTabBackground(input: string) {
   const headline = `${theme.motif} ${theme.headline} ${theme.motif}`;
   for (const row of flowRows) if (row.textContent !== headline) row.textContent = headline;
   if (motifEl && motifEl.textContent !== theme.motif) motifEl.textContent = theme.motif;
+  if (bandEl && bandEl.textContent !== headline) bandEl.textContent = headline;
   if (repeat) return;
   const reduced = root.dataset.portalMotion === "reduced" ||
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -160,6 +164,10 @@ export function applyTabBackground(input: string) {
     el.animate(
       [{ opacity: 0.92, transform: "scale(1.045)" }, { opacity: 1, transform: "scale(1)" }],
       { duration: 420, easing: "ease-out" },
+    );
+    bandEl?.animate?.(
+      [{ transform: "translate(-50%,-130%)", opacity: 0 }, { transform: "translate(-50%,0)", opacity: 1 }],
+      { duration: 380, easing: "ease-out" },
     );
     motifEl?.animate?.(
       [{ transform: "scale(1.35) rotate(-6deg)" }, { transform: "scale(1) rotate(0deg)" }],
