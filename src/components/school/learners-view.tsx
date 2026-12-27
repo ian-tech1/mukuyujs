@@ -6,6 +6,34 @@ import { can, canEditLearner, isAdmin, learnersForYear, type Learner } from "@/l
 import { bulkCreateStudentLogins, bulkDeleteLearners, bulkMoveLearners, createLearnerLogin, deleteClassLearners, deleteLearner, importLearners, listArchivedLearners, moveLearner, promoteClass, resetStudentPassword, restoreArchivedLearner, setAdmissionNumber, saveLearner } from "@/lib/school/api";
 import { parseDelimited, parseSpreadsheet, type SheetRow } from "@/lib/school/sheet";
 
+// Screen-only pagination: bulk selection/actions still operate on the full
+// filtered `rows` set, only the rendered page slice is capped.
+const LEARNERS_PAGE_SIZE = 30;
+const LEARNERS_LIST_STEP = 20;
+function LearnersPager({ total, page, selected, onPage }: { total: number; page: number; selected: number; onPage: (page: number) => void }) {
+  const pageCount = Math.max(1, Math.ceil(total / LEARNERS_PAGE_SIZE));
+  if (total <= LEARNERS_PAGE_SIZE) return null;
+  const start = page * LEARNERS_PAGE_SIZE + 1;
+  const end = Math.min(total, start + LEARNERS_PAGE_SIZE - 1);
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+      <button type="button" className="rounded-md border border-line bg-card px-3 py-1.5 font-semibold disabled:opacity-50" disabled={page <= 0} onClick={() => onPage(page - 1)}>Previous</button>
+      <span className="text-muted">Showing {start}–{end} of {total} learners · page {page + 1} of {pageCount}{selected ? ` · ${selected} selected across all pages` : ""}</span>
+      <button type="button" className="rounded-md border border-line bg-card px-3 py-1.5 font-semibold disabled:opacity-50" disabled={page >= pageCount - 1} onClick={() => onPage(page + 1)}>Next</button>
+    </div>
+  );
+}
+function ShowMore({ total, visible, label, onMore, onLess }: { total: number; visible: number; label: string; onMore: () => void; onLess: () => void }) {
+  if (total <= LEARNERS_LIST_STEP) return null;
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+      <span className="text-muted">Showing {Math.min(visible, total)} of {total} {label}.</span>
+      {visible < total ? <button type="button" className="rounded-md border border-line bg-card px-3 py-1.5 font-semibold" onClick={onMore}>Show more</button> : null}
+      {visible > LEARNERS_LIST_STEP ? <button type="button" className="rounded-md border border-line bg-card px-3 py-1.5 font-semibold" onClick={onLess}>Show less</button> : null}
+    </div>
+  );
+}
+
 export function LearnersView({ ws, refresh, flash }: Gate) {
   const [gradeId, setGradeId] = useState(ws.grades[1]?.id ?? ws.grades[0]?.id ?? "");
   const [selectedYearId, setSelectedYearId] = useState(ws.profile.activeYearId);
@@ -44,6 +72,18 @@ export function LearnersView({ ws, refresh, flash }: Gate) {
   const [archived, setArchived] = useState<Learner[]>([]);
   const [archivedQuery, setArchivedQuery] = useState("");
   const [archivedLoaded, setArchivedLoaded] = useState(false);
+  const [page, setPage] = useState(0);
+  const [archivedVisible, setArchivedVisible] = useState(LEARNERS_LIST_STEP);
+  const [autoVisible, setAutoVisible] = useState(LEARNERS_LIST_STEP);
+  useEffect(() => { setPage(0); }, [gradeId, activeStream, selectedYearId, query]);
+  useEffect(() => { setArchivedVisible(LEARNERS_LIST_STEP); }, [archivedQuery]);
+  const pageCount = Math.max(1, Math.ceil(rows.length / LEARNERS_PAGE_SIZE));
+  const safePage = Math.min(page, pageCount - 1);
+  const visibleRows = rows.slice(safePage * LEARNERS_PAGE_SIZE, safePage * LEARNERS_PAGE_SIZE + LEARNERS_PAGE_SIZE);
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const gradeNameById = useMemo(() => new Map(ws.grades.map((grade) => [grade.id, grade.name])), [ws.grades]);
+  const streamNameById = useMemo(() => new Map(ws.streams.map((stream) => [stream.id, stream.name])), [ws.streams]);
+  const filteredArchived = useMemo(() => archived.filter((learner) => `${learner.fullName} ${learner.admissionNumber ?? ""}`.toUpperCase().includes(archivedQuery.trim().toUpperCase())), [archived, archivedQuery]);
 
   useEffect(() => {
     if (ws.me.role !== "super_admin") return;
@@ -188,15 +228,17 @@ export function LearnersView({ ws, refresh, flash }: Gate) {
         <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="font-serif text-xl">Archived learners · restore</h2><p className="mt-1 text-sm">Restore a learner archived from the active list. Their admission number, marks, cohort, report code, parent links and movement history remain unchanged.</p></div><span className="rounded-full bg-white px-3 py-1 text-xs font-semibold">{archived.length} archived</span></div>
         <div className="mt-3 flex flex-wrap gap-2"><input className={inputClass + " max-w-sm bg-white"} placeholder="Search archived names or admission number" value={archivedQuery} onChange={(event) => setArchivedQuery(event.target.value)} /><button className={btnGhost} type="button" onClick={async () => { try { setArchived(await listArchivedLearners()); setArchivedLoaded(true); flash("Archived learner list refreshed."); } catch (error) { flash(errText(error), true); } }}>Refresh archived list</button></div>
         {archivedLoaded && !archived.length ? <p className="mt-3 text-sm">No archived learners found.</p> : null}
-        <ul className="mt-3 grid gap-2 lg:grid-cols-2">{archived.filter((learner) => `${learner.fullName} ${learner.admissionNumber ?? ""}`.toUpperCase().includes(archivedQuery.trim().toUpperCase())).map((learner) => <li key={learner.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-white p-3 text-sm"><span><strong>{learner.fullName}</strong><span className="block text-xs text-muted">{ws.grades.find((grade) => grade.id === learner.gradeId)?.name ?? learner.gradeId} · {ws.streams.find((stream) => stream.id === learner.streamId)?.name ?? learner.streamId} · Admission {learner.admissionNumber ?? "not assigned"}</span></span><button className={btnClass} type="button" onClick={async () => { if (!confirm(`Restore ${learner.fullName} to the active learner list?`)) return; try { const result = await restoreArchivedLearner({ data: { learnerId: learner.id } }); setArchived((rows) => rows.filter((row) => row.id !== learner.id)); flash(`${result.name} restored. Historical records were preserved.`); await refresh(); } catch (error) { flash(errText(error), true); } }}>Restore learner</button></li>)}</ul>
+        <ul className="mt-3 grid gap-2 lg:grid-cols-2">{filteredArchived.slice(0, archivedVisible).map((learner) => <li key={learner.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-white p-3 text-sm"><span><strong>{learner.fullName}</strong><span className="block text-xs text-muted">{gradeNameById.get(learner.gradeId) ?? learner.gradeId} · {streamNameById.get(learner.streamId) ?? learner.streamId} · Admission {learner.admissionNumber ?? "not assigned"}</span></span><button className={btnClass} type="button" onClick={async () => { if (!confirm(`Restore ${learner.fullName} to the active learner list?`)) return; try { const result = await restoreArchivedLearner({ data: { learnerId: learner.id } }); setArchived((rows) => rows.filter((row) => row.id !== learner.id)); flash(`${result.name} restored. Historical records were preserved.`); await refresh(); } catch (error) { flash(errText(error), true); } }}>Restore learner</button></li>)}</ul>
+        <ShowMore total={filteredArchived.length} visible={archivedVisible} label="archived learners" onMore={() => setArchivedVisible((value) => value + LEARNERS_LIST_STEP)} onLess={() => setArchivedVisible(LEARNERS_LIST_STEP)} />
       </section> : null}
       {autoResult && autoResult.length ? (
         <section className="rounded-md border border-line bg-card p-4">
           <h2 className="font-serif text-xl text-navy">New student logins</h2>
           <p className="mt-1 text-sm text-muted">Share these once. Passwords will not be shown again. Admins and class teachers can reset them later.</p>
           <ul className="mt-2 space-y-1 text-sm font-mono">
-            {autoResult.map((r) => <li key={r.email}>{r.name} — {r.email} / {r.password}</li>)}
+            {autoResult.slice(0, autoVisible).map((r) => <li key={r.email}>{r.name} — {r.email} / {r.password}</li>)}
           </ul>
+          <ShowMore total={autoResult.length} visible={autoVisible} label="new logins" onMore={() => setAutoVisible((value) => value + LEARNERS_LIST_STEP)} onLess={() => setAutoVisible(LEARNERS_LIST_STEP)} />
           <button className={btnGhost + " mt-2"} type="button" onClick={() => setAutoResult(null)}>Hide</button>
         </section>
       ) : null}
@@ -216,12 +258,12 @@ export function LearnersView({ ws, refresh, flash }: Gate) {
       <div className="overflow-x-auto rounded-md border border-line bg-card">
         <table className="w-full min-w-[36rem] text-left text-sm">
           <thead className="bg-paper text-xs uppercase tracking-wide text-muted">
-            <tr><th className="px-3 py-2"><input aria-label="Select all learners shown" type="checkbox" checked={rows.length > 0 && rows.every((learner) => selectedIds.includes(learner.id))} onChange={(event) => setSelectedIds(event.target.checked ? [...new Set([...selectedIds, ...rows.map((l) => l.id)])] : selectedIds.filter((id) => !rows.some((l) => l.id === id)))} /></th><th className="px-3 py-2">No.</th><th className="px-3 py-2">Name</th><th className="px-3 py-2">Admission no.</th><th className="px-3 py-2">Entry cohort</th><th className="px-3 py-2">Gender</th><th className="px-3 py-2">Report code</th><th className="px-3 py-2"></th></tr>
+            <tr><th className="px-3 py-2"><input aria-label="Select all filtered learners across all pages" type="checkbox" checked={rows.length > 0 && rows.every((learner) => selectedSet.has(learner.id))} onChange={(event) => setSelectedIds(event.target.checked ? [...new Set([...selectedIds, ...rows.map((l) => l.id)])] : selectedIds.filter((id) => !rows.some((l) => l.id === id)))} /></th><th className="px-3 py-2">No.</th><th className="px-3 py-2">Name</th><th className="px-3 py-2">Admission no.</th><th className="px-3 py-2">Entry cohort</th><th className="px-3 py-2">Gender</th><th className="px-3 py-2">Report code</th><th className="px-3 py-2"></th></tr>
           </thead>
           <tbody>
-            {rows.map((learner) => (
+            {visibleRows.map((learner) => (
               <tr key={learner.id} className="border-t border-line">
-                <td className="px-3 py-2"><input aria-label={`Select ${learner.fullName}`} type="checkbox" checked={selectedIds.includes(learner.id)} onChange={(event) => setSelectedIds(event.target.checked ? [...selectedIds, learner.id] : selectedIds.filter((id) => id !== learner.id))} /></td>
+                <td className="px-3 py-2"><input aria-label={`Select ${learner.fullName}`} type="checkbox" checked={selectedSet.has(learner.id)} onChange={(event) => setSelectedIds(event.target.checked ? [...selectedIds, learner.id] : selectedIds.filter((id) => id !== learner.id))} /></td>
                 <td className="px-3 py-2">{learner.roll}</td>
                 <td className="px-3 py-2 font-medium">{isAdmin(ws.me.role) ? <div className="flex min-w-56 gap-1"><input className={inputClass + " min-w-36"} value={nameDrafts[learner.id] ?? learner.fullName} onChange={(event) => setNameDrafts({ ...nameDrafts, [learner.id]: event.target.value })} aria-label={`Correct name for ${learner.fullName}`} /><button className="text-xs font-semibold text-info" type="button" onClick={() => saveName(learner.id)}>Save</button></div> : learner.fullName}</td>
                 <td className="px-3 py-2">{isAdmin(ws.me.role) ? <div className="flex gap-1"><input className={inputClass + " min-w-28"} value={admissionDrafts[learner.id] ?? learner.admissionNumber ?? ""} onChange={(event) => setAdmissionDrafts({ ...admissionDrafts, [learner.id]: event.target.value })} aria-label={`Admission number for ${learner.fullName}`} /><button className="text-xs font-semibold text-info" type="button" onClick={() => saveAdmission(learner.id)}>Save</button></div> : learner.admissionNumber ?? "—"}</td>
@@ -260,6 +302,7 @@ export function LearnersView({ ws, refresh, flash }: Gate) {
           </tbody>
         </table>
       </div>
+      <LearnersPager total={rows.length} page={safePage} selected={selectedIds.length} onPage={setPage} />
       {loginFor ? <LoginCard learnerId={loginFor} name={rows.find((row) => row.id === loginFor)?.fullName ?? "Learner"} flash={flash} onCreated={(credential) => setAutoResult([credential])} onClose={() => setLoginFor(null)} /> : null}
     </div>
   );

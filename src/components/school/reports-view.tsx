@@ -17,7 +17,9 @@ import { reportTermDates } from "@/lib/school/term-dates";
 import { can } from "@/lib/school/model";
 import { canActorAccess } from "@/lib/school/role-access";
 
+const PAGE_SIZE = 25;
 export function ReportsView({ ws, flash, refresh, beginActivity }: Gate) {
+  const [learnerVisible, setLearnerVisible] = useState(PAGE_SIZE);
   const canDownload = canActorAccess(ws.roleAccess, ws.me, "reports", "download");
   const subjects = [...ws.subjects].sort((a, b) => a.sort - b.sort);
   const allExams = [...ws.exams].sort((a, b) => a.sort - b.sort);
@@ -58,6 +60,11 @@ export function ReportsView({ ws, flash, refresh, beginActivity }: Gate) {
   }, [rows, query]);
   const [selected, setSelected] = useState(rows[0]?.learner.id ?? "");
   const current = shown.find((row) => row.learner.id === selected) ?? shown[0];
+  // Only the dropdown options are paginated; search above and "Download all"
+  // still operate on the full class. Keep the selected learner in the options
+  // even when it sits beyond the current page (e.g. found via search).
+  const visibleShown = shown.slice(0, learnerVisible);
+  const learnerOptions = current && !visibleShown.some((row) => row.learner.id === current.learner.id) ? [...visibleShown, current] : visibleShown;
   const currentExtras = current ? extrasFor(ws, current.learner, period.yearId, period.termId, subjects, exams) : undefined;
   const exportTermIds = downloadScope === "current" ? [period.termId] : downloadScope === "year" ? yearTerms.map((term) => term.id) : selectedExportTerms;
   const availableExportChoices = reportExamChoices.filter((choice) => exportTermIds.includes(choice.termId));
@@ -315,23 +322,29 @@ export function ReportsView({ ws, flash, refresh, beginActivity }: Gate) {
           <button className={btnDownload.rose} type="button" disabled={busy || !reportCardRows.length} onClick={() => download("all")}>{busy ? "Preparing…" : downloadScope === "current" ? "Download all, best to lowest" : "Download all selected cards, best to lowest"}</button>
         </div> : null}
       </section>
-      <input className={inputClass} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find a learner by name or admission number" />
+      <input className={inputClass} value={query} onChange={(event) => { setQuery(event.target.value); setLearnerVisible(PAGE_SIZE); }} placeholder="Find a learner by name or admission number" />
       <div className="grid gap-2 sm:grid-cols-4">
-        <select className={inputClass} value={gradeId} onChange={(event) => { setGradeId(event.target.value); setStreamId(""); setSelected(""); }}>
+        <select className={inputClass} value={gradeId} onChange={(event) => { setGradeId(event.target.value); setStreamId(""); setSelected(""); setLearnerVisible(PAGE_SIZE); }}>
           {ws.grades.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
-        <select className={inputClass} value={streamId} onChange={(event) => { setStreamId(event.target.value); setSelected(""); }}>
+        <select className={inputClass} value={streamId} onChange={(event) => { setStreamId(event.target.value); setSelected(""); setLearnerVisible(PAGE_SIZE); }}>
           <option value="">All streams</option>
           {streams.map((stream) => <option key={stream.id} value={stream.id}>{stream.name}</option>)}
         </select>
-        <select className={inputClass} value={order} onChange={(event) => setOrder(event.target.value as "merit" | "roll")}>
+        <select className={inputClass} value={order} onChange={(event) => { setOrder(event.target.value as "merit" | "roll"); setLearnerVisible(PAGE_SIZE); }}>
           <option value="merit">Best to lowest</option>
           <option value="roll">Roll number</option>
         </select>
         <select className={inputClass} value={current?.learner.id ?? ""} onChange={(event) => setSelected(event.target.value)}>
-          {shown.map((row) => <option key={row.learner.id} value={row.learner.id}>{order === "merit" ? `${row.overall.position ?? "—"}. ` : `${row.learner.roll}. `}{row.learner.fullName}</option>)}
+          {learnerOptions.map((row) => <option key={row.learner.id} value={row.learner.id}>{order === "merit" ? `${row.overall.position ?? "—"}. ` : `${row.learner.roll}. `}{row.learner.fullName}</option>)}
         </select>
       </div>
+      {shown.length > learnerVisible ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="button" className={btnGhost} onClick={() => setLearnerVisible((v) => v + PAGE_SIZE)}>Show more learners</button>
+          <span className="text-xs text-muted">Showing {Math.min(learnerVisible, shown.length)} of {shown.length} learners in the list — search finds any learner, and Download all still includes everyone.</span>
+        </div>
+      ) : null}
       {current && grade ? (
         <>
           <ReportSheet profile={profileForPeriod} grade={grade} stream={ws.streams.find((stream) => stream.id === current.learner.streamId)} subjects={subjects} bands={ws.bands} exams={displayExams} row={current} closingDate={period.calendar?.closingDate ?? ""} openingDate={period.calendar?.openingDate ?? ""} title={period.calendar?.reportTitle} extras={currentExtras} markOptions={markOptions} onMarkOptionsChange={setMarkOptions} />

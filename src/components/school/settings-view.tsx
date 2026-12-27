@@ -24,43 +24,61 @@ import { DEFAULT_REPORT_CARD_COLORS, defaultReportLevelColors, reportCardColors,
 import { DEFAULT_REPORT_BACKUP_DOMAIN, DEFAULT_REPORT_PRIMARY_DOMAIN } from "@/lib/school/report-link";
 import { mergedTermYears, reportTermDates, type TermDateOverrides, type TermPeriod, type TermYear } from "@/lib/school/term-dates";
 
-/** Mount heavy Settings cards only when scrolled near: Settings previously
- * mounted ~20 cards at once, each firing its own API load, which hung phones. */
-function LazyCard({ label, children }: { label: string; delayMs?: number; children: ReactNode }) {
+/** Progressive mount for heavy Settings cards (Ian 2026-12-27: Settings hung
+ * phones with ~1741 controls). Collapsible cards render only a summary row
+ * until tapped open, so their controls and API loads do not exist at all
+ * before then; once opened they stay mounted (closing only hides them, so
+ * unsaved edits are not lost). Non-collapsible cards (ones that can render
+ * null, e.g. desktop-sync) keep the old mount-when-near-viewport behaviour. */
+function LazyCard({ label, collapsible = true, children }: { label: string; delayMs?: number; collapsible?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [show, setShow] = useState(false);
+  const [near, setNear] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
   useEffect(() => {
-    if (show) return;
+    if (collapsible || near) return;
     const el = ref.current;
-    // No artificial delay (Ian 2026-12-27 Settings skeleton/slow): mount as
-    // soon as the card is near the viewport; immediate if IO unavailable.
-    if (!el || typeof IntersectionObserver === "undefined") { setShow(true); return; }
+    if (!el || typeof IntersectionObserver === "undefined") { setNear(true); return; }
     const io = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) { setShow(true); io.disconnect(); }
-    }, { rootMargin: "500px 0px" }); // was 1600px: mounted ~1741 controls while scrolling
+      if (entries.some((e) => e.isIntersecting)) { setNear(true); io.disconnect(); }
+    }, { rootMargin: "500px 0px" });
     io.observe(el);
     return () => io.disconnect();
-  }, [show]);
-  // content-visibility:auto on the wrapper only (never page root — that
-  // blanked dashboard before); intrinsic size stops scroll jump, no skeleton.
-  return <div ref={ref} className="settings-lazy-card" data-settings-lazy={label}>{show ? children : null}</div>;
+  }, [collapsible, near]);
+  if (!collapsible) {
+    // content-visibility:auto on the wrapper only (never page root).
+    return <div ref={ref} className="settings-lazy-card" data-settings-lazy={label}>{near ? children : null}</div>;
+  }
+  return (
+    <details className="settings-lazy-card" data-settings-lazy={label} open={open} onToggle={(event) => { const next = event.currentTarget.open; setOpen(next); if (next) setMounted(true); }}>
+      <summary className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-line bg-card px-4 py-3 shadow-card">
+        <span className="font-serif text-lg text-navy">{label}</span>
+        <span className="shrink-0 text-xs font-semibold text-muted">{open ? "Tap to close" : "Tap to open — loads only when opened"}</span>
+      </summary>
+      {mounted ? <div className="mt-3">{children}</div> : null}
+    </details>
+  );
 }
 
 export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChange }: Gate) {
   const canDownloadParentDetails = canActorAccess(ws.roleAccess, ws.me, "parentDetails", "download");
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [backupMsg, setBackupMsg] = useState<{ ok: boolean; text: string } | null>(null);
   return (
     <div className="max-w-4xl space-y-6">
       <header>
         <h1 className="font-serif text-3xl text-navy">Settings</h1>
         <p className="text-sm text-muted">Marks and learner records are stored by academic year and term and are not automatically deleted by this app. For protection against hosting or database failure, download and securely store periodic backups as well.</p>
         <p className="text-sm text-muted">{can(ws.me, "settings") ? "School identity, the printed report, streams, subjects, exams and the grading scale." : "Change the password for this account."}</p>
+        <p className="text-sm text-muted">Sections below stay closed until you tap them, so Settings opens fast on phones. Nothing has been removed — holiday wishes, music and logos are inside their sections.</p>
       </header>
       <PasswordCard flash={flash} />
-      <LazyCard label="Desktop sync client"><DesktopSyncClientCard flash={flash} /></LazyCard>
+      <LazyCard label="Desktop sync client" collapsible={false}><DesktopSyncClientCard flash={flash} /></LazyCard>
       {isAdmin(ws.me.role) ? <section className="rounded-xl border border-sky-200 bg-gradient-to-r from-sky-50 to-indigo-50 p-4">
         <h2 className="font-serif text-xl text-navy">School records backup</h2>
         <p className="mt-1 text-sm text-muted">This export includes private school and learner records, parent and guardian contact details, and support information. Passwords and password hashes are excluded. Downloads are available only when the Super Admin has enabled parent-detail downloads for your role.</p>
-        {canDownloadParentDetails ? <button className={btnDownload.emerald + " mt-3"} type="button" onClick={async () => {
+        {canDownloadParentDetails ? <><button className={btnDownload.emerald + " mt-3"} type="button" disabled={backupBusy} onClick={async () => {
+          setBackupBusy(true); setBackupMsg(null);
           try {
             const backup = await exportSchoolBackup();
             const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
@@ -69,22 +87,25 @@ export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChang
             link.href = url;
             link.download = `mukuyu-school-backup-${new Date().toISOString().slice(0, 10)}.json`;
             link.click();
-            URL.revokeObjectURL(url);
+            window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+            setBackupMsg({ ok: true, text: "School records backup downloaded successfully. Store it somewhere private." });
             flash("School records backup downloaded successfully. Store it somewhere private.");
-          } catch (error) { flash(errText(error), true); }
-        }}>Download school backup</button> : <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">School backup downloads are locked by the Super Admin because they contain parent and guardian details.</p>}
+          } catch (error) { setBackupMsg({ ok: false, text: `School backup download failed: ${errText(error)}` }); flash(errText(error), true); }
+          finally { setBackupBusy(false); }
+        }}>{backupBusy ? "Preparing backup…" : "Download school backup"}</button>
+        {backupMsg ? <p role={backupMsg.ok ? "status" : "alert"} className={`mt-3 rounded-lg border p-3 text-sm font-semibold ${backupMsg.ok ? "border-emerald-300 bg-emerald-50 text-emerald-900" : "border-rose-300 bg-rose-50 text-rose-900"}`}>{backupMsg.text}</p> : null}</> : <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">School backup downloads are locked by the Super Admin because they contain parent and guardian details.</p>}
         {ws.me.role === "super_admin" ? <LazyCard label="Restore backup"><RestoreBackupPanel flash={flash} refresh={refresh} /></LazyCard> : null}
       </section> : null}
       {canDownloadParentDetails ? <LazyCard label="Parent contacts"><ParentContactsExportCard flash={flash} /></LazyCard> : null}
       {ws.me.role === "super_admin" ? <LazyCard label="Role access"><RoleAccessCard policy={ws.roleAccess} staff={ws.staff} refresh={refresh} flash={flash} /></LazyCard> : null}
       {ws.me.role === "super_admin" ? <LazyCard label="Parent logins"><ParentLoginAuditCard flash={flash} /></LazyCard> : null}
-      {ws.me.role === "super_admin" ? <LazyCard label="Device synchronization"><DesktopSyncAdminCard flash={flash} /></LazyCard> : null}
+      {ws.me.role === "super_admin" ? <LazyCard label="Device synchronization" collapsible={false}><DesktopSyncAdminCard flash={flash} /></LazyCard> : null}
       {ws.me.role === "super_admin" ? <LazyCard label="Offline sync"><NativeSyncAdminCard flash={flash} staff={ws.staff} /></LazyCard> : null}
-      {ws.me.role === "super_admin" ? <LazyCard label="Holiday wishes"><HolidayWishesCard flash={flash} schoolName={ws.profile.name} motto={ws.profile.motto} /></LazyCard> : null}
+      {ws.me.role === "super_admin" ? <LazyCard label="🎄 Holiday & special-day wishes"><HolidayWishesCard flash={flash} schoolName={ws.profile.name} motto={ws.profile.motto} /></LazyCard> : null}
       {ws.me.role === "super_admin" ? <LazyCard label="Kenya term dates"><TermDatesEditorCard overrides={ws.termDateOverrides} flash={flash} refresh={refresh} /></LazyCard> : null}
       {ws.me.role === "super_admin" ? <LazyCard label="Admission numbers"><AdmissionNumberFormatCard flash={flash} /></LazyCard> : null}
       {ws.me.role === "super_admin" ? <LazyCard label="School name"><SchoolNameCard name={ws.profile.name} flash={flash} refresh={refresh} /></LazyCard> : null}
-      {ws.me.role === "super_admin" ? <LazyCard label="Welcome page"><WelcomePageCard flash={flash} refresh={refresh} beginActivity={beginActivity} onWelcomeChange={onWelcomeChange} /></LazyCard> : null}
+      {ws.me.role === "super_admin" ? <LazyCard label="Welcome page, logo & music"><WelcomePageCard flash={flash} refresh={refresh} beginActivity={beginActivity} onWelcomeChange={onWelcomeChange} /></LazyCard> : null}
       {ws.me.role === "super_admin" ? <LazyCard label="App icon"><AppIconCard flash={flash} /></LazyCard> : null}
       {ws.me.role === "super_admin" ? <LazyCard label="Install popup"><PwaInstallPopupCard flash={flash} /></LazyCard> : null}
       {ws.me.role === "super_admin" ? <LazyCard label="Appearance"><AppearanceColorsCard flash={flash} /></LazyCard> : null}
@@ -94,7 +115,7 @@ export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChang
       {(ws.me.role === "super_admin" || ws.me.isDeputy) ? <LazyCard label="Mark controls"><MarkEntryControlsCard ws={ws} flash={flash} refresh={refresh} /></LazyCard> : null}
       {can(ws.me, "settings") ? (
         <>
-          <LazyCard label="School profile"><ProfileCard profile={ws.profile} flash={flash} refresh={refresh} /></LazyCard>
+          <LazyCard label="School profile & report-card logo"><ProfileCard profile={ws.profile} flash={flash} refresh={refresh} /></LazyCard>
           <LazyCard label="Streams"><StreamsCard ws={ws} flash={flash} refresh={refresh} /></LazyCard>
           <LazyCard label="Subjects"><SubjectsCard ws={ws} flash={flash} refresh={refresh} /></LazyCard>
           <LazyCard label="Exams"><ExamsCard ws={ws} flash={flash} refresh={refresh} /></LazyCard>
@@ -444,6 +465,8 @@ function ParentContactsExportCard({ flash }: Pick<Gate, "flash">) {
 function RoleAccessCard({ policy, staff, refresh, flash }: { policy: RoleAccessPolicy; staff: Array<{ id: string; fullName: string; email: string; role: string; isDeputy: boolean; active: boolean }>; refresh: Gate["refresh"]; flash: Gate["flash"] }) {
   const [draft, setDraft] = useState<RoleAccessPolicy>(policy);
   const [busy, setBusy] = useState(false);
+  const [blocksOpen, setBlocksOpen] = useState(false);
+  const unchanged = JSON.stringify(draft) === JSON.stringify(policy);
   useEffect(() => setDraft(policy), [policy]);
   const labels: Record<AccessGroup, string> = { admin: "Admin", deputy: "Deputy super admin", teacher: "Teacher", parent: "Parent", student: "Student", qr_guest: "Public QR report" };
   const areaLabels: Record<AccessArea, string> = { reports: "Report cards", analysis: "Analysis", marklists: "Mark lists", familyResults: "Linked family results", parentDetails: "Parent contact details" };
@@ -486,13 +509,14 @@ function RoleAccessCard({ policy, staff, refresh, flash }: { policy: RoleAccessP
     <div className="rounded-xl border-2 border-rose-200 bg-white/80 p-4">
       <h3 className="font-semibold text-navy">Selected admins &amp; deputy super admins — prevent downloads</h3>
       <p className="mt-1 text-sm text-muted">Tick to prevent that person downloading, printing or exporting, even if their role group above allows it. They can still view on screen. Deputy super admins now have their own role row above, separate from ordinary admins. Super Admin is never blocked. Press “Save role access controls” to apply.</p>
-      {blockableStaff.length ? <details className="mt-3"><summary className="cursor-pointer text-sm font-semibold text-navy">Show {blockableStaff.length} admins / deputies — tap to open</summary><div className="mt-3 space-y-2">{blockableStaff.map((member) => <div key={member.id} className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border border-line bg-white p-3">
+      {blockableStaff.length ? <details className="mt-3" onToggle={(event) => setBlocksOpen(event.currentTarget.open)}><summary className="cursor-pointer text-sm font-semibold text-navy">Show {blockableStaff.length} admins / deputies — tap to open</summary>{blocksOpen ? <div className="mt-3 space-y-2">{blockableStaff.map((member) => <div key={member.id} className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border border-line bg-white p-3">
         <span className="min-w-52"><strong className="block text-sm text-navy">{member.fullName}</strong><span className="text-xs text-muted">{member.isDeputy ? "Deputy super admin" : "Admin"} · {member.email}</span></span>
         {(["reports", "analysis", "marklists"] as AccessArea[]).map((area) => <label key={area} className="inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-rose-800"><input className="size-5 accent-rose-700" type="checkbox" checked={Boolean(draft.userDownloadBlocks?.[member.id]?.[area])} onChange={(event) => toggleUserBlock(member.id, area, event.target.checked)} aria-label={`Prevent ${member.fullName} downloading ${areaLabels[area]}`} />Prevent {areaLabels[area]} download</label>)}
-      </div>)}</div></details> : <p className="mt-3 text-sm text-muted">No active admins or deputy super admins yet. Add them under Staff first.</p>}
+      </div>)}</div> : null}</details> : <p className="mt-3 text-sm text-muted">No active admins or deputy super admins yet. Add them under Staff first.</p>}
     </div>
     <p className="rounded-lg border border-amber-200 bg-white/70 p-3 text-xs text-muted">Parent contact downloads and full school-backup exports are checked by the server against this permission. Parent-contact CSV downloads are also recorded in the school audit log. Download locks cannot prevent screenshots. The public QR control above is enforced by the server.</p>
-    <button className={btnClass} type="button" disabled={busy} onClick={async () => { setBusy(true); try { const saved = await saveRoleAccessPolicy({ data: { policy: draft } }); setDraft(saved); await refresh(); flash(`Role access controls saved. Public QR report viewing is ${saved.qr_guest.reports.view ? "UNLOCKED" : "LOCKED"}.`); } catch (error) { flash(errText(error), true); } finally { setBusy(false); } }}>{busy ? "Saving…" : "Save role access controls"}</button>
+    {unchanged ? <p className="text-xs text-muted">No changes to save yet — tick or untick a control above first.</p> : null}
+    <button className={btnClass} type="button" disabled={busy || unchanged} onClick={async () => { setBusy(true); try { const saved = await saveRoleAccessPolicy({ data: { policy: draft } }); setDraft(saved); await refresh(); flash(`Role access controls saved. Public QR report viewing is ${saved.qr_guest.reports.view ? "UNLOCKED" : "LOCKED"}.`); } catch (error) { flash(errText(error), true); } finally { setBusy(false); } }}>{busy ? "Saving…" : "Save role access controls"}</button>
   </section>;
 }
 
@@ -510,19 +534,43 @@ function RestoreBackupPanel({ flash, refresh }: Pick<Gate, "flash" | "refresh">)
   const [compressedBackup, setCompressedBackup] = useState(false);
   const [confirmText, setConfirmText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [snapshotBusy, setSnapshotBusy] = useState(false);
+  const [snapshotMsg, setSnapshotMsg] = useState<{ ok: boolean; text: string } | null>(null);
   return <div className="mt-4 border-t border-line pt-4 space-y-3">
     <h3 className="font-semibold text-navy">Restore from JSON or compressed JSON backup</h3>
     <p className="text-sm text-muted">Super admin only. You can select a plain .json file or the smaller .json.gz attachment from a backup email. The system first stores a safety snapshot in the database, then merges the backup's records. It does not delete newer records or restore account passwords. Keep a separate Neon backup before doing this.</p>
     <input className="block text-sm" type="file" accept="application/json,.json,application/gzip,.gz,.json.gz" onChange={async (event) => { const input = event.currentTarget; const file = input.files?.[0]; input.value = ""; if (!file) return; setPayload(""); setCompressedBackup(false); const isGzip = file.name.toLowerCase().endsWith(".gz") || file.type === "application/gzip"; if (isGzip && file.size > MAX_GZIPPED_BACKUP_BYTES) { flash("Compressed backup must be 2.8 MB or smaller for web restore.", true); return; } if (!isGzip && file.size > MAX_WEB_BACKUP_JSON_BYTES) { flash("JSON backup must be 4 MB or smaller for web restore; use its .json.gz version or a database-level restore for larger files.", true); return; } try { if (isGzip) { setPayload(arrayBufferToBase64(await file.arrayBuffer())); setCompressedBackup(true); flash("Compressed backup loaded. Type RESTORE only when you are ready."); } else { setPayload(await file.text()); flash("Backup loaded. Type RESTORE only when you are ready."); } } catch (error) { flash(errText(error), true); } }} />
     <label className="block text-sm">Type RESTORE to confirm<input className={inputClass + " mt-1 max-w-xs"} value={confirmText} onChange={(event) => setConfirmText(event.target.value)} placeholder="RESTORE" /></label>
     <button className="inline-flex h-11 items-center justify-center rounded-md border border-bad/40 px-4 text-sm font-semibold text-bad disabled:opacity-50" type="button" disabled={!payload || confirmText !== "RESTORE" || busy} onClick={async () => { if (!confirm("Restore the uploaded backup into this database? A safety snapshot will be saved first.")) return; setBusy(true); try { const result = await restoreSchoolBackup({ data: { payload, confirm: confirmText, ...(compressedBackup ? { compression: "gzip-base64" as const } : {}) } }); flash(`Restore merged ${result.restored.learners} learners and ${result.restored.marks} marks. ${result.note}`); setPayload(""); setCompressedBackup(false); setConfirmText(""); await refresh(); } catch (error) { flash(errText(error), true); } finally { setBusy(false); } }}>{busy ? "Restoring…" : "Restore backup (merge records)"}</button>
-    <button className={btnDownload.violet} type="button" onClick={async () => { try { const snapshots = await listBackupSnapshots(); if (!snapshots.length) { flash("No restore safety snapshots have been saved yet."); return; } const blob = new Blob([snapshots[0].payload], { type: "application/json" }); const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = `mukuyu-safety-snapshot-${new Date(snapshots[0].createdAt).toISOString().slice(0,10)}.json`; link.click(); URL.revokeObjectURL(url); flash("Latest safety snapshot downloaded."); } catch (error) { flash(errText(error), true); } }}>Download latest safety snapshot</button>
+    <button className={btnDownload.violet} type="button" disabled={snapshotBusy || busy} onClick={async () => {
+      setSnapshotBusy(true); setSnapshotMsg(null);
+      try {
+        const snapshots = await listBackupSnapshots();
+        if (!snapshots.length) { setSnapshotMsg({ ok: false, text: "No restore safety snapshots have been saved yet — there is nothing to download. A snapshot is saved automatically just before a restore." }); flash("No restore safety snapshots have been saved yet."); return; }
+        const blob = new Blob([snapshots[0].payload], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `mukuyu-safety-snapshot-${new Date(snapshots[0].createdAt).toISOString().slice(0,10)}.json`;
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setSnapshotMsg({ ok: true, text: `Latest safety snapshot downloaded (saved ${new Date(snapshots[0].createdAt).toLocaleString()}). Store it somewhere private.` });
+        flash("Latest safety snapshot downloaded.");
+      } catch (error) {
+        // Keep the failure on screen next to the button: a toast alone was
+        // easy to miss, leaving it unclear whether anything downloaded.
+        setSnapshotMsg({ ok: false, text: `Safety snapshot download failed: ${errText(error)} Nothing was downloaded — check your connection and tap the button again.` });
+        flash(errText(error), true);
+      } finally { setSnapshotBusy(false); }
+    }}>{snapshotBusy ? "Preparing safety snapshot…" : "Download latest safety snapshot"}</button>
+    {snapshotMsg ? <p role={snapshotMsg.ok ? "status" : "alert"} className={`rounded-lg border p-3 text-sm font-semibold ${snapshotMsg.ok ? "border-emerald-300 bg-emerald-50 text-emerald-900" : "border-rose-300 bg-rose-50 text-rose-900"}`}>{snapshotMsg.text}</p> : null}
   </div>;
 }
 
 function AdmissionNumberFormatCard({ flash }: Pick<Gate, "flash">) {
   const [settings, setSettings] = useState<AdmissionNumberSettings>(DEFAULT_ADMISSION_NUMBER_SETTINGS);
   const [loaded, setLoaded] = useState(false);
+  const [saving, setSaving] = useState(false);
   useEffect(() => {
     getAdmissionNumberSettings().then((value) => {
       setSettings(value);
@@ -532,11 +580,12 @@ function AdmissionNumberFormatCard({ flash }: Pick<Gate, "flash">) {
   const example = formatAdmissionNumberExample(settings);
   return <form className="rounded-2xl border border-violet-200 bg-gradient-to-br from-violet-50 via-white to-cyan-50 p-5 shadow-card space-y-3" onSubmit={async (event) => {
     event.preventDefault();
+    setSaving(true);
     try {
       const saved = await saveAdmissionNumberSettings({ data: settings });
       setSettings(saved);
       flash("Admission-number appearance saved for newly added learners. Existing numbers were not changed.");
-    } catch (error) { flash(errText(error), true); }
+    } catch (error) { flash(errText(error), true); } finally { setSaving(false); }
   }}>
     <p className="text-xs font-bold uppercase tracking-[.18em] text-violet-800">Super admin · learner identity</p>
     <h2 className="font-serif text-2xl text-navy">Admission-number appearance</h2>
@@ -557,7 +606,8 @@ function AdmissionNumberFormatCard({ flash }: Pick<Gate, "flash">) {
       <p className="mt-1 font-mono text-xl font-bold tracking-wide text-navy" aria-live="polite">{example}</p>
       <p className="mt-1 text-xs text-muted">The final number is randomly generated and checked for uniqueness; it is not a sequential count.</p>
     </div>
-    <button className={btnClass} type="submit" disabled={!loaded}>Save admission-number format</button>
+    {loaded && !settings.prefix.trim() ? <p role="alert" className="text-sm font-semibold text-rose-700">Enter a prefix (1–12 letters or numbers) before saving.</p> : null}
+    <button className={btnClass} type="submit" disabled={!loaded || saving || !settings.prefix.trim()}>{saving ? "Saving…" : "Save admission-number format"}</button>
   </form>;
 }
 
@@ -744,6 +794,8 @@ function WelcomePageCard({ flash, refresh, beginActivity, onWelcomeChange }: Pic
     if (file.size > 250000) { flash("Use a logo smaller than 250 KB.", true); return; }
     const reader = new FileReader(); reader.onload = () => setForm((current) => ({ ...current, logoData: String(reader.result || "") })); reader.readAsDataURL(file);
   }
+  const musicInvalid = form.musicEnabled && !automaticMusic && !parsePlaylistText(playlistText, musicGenre).length && !(form.musicUrl && !form.musicUrl.startsWith("{"));
+  const welcomeInvalid = !form.title.trim() || musicInvalid;
   return <form className="rounded-md border border-line bg-card p-4 space-y-3" onSubmit={async (event) => {
     event.preventDefault();
     let finishActivity: ((finishedMessage?: string) => void) | undefined;
@@ -792,7 +844,8 @@ function WelcomePageCard({ flash, refresh, beginActivity, onWelcomeChange }: Pic
     <WelcomeDisplayControls value={form.display} onChange={updateDisplay} />
     <div className={`overflow-hidden rounded-lg p-4 text-white ${form.display.contentAlignment === "center" ? "text-center" : "text-left"}`} style={{ backgroundImage: `linear-gradient(${form.display.gradientAngle}deg, ${hexToRgba(form.display.accentAltColor, 0.18)}, transparent 70%), linear-gradient(${form.display.gradientAngle}deg, ${form.backgroundStart}, ${form.backgroundEnd})`, backgroundSize: form.animated ? "200% 200%" : "100% 100%", maxWidth: form.display.contentWidth === "narrow" ? "28rem" : form.display.contentWidth === "wide" ? "48rem" : "36rem", marginInline: form.display.contentAlignment === "center" ? "auto" : undefined }}><p className="text-xs uppercase tracking-widest" style={{ color: form.display.eyebrowColor }}>Live preview · {form.display.showRibbons ? "ribbons on" : "ribbons off"}</p><p className="mt-2 font-serif font-bold" style={{ fontSize: `${Math.min(form.titleSize, 40)}px`, color: form.display.titleColor, letterSpacing: `${form.display.titleLetterSpacing}em`, textShadow: form.display.titleShadow ? "0 3px 22px rgba(4,16,35,.42)" : "none" }}>{form.title || "School title"}</p><p className="mt-1 text-sm" style={{ color: form.display.subtitleColor }}>{form.subtitle}</p><p className="mt-3 text-sm" style={{ color: form.display.bodyTextColor }}>Your welcome-page colours and layout preview.</p><span className="mt-3 inline-block rounded-full px-3 py-1 text-xs font-bold text-navy" style={{ backgroundColor: form.display.accentColor }}>School accent</span><span className="ml-2 mt-3 inline-block rounded-lg px-3 py-2 text-xs font-semibold text-navy" style={{ backgroundColor: hexToRgba(form.display.panelColor, form.display.panelOpacity) }}>Sign-in panel sample</span></div>
     <MusicStudioCard musicEnabled={form.musicEnabled} musicUrl={form.musicUrl} automaticMusic={automaticMusic} setAutomaticMusic={setAutomaticMusic} onFormChange={(patch) => setForm((current) => ({ ...current, ...patch }))} playlistText={playlistText} setPlaylistText={setPlaylistText} musicGenre={musicGenre} setMusicGenre={setMusicGenre} musicOptions={musicOptions} setMusicOptions={setMusicOptions} flash={flash} />
-    <button className={btnClass} type="submit" disabled={!loaded}>{loaded ? "Publish welcome design" : "Loading welcome settings…"}</button>
+    {loaded && welcomeInvalid ? <p role="alert" className="text-sm font-semibold text-rose-700">{!form.title.trim() ? "Enter a page title before publishing." : "Music is switched on but no track or playlist is selected — add one above, choose automatic music, or switch music off."}</p> : null}
+    <button className={btnClass} type="submit" disabled={!loaded || loadError || welcomeInvalid}>{loaded ? "Publish welcome design" : "Loading welcome settings…"}</button>
   </form>;
 }
 
@@ -1051,12 +1104,14 @@ function AppearanceColorsCard({ flash }: Pick<Gate, "flash">) {
 
 function WhatsAppGroupCard({ profile, flash, refresh }: { profile: Profile; flash: Gate["flash"]; refresh: Gate["refresh"] }) {
   const [form, setForm] = useState({ enabled: profile.whatsappGroupEnabled, url: profile.whatsappGroupUrl, label: profile.whatsappGroupLabel || `Join ${profile.name} WhatsApp group` });
+  const whatsappInvalid = form.enabled && (!/^https:\/\/chat\.whatsapp\.com\/\S+$/.test(form.url.trim()) || !form.label.trim());
   return <form className="rounded-md border border-emerald-200 bg-emerald-50/60 p-4 space-y-3" onSubmit={async (event) => { event.preventDefault(); try { await saveProfile({ data: { ...profile, whatsappGroupEnabled: form.enabled, whatsappGroupUrl: form.url, whatsappGroupLabel: form.label } }); flash("Scanned report WhatsApp group settings saved."); await refresh(); } catch (error) { flash(errText(error), true); } }}>
     <h2 className="font-serif text-xl text-navy">Parent WhatsApp group invitation</h2><p className="text-sm text-muted">When enabled, an optional invite appears on scanned public report cards. Parents open the link and choose whether to join; entering a phone number does not automatically add anyone. The link is not shown when disabled.</p>
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.enabled} onChange={(event) => setForm({ ...form, enabled: event.target.checked })} />Show optional WhatsApp invite on scanned reports</label>
-    <input className={inputClass} type="url" placeholder="https://chat.whatsapp.com/..." value={form.url} onChange={(event) => setForm({ ...form, url: event.target.value })} />
+    <input className={inputClass} type="url" placeholder="https://chat.whatsapp.com/..." value={form.url} aria-invalid={whatsappInvalid} onChange={(event) => setForm({ ...form, url: event.target.value })} />
     <input className={inputClass} maxLength={100} placeholder={`Join ${profile.name} WhatsApp group`} value={form.label} onChange={(event) => setForm({ ...form, label: event.target.value })} />
-    <button className={btnClass} type="submit">Save parent WhatsApp invite setting</button>
+    {whatsappInvalid ? <p role="alert" className="text-sm font-semibold text-rose-700">Paste a full https://chat.whatsapp.com/… invite link and a label, or untick the invite, before saving.</p> : null}
+    <button className={btnClass} type="submit" disabled={whatsappInvalid}>Save parent WhatsApp invite setting</button>
   </form>;
 }
 function ReportOptionsCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "refresh">) {
@@ -1087,6 +1142,7 @@ function ReportOptionsCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "
   const [reportCatPositionColor, setReportCatPositionColor] = useState(ws.profile.reportCatPositionColor || savedColors.positions);
   const [underlineCatPositions, setUnderlineCatPositions] = useState(ws.profile.underlineCatPositions !== false);
   const [catPositionLineStyle, setCatPositionLineStyle] = useState<"solid" | "double" | "dashed" | "dotted">(ws.profile.catPositionLineStyle || "solid");
+  const domainsInvalid = [reportPrimaryDomain, reportBackupDomain].some((domain) => { try { const url = new URL(domain.trim()); return url.protocol !== "https:" && url.protocol !== "http:"; } catch { return true; } });
   const missingInitials = [...new Map(ws.assignments
     .filter((assignment) => (assignment.kind === "subject_teacher" || assignment.kind === "hod") && assignment.subjectId)
     .map((assignment) => {
@@ -1186,7 +1242,8 @@ function ReportOptionsCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "
       </div>
       <p className="text-xs text-muted">These choices affect the preview and downloaded cards only. No link labels are printed. The QR code continues to point to the first domain even if its URL is unchecked.</p>
     </section>}
-    <button className={btnClass} type="submit">{reportTab === "colors" ? "Save report colours" : reportTab === "links" ? "Save report links" : "Save report layout"}</button>
+    {domainsInvalid ? <p role="alert" className="text-sm font-semibold text-rose-700">Report domains must be full web addresses (for example {DEFAULT_REPORT_PRIMARY_DOMAIN}). Open “Links &amp; domains” to fix them before saving.</p> : null}
+    <button className={btnClass} type="submit" disabled={domainsInvalid}>{reportTab === "colors" ? "Save report colours" : reportTab === "links" ? "Save report links" : "Save report layout"}</button>
   </form>;
 }
 
@@ -1204,8 +1261,12 @@ function TermDatesEditorCard({ overrides, flash, refresh }: { overrides: TermDat
   const [newYear, setNewYear] = useState("");
   const [busy, setBusy] = useState(false);
   const [ministry, setMinistry] = useState<Awaited<ReturnType<typeof checkMinistryTermDates>> | null>(null);
+  const [periodsOpen, setPeriodsOpen] = useState(false);
   const current = draft && draft.year === yearNum ? draft : years.find((y) => y.year === yearNum) ?? null;
   const edited = overrides.some((y) => y.year === yearNum);
+  const draftInvalid = !draft || draft.periods.length === 0 || draft.periods.some((period) => !period.label.trim() || !period.start || !period.end || period.end < period.start);
+  const newYearNum = Number(newYear);
+  const newYearInvalid = !Number.isInteger(newYearNum) || newYearNum < 2000 || newYearNum > 2100 || years.some((y) => y.year === newYearNum);
   const updatePeriod = (index: number, patch: Partial<TermPeriod>) => {
     if (!current) return;
     setDraft({ ...current, source: "Edited by the Super Admin in Settings.", periods: current.periods.map((p, i) => i === index ? { ...p, ...patch } : p) });
@@ -1223,7 +1284,7 @@ function TermDatesEditorCard({ overrides, flash, refresh }: { overrides: TermDat
         {years.map((y) => <option key={y.year} value={y.year}>{y.year}{overrides.some((o) => o.year === y.year) ? " (edited)" : ""}</option>)}
       </select></label>
       <input className={`${inputClass} max-w-[9rem]`} placeholder="2028" value={newYear} onChange={(e) => setNewYear(e.target.value)} aria-label="New term-dates year" />
-      <button className={btnGhost} type="button" onClick={() => {
+      <button className={btnGhost} type="button" disabled={newYearInvalid} title={newYearInvalid ? "Enter a new year like 2028 that is not already listed" : undefined} onClick={() => {
         const y = Number(newYear); if (!Number.isInteger(y) || y < 2000 || y > 2100) { flash("Enter a year like 2028.", true); return; }
         setYearNum(y); setNewYear("");
         setDraft({ year: y, source: "Edited by the Super Admin in Settings.", periods: [1, 2, 3].map((n) => ({ key: `t${n}`, label: `Term ${n}`, level: "junior" as const, kind: "term" as const, start: `${y}-01-01`, end: `${y}-01-01`, duration: "", emoji: "🏫" })) });
@@ -1238,7 +1299,7 @@ function TermDatesEditorCard({ overrides, flash, refresh }: { overrides: TermDat
     </div> : null}
     {current ? <>
       <p className="text-xs text-muted">{edited ? "✏️ Edited year — overrides built-in Ministry dates." : "Built-in Ministry dates (not edited)."} Source: {current.source}</p>
-      <details><summary className="cursor-pointer text-sm font-semibold text-navy">Show {current.periods.length} term periods — tap to edit dates</summary><div className="mt-2 space-y-2">
+      <details onToggle={(event) => setPeriodsOpen(event.currentTarget.open)}><summary className="cursor-pointer text-sm font-semibold text-navy">Show {current.periods.length} term periods — tap to edit dates</summary>{periodsOpen ? <div className="mt-2 space-y-2">
         {current.periods.map((period, index) => <div key={`${period.level}-${period.key}-${index}`} className="grid gap-2 rounded-md border border-line p-2 sm:grid-cols-6">
           <label className="text-xs font-semibold">Label<input className={`${inputClass} mt-1`} value={period.label} onChange={(e) => updatePeriod(index, { label: e.target.value })} /></label>
           <label className="text-xs font-semibold">Level<select className={`${inputClass} mt-1`} value={period.level} onChange={(e) => updatePeriod(index, { level: e.target.value as TermPeriod["level"] })}><option value="junior">Junior</option><option value="senior">Senior</option><option value="all">All</option></select></label>
@@ -1247,10 +1308,11 @@ function TermDatesEditorCard({ overrides, flash, refresh }: { overrides: TermDat
           <label className="text-xs font-semibold">Closes / ends<input className={`${inputClass} mt-1`} type="date" value={period.end} onChange={(e) => updatePeriod(index, { end: e.target.value })} /></label>
           <button className={`${btnGhost} self-end text-bad`} type="button" onClick={() => current && setDraft({ ...current, periods: current.periods.filter((_, i) => i !== index) })}>Remove</button>
         </div>)}
-      </div></details>
+      </div> : null}</details>
       <div className="flex flex-wrap gap-2">
         <button className={btnGhost} type="button" onClick={() => current && setDraft({ ...current, periods: [...current.periods, { key: `custom-${current.periods.length + 1}`, label: "Half-term", level: "junior", kind: "half-term", start: `${yearNum}-01-01`, end: `${yearNum}-01-01`, duration: "", emoji: "🌤️" }] })}>Add period (half-term / holiday)</button>
-        <button className={btnClass} type="button" disabled={busy || !draft} onClick={() => draft && save([...overrides.filter((y) => y.year !== draft.year), draft], `Kenya term dates for ${draft.year} saved. Calendar, downloads, notices and report auto-dates now use them.`)}>Save term dates</button>
+        {draft && draftInvalid ? <p role="alert" className="w-full text-sm font-semibold text-rose-700">Every period needs a label and an opening date on or before its closing date before saving.</p> : null}
+        <button className={btnClass} type="button" disabled={busy || draftInvalid} onClick={() => draft && save([...overrides.filter((y) => y.year !== draft.year), draft], `Kenya term dates for ${draft.year} saved. Calendar, downloads, notices and report auto-dates now use them.`)}>Save term dates</button>
         {edited ? <button className={btnGhost} type="button" disabled={busy} onClick={() => save(overrides.filter((y) => y.year !== yearNum), `Edited ${yearNum} dates removed — built-in Ministry dates restored.`)}>Reset to built-in Ministry dates</button> : null}
       </div>
     </> : <p className="text-sm text-muted">No term dates for {yearNum} yet — use Add year above.</p>}
@@ -1268,6 +1330,7 @@ function CalendarCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "refre
   const [requirements, setRequirements] = useState(found?.requirements ?? "");
   const [catNote, setCatNote] = useState(found?.catNote ?? "");
   const [greeting, setGreeting] = useState(found?.greeting ?? "");
+  const nextYearInvalid = !/^\d{4}$/.test(nextYear.trim()) || ws.years.some((year) => year.name === nextYear.trim());
   function load(nextYearId: string, nextTermId: string) {
     const row = ws.calendars.find((item) => item.yearId === nextYearId && item.termId === nextTermId);
     setClosing(row?.closingDate ?? "");
@@ -1312,15 +1375,15 @@ function CalendarCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "refre
           if (auto.openingDate) setOpening(auto.openingDate);
           flash(`Closing ${auto.closingDate || "—"} and opening ${auto.openingDate || "—"} selected from term dates. Check, edit if needed, then Save these dates.`);
         }}>📅 Auto select opening &amp; closing dates from term dates</button>
-        <button className={btnClass} type="submit">Save these dates</button>
-        <button className={btnGhost} type="button" onClick={async () => {
+        <button className={btnClass} type="submit" disabled={!yearId || !termId}>Save these dates</button>
+        <button className={btnGhost} type="button" disabled={!yearId || !termId || (ws.profile.activeYearId === yearId && ws.profile.activeTermId === termId)} title={ws.profile.activeYearId === yearId && ws.profile.activeTermId === termId ? "This is already the current term" : undefined} onClick={async () => {
           try { await setActivePeriod({ data: { yearId, termId } }); flash("This is now the current term."); await refresh(); }
           catch (error) { flash(errText(error), true); }
         }}>Make this the current term</button>
       </div>
       <div className="flex flex-wrap gap-2 border-t border-line pt-3">
         <input className={`${inputClass} max-w-[10rem]`} placeholder="2028" value={nextYear} onChange={(event) => setNextYear(event.target.value)} />
-        <button className={btnGhost} type="button" onClick={async () => {
+        <button className={btnGhost} type="button" disabled={nextYearInvalid} title={nextYearInvalid ? "Enter a new 4-digit year that is not already listed" : undefined} onClick={async () => {
           try { await addYear({ data: { name: nextYear } }); setNextYear(""); flash("Year added with Term 1, 2 and 3."); await refresh(); }
           catch (error) { flash(errText(error), true); }
         }}>Add a year</button>
@@ -1337,6 +1400,7 @@ function CalendarCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "refre
 function PasswordCard({ flash }: { flash: Gate["flash"] }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
+  const passwordInvalid = !current || next.length < 12 || next.length > 128 || next === current;
   return (
     <form className="grid gap-3 rounded-md border border-line bg-card p-4 sm:grid-cols-2" onSubmit={async (event) => {
       event.preventDefault();
@@ -1350,7 +1414,8 @@ function PasswordCard({ flash }: { flash: Gate["flash"] }) {
       <input className={inputClass} type="password" placeholder="Current password" value={current} onChange={(event) => setCurrent(event.target.value)} required />
       <input className={inputClass} type="password" placeholder="New password" value={next} onChange={(event) => setNext(event.target.value)} required />
       <p className="text-xs text-muted sm:col-span-2">12–128 characters, different from your current password. Other sessions will be signed out and a confirmation email sent to you.</p>
-      <button className={btnClass} type="submit">Update password</button>
+      {next && passwordInvalid ? <p role="alert" className="text-sm font-semibold text-rose-700 sm:col-span-2">{next === current && current ? "The new password must be different from your current password." : "The new password must be 12–128 characters."}</p> : null}
+      <button className={btnClass} type="submit" disabled={passwordInvalid}>Update password</button>
     </form>
   );
 }
@@ -1378,6 +1443,7 @@ function SchoolNameCard({ name, flash, refresh }: { name: string; flash: Gate["f
 
 function ProfileCard({ profile, flash, refresh }: { profile: Profile; flash: Gate["flash"]; refresh: () => Promise<void> }) {
   const [form, setForm] = useState(profile);
+  const emailInvalid = Boolean(form.email.trim()) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim());
   const fields: Array<["poBox" | "motto" | "headTeacher" | "dos" | "location" | "contact" | "email" | "academicYear" | "termName" | "reportTitle" | "closingDate" | "resumptionDate", string]> = [
     ["poBox", "P.O. Box"], ["motto", "Motto"], ["headTeacher", "Head teacher"],
     ["dos", "DOS"], ["location", "Location"], ["contact", "Contact"], ["email", "School email"],
@@ -1428,7 +1494,8 @@ function ProfileCard({ profile, flash, refresh }: { profile: Profile; flash: Gat
         <label className="flex items-center gap-2"><input type="checkbox" checked={form.showRemarks} onChange={(event) => setForm({ ...form, showRemarks: event.target.checked })} /> Remarks</label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={form.showPositions} onChange={(event) => setForm({ ...form, showPositions: event.target.checked })} /> Stream and gender positions</label>
       </div>
-      <button className={btnClass} type="submit">Save report card</button>
+      {emailInvalid ? <p role="alert" className="text-sm font-semibold text-rose-700">Enter a valid school email address, or clear the School email field, before saving.</p> : null}
+      <button className={btnClass} type="submit" disabled={emailInvalid}>Save report card</button>
     </form>
   );
 }
@@ -1455,7 +1522,7 @@ function StreamsCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "refres
       }}>
         <input className={inputClass} placeholder="New stream name" value={name} onChange={(event) => setName(event.target.value)} required />
         <input className={inputClass} placeholder="Class teacher on reports" value={teacher} onChange={(event) => setTeacher(event.target.value)} />
-        <button className={btnClass} type="submit">Add stream</button>
+        <button className={btnClass} type="submit" disabled={!gradeId || !name.trim()}>Add stream</button>
       </form>
     </section>
   );
@@ -1468,7 +1535,7 @@ function StreamRow({ stream, gradeId, flash, refresh }: { stream: Gate["ws"]["st
     <li className="grid gap-2 sm:grid-cols-[1fr_1fr_auto_auto]">
       <input className={inputClass} value={name} onChange={(event) => setName(event.target.value)} />
       <input className={inputClass} value={teacher} onChange={(event) => setTeacher(event.target.value)} />
-      <button className={btnGhost} type="button" onClick={async () => {
+      <button className={btnGhost} type="button" disabled={!name.trim() || (name === stream.name && teacher === stream.classTeacherLabel)} onClick={async () => {
         try { await saveStream({ data: { id: stream.id, gradeId, name, classTeacherLabel: teacher } }); flash("Stream saved."); await refresh(); }
         catch (error) { flash(errText(error), true); }
       }}>Save</button>
@@ -1484,6 +1551,11 @@ function SubjectsCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "refre
   const [rows, setRows] = useState(ws.subjects);
   const [name, setName] = useState("");
   const [shortName, setShortName] = useState("");
+  const subjectsInvalid = rows.some((subject) => !subject.name.trim() || !subject.shortName.trim())
+    || new Set(rows.map((subject) => subject.name.trim().toLowerCase())).size !== rows.length
+    || new Set(rows.map((subject) => subject.shortName.trim().toLowerCase())).size !== rows.length;
+  const newSubjectInvalid = !name.trim() || !shortName.trim()
+    || rows.some((subject) => subject.name.trim().toLowerCase() === name.trim().toLowerCase() || subject.shortName.trim().toLowerCase() === shortName.trim().toLowerCase());
   return (
     <section className="rounded-md border border-line bg-card p-4">
       <h2 className="font-serif text-xl text-navy">Learning areas</h2>
@@ -1500,7 +1572,8 @@ function SubjectsCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "refre
           </div>
         ))}
       </div>
-      <button className={`${btnClass} mt-3`} type="button" onClick={async () => {
+      {subjectsInvalid ? <p role="alert" className="mt-3 text-sm font-semibold text-rose-700">Every learning area needs a unique name and short name before saving.</p> : null}
+      <button className={`${btnClass} mt-3`} type="button" disabled={subjectsInvalid} onClick={async () => {
         try { await saveSubjects({ data: { subjects: rows.map((subject, index) => ({ ...subject, sort: index + 1 })) } }); flash("Subjects saved."); await refresh(); }
         catch (error) { flash(errText(error), true); }
       }}>Save subjects</button>
@@ -1511,7 +1584,7 @@ function SubjectsCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "refre
       }}>
         <input className={inputClass} placeholder="New learning area" value={name} onChange={(event) => setName(event.target.value)} required />
         <input className={inputClass} placeholder="Short" value={shortName} onChange={(event) => setShortName(event.target.value)} required />
-        <button className={btnGhost} type="submit">Add</button>
+        <button className={btnGhost} type="submit" disabled={newSubjectInvalid}>Add</button>
       </form>
     </section>
   );
@@ -1520,6 +1593,9 @@ function SubjectsCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "refre
 function ExamsCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "refresh">) {
   const [rows, setRows] = useState(ws.exams);
   const [newName, setNewName] = useState(`CAT ${ws.exams.length + 1}`);
+  const examsInvalid = rows.some((exam) => !exam.name.trim())
+    || new Set(rows.map((exam) => exam.name.trim().toLowerCase())).size !== rows.length;
+  const newExamInvalid = !newName.trim() || rows.some((exam) => exam.name.trim().toLowerCase() === newName.trim().toLowerCase());
   return (
     <section className="rounded-md border border-line bg-card p-4">
       <h2 className="font-serif text-xl text-navy">Exams</h2>
@@ -1535,13 +1611,14 @@ function ExamsCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "refresh"
           </div>
         ))}
       </div>
-      <button className={`${btnClass} mt-3`} type="button" onClick={async () => {
+      {examsInvalid ? <p role="alert" className="mt-3 text-sm font-semibold text-rose-700">Every CAT/exam needs a unique name before saving.</p> : null}
+      <button className={`${btnClass} mt-3`} type="button" disabled={examsInvalid} onClick={async () => {
         try { await saveExams({ data: { exams: rows.map((exam) => ({ id: exam.id, name: exam.name })) } }); flash("Exam names saved."); await refresh(); }
         catch (error) { flash(errText(error), true); }
       }}>Save exams</button>
       <form className="mt-4 flex flex-wrap gap-2" onSubmit={async (event) => { event.preventDefault(); try { await addExam({ data: { name: newName } }); setNewName(`CAT ${rows.length + 2}`); flash("New CAT/exam added. You can now include it on report cards."); await refresh(); } catch (error) { flash(errText(error), true); } }}>
         <input className={inputClass + " flex-1"} value={newName} onChange={(event) => setNewName(event.target.value)} placeholder="e.g. CAT 3" required />
-        <button className={btnGhost} type="submit">Add CAT / exam</button>
+        <button className={btnGhost} type="submit" disabled={newExamInvalid}>Add CAT / exam</button>
       </form>
     </section>
   );
@@ -1561,7 +1638,7 @@ function TermCatsCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash" | "refre
     <p className="text-sm text-muted">Choose which CATs were actually conducted for each period. This list is used by historical report cards and missing-marks checks. If no CAT list is saved for a period, all CATs remain enabled by default.</p>
     <div className="grid gap-2 sm:grid-cols-2"><select className={inputClass} value={yearId} onChange={(event) => { setYearId(event.target.value); load(event.target.value, termId); }}>{ws.years.map((year) => <option key={year.id} value={year.id}>{year.name}</option>)}</select><select className={inputClass} value={termId} onChange={(event) => { setTermId(event.target.value); load(yearId, event.target.value); }}>{ws.terms.map((term) => <option key={term.id} value={term.id}>{term.name}</option>)}</select></div>
     <div className="flex flex-wrap gap-3">{ws.exams.map((exam) => <label key={exam.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={selected.includes(exam.id)} onChange={(event) => setSelected(event.target.checked ? [...selected, exam.id] : selected.filter((id) => id !== exam.id))} />{exam.name}</label>)}</div>
-    <button className={btnClass} type="button" onClick={async () => { try { const result = await saveTermAssessments({ data: { yearId, termId, examIds: selected } }); flash(`${result.activeCount} CAT(s) enabled for the selected period.`); await refresh(); } catch (error) { flash(errText(error), true); } }}>Save CATs for this term</button>
+    <button className={btnClass} type="button" disabled={!yearId || !termId} onClick={async () => { try { const result = await saveTermAssessments({ data: { yearId, termId, examIds: selected } }); flash(`${result.activeCount} CAT(s) enabled for the selected period.`); await refresh(); } catch (error) { flash(errText(error), true); } }}>Save CATs for this term</button>
   </section>;
 }
 
@@ -1615,6 +1692,9 @@ function MarkEntryControlsCard({ ws, flash, refresh }: Pick<Gate, "ws" | "flash"
 
 function BandsCard({ bands, flash, refresh }: { bands: Band[]; flash: Gate["flash"]; refresh: () => Promise<void> }) {
   const [rows, setRows] = useState([...bands].sort((a, b) => b.minScore - a.minScore));
+  const bandsInvalid = rows.some((band) => !band.code.trim() || !Number.isFinite(band.minScore) || band.minScore < 0 || band.minScore > 100 || !Number.isFinite(band.points) || band.points < 0)
+    || new Set(rows.map((band) => band.code.trim().toUpperCase())).size !== rows.length
+    || new Set(rows.map((band) => band.minScore)).size !== rows.length;
   function edit(index: number, patch: Partial<Band>) {
     setRows(rows.map((row, i) => i === index ? { ...row, ...patch } : row));
   }
@@ -1637,7 +1717,8 @@ function BandsCard({ bands, flash, refresh }: { bands: Band[]; flash: Gate["flas
           </tbody>
         </table>
       </div>
-      <button className={`${btnClass} mt-3`} type="button" onClick={async () => {
+      {bandsInvalid ? <p role="alert" className="mt-3 text-sm font-semibold text-rose-700">Each grading band needs a unique level code, a unique “from” mark between 0 and 100, and points of 0 or more before saving.</p> : null}
+      <button className={`${btnClass} mt-3`} type="button" disabled={bandsInvalid} onClick={async () => {
         try { await saveBands({ data: { bands: rows } }); flash("Grading scale saved."); await refresh(); }
         catch (error) { flash(errText(error), true); }
       }}>Save grading scale</button>

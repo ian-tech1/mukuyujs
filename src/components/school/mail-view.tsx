@@ -4,15 +4,16 @@ import type { Gate } from "@/components/school/gate";
 import { listMail } from "@/lib/school/api";
 import { errText } from "@/components/school/error-text";
 
-let mailCache: MailItem[] | null = null;
-let mailInFlight: Promise<MailItem[]> | null = null;
-function fetchMail(): Promise<MailItem[]> { if (!mailInFlight) mailInFlight = listMail().then((r) => { mailCache = r; return r; }).finally(() => { mailInFlight = null; }); return mailInFlight; }
+const PAGE_SIZE = 25;
 export function MailView({ flash }: Gate) {
-  const [rows, setRows] = useState<MailItem[] | null>(mailCache);
+  const [rows, setRows] = useState<MailItem[] | null>(null);
+  const [visible, setVisible] = useState(PAGE_SIZE);
   const [loadError, setLoadError] = useState(false);
   const loadRows = useCallback(() => {
+    setVisible(PAGE_SIZE);
+    setRows(null);
     setLoadError(false);
-    fetchMail().then(setRows).catch((error) => {
+    listMail().then(setRows).catch((error) => {
       setLoadError(true);
       flash(errText(error), true);
     });
@@ -36,7 +37,7 @@ export function MailView({ flash }: Gate) {
       {loadError ? <div role="alert" className="rounded-xl border border-line bg-card px-4 py-6 text-sm text-muted"><p>Mail records could not be loaded.</p><button type="button" className="mt-3 rounded-lg border border-line px-3 py-2 font-semibold text-navy" onClick={loadRows}>Retry</button></div> : null}
       {rows?.length === 0 ? <p className="rounded-xl border border-dashed border-line bg-card px-4 py-6 text-sm text-muted">No password email records yet.</p> : null}
       <ul className="space-y-3">
-        {rows?.map((item) => (
+        {rows?.slice(0, visible).map((item) => (
           <li key={item.id} className="rounded-xl border border-line bg-card p-4 shadow-sm">
             <p className="text-sm font-semibold text-navy">{item.subject}</p>
             <p className="text-xs text-muted">To {item.toEmail}</p>
@@ -46,6 +47,12 @@ export function MailView({ flash }: Gate) {
           </li>
         ))}
       </ul>
+      {rows && rows.length > visible ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="button" className="rounded-lg border border-line bg-card px-3 py-2 text-sm font-semibold text-navy" onClick={() => setVisible((v) => v + PAGE_SIZE)}>Show more</button>
+          <span className="text-xs text-muted">Showing {Math.min(visible, rows.length)} of {rows.length} mail records</span>
+        </div>
+      ) : null}
     </div>
   );
 }
