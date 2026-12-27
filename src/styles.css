@@ -165,11 +165,6 @@ html[data-portal-density="comfortable"] { font-size: 100%; }
 @keyframes mukuyu-aurora { from { transform: translate3d(-1.5%, 1%, 0) rotate(-2deg) scale(.98); background-position: 0% 50%; } to { transform: translate3d(1.5%, -1%, 0) rotate(2deg) scale(1.04); background-position: 100% 50%; } }
 @keyframes mukuyu-dock-enter { from { opacity: 0; transform: translate3d(0, 8px, 0) scale(.98); } to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); } }
 @keyframes mukuyu-playing-pulse { 0%,100% { opacity: .6; transform: scale(.82); } 50% { opacity: 1; transform: scale(1.22); } }
-html[data-portal-motion="reduced"] .portal-page-content::before,
-html[data-portal-motion="reduced"] .portal-page-content::after,
-html[data-portal-motion="reduced"] .music-dock-panel,
-html[data-portal-motion="reduced"] .music-dock-mini-anchor,
-html[data-portal-motion="reduced"] .music-playing-pulse { animation: none !important; }
 @media (max-width: 640px) {
   .welcome-display-switch { padding-inline: .65rem; font-size: .65rem; }
   .welcome-ribbon { left: -35%; width: 165%; }
@@ -222,14 +217,12 @@ html[data-portal-motion="reduced"] .music-playing-pulse { animation: none !impor
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .welcome-animated, .welcome-hero::before, .welcome-hero::after, .welcome-title-letter, .welcome-heading-rule span, .welcome-display-dot, .welcome-ribbon, .welcome-ribbon-orb, .portal-page-content::before, .portal-page-content::after, .music-dock-panel, .music-dock-mini-anchor, .music-playing-pulse { animation: none !important; }
 }
 html[data-portal-motion="reduced"] .welcome-animated, html[data-portal-motion="reduced"] .welcome-hero::before, html[data-portal-motion="reduced"] .welcome-hero::after, html[data-portal-motion="reduced"] .welcome-title-letter, html[data-portal-motion="reduced"] .welcome-heading-rule span, html[data-portal-motion="reduced"] .welcome-display-dot, html[data-portal-motion="reduced"] .welcome-ribbon, html[data-portal-motion="reduced"] .welcome-ribbon-orb { animation: none !important; }
 
 html[data-portal-font="serif"], html[data-portal-font="serif"] body { font-family: var(--font-serif); }
 html[data-portal-font="system"], html[data-portal-font="system"] body { font-family: system-ui, sans-serif; }
 html[data-portal-font="mono"], html[data-portal-font="mono"] body { font-family: ui-monospace, SFMono-Regular, monospace; }
-html[data-portal-accent-motion="off"] .portal-page-content::before, html[data-portal-accent-motion="off"] .portal-page-content::after { animation: none !important; }
 .welcome-animation-ribbons { animation: mukuyu-gradient 13s ease-in-out infinite, welcome-color-breathe 18s ease-in-out infinite alternate; }
 .welcome-animation-pulse { animation: welcome-color-breathe 5s ease-in-out infinite alternate; }
 
@@ -710,27 +703,7 @@ html[data-portal-backdrop-theme="starfall"] { --portal-scene-opacity: 0; }
   min-height: 100svh;
   min-height: 100dvh;
   isolation: isolate;
-  --portal-cosmic-sky:
-    radial-gradient(1.5px 1.5px at 8% 15%, rgba(255,255,255,.82) 50%, transparent 100%),
-    radial-gradient(1px 1px at 19% 72%, rgba(185,229,255,.72) 50%, transparent 100%),
-    radial-gradient(1.5px 1.5px at 34% 31%, rgba(255,255,255,.8) 50%, transparent 100%),
-    radial-gradient(1px 1px at 46% 83%, rgba(216,192,255,.7) 50%, transparent 100%),
-    radial-gradient(1.5px 1.5px at 63% 18%, rgba(255,255,255,.78) 50%, transparent 100%),
-    radial-gradient(1px 1px at 75% 59%, rgba(194,236,255,.76) 50%, transparent 100%),
-    radial-gradient(1px 1px at 89% 30%, rgba(255,255,255,.74) 50%, transparent 100%),
-    radial-gradient(1.5px 1.5px at 94% 85%, rgba(255,225,170,.78) 50%, transparent 100%),
-    linear-gradient(98deg, transparent 4%, rgba(47,147,255,.2) 17%, transparent 31%),
-    linear-gradient(158deg, transparent 62%, rgba(139,91,255,.2) 74%, transparent 89%),
-    linear-gradient(48deg, transparent 33%, rgba(67,255,200,.14) 46%, transparent 59%),
-    linear-gradient(112deg, transparent 28%, rgba(23,198,229,.24) 48%, transparent 65%),
-    linear-gradient(72deg, transparent 36%, rgba(221,61,173,.19) 54%, transparent 68%),
-    linear-gradient(140deg, #071b37 0%, #171b49 42%, #0b2940 72%, #10152f 100%);
-  background-color: #071225;
-  background-image: var(--portal-cosmic-sky);
-  background-size: 180% 180%;
-  background-position: center;
-  background-repeat: no-repeat;
-  animation: portal-loading-spectrum 22s ease-in-out infinite alternate;
+  background:var(--paper,#fffdf8);
 }
   .portal-animated-background[data-portal-section="home"] { --portal-beam-a:#19c4e7; --portal-beam-b:#d852cf; --portal-beam-c:#416ce5; --portal-glow-a:rgba(47,202,222,0.32); --portal-glow-b:rgba(59,129,220,0.30); --portal-glow-c:rgba(123,91,210,0.23); --portal-glow-d:rgba(244,186,85,0.20); }
 .portal-animated-background[data-portal-section="learners"] { --portal-beam-a:#19c99a; --portal-beam-b:#36aede; --portal-beam-c:#e4bd43; --portal-glow-a:rgba(30,190,137,0.30); --portal-glow-b:rgba(31,166,210,0.27); --portal-glow-c:rgba(111,101,220,0.20); --portal-glow-d:rgba(230,202,87,0.19); }
@@ -820,109 +793,6 @@ html:not([data-portal-text-contrast="off"]):not([data-portal-text-cycle="off"]) 
   50% { color:#fff0bb; }
   75% { color:#f0dcff; }
 }
-.portal-page-content::before,
-.portal-page-content::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-}
-.portal-page-content::before {
-  background-image:
-    linear-gradient(108deg, transparent 8%, color-mix(in srgb, var(--portal-beam-a) 36%, transparent) 18%, transparent 31%),
-    linear-gradient(73deg, transparent 39%, color-mix(in srgb, var(--portal-beam-b) 32%, transparent) 49%, transparent 61%),
-    linear-gradient(142deg, transparent 62%, color-mix(in srgb, var(--portal-beam-c) 34%, transparent) 73%, transparent 84%),
-    radial-gradient(1px 1px at 8% 15%, rgba(14,42,74,.18) 50%, transparent 100%),
-    radial-gradient(1px 1px at 19% 72%, rgba(29,78,137,.14) 50%, transparent 100%),
-    radial-gradient(1.2px 1.2px at 34% 31%, rgba(14,42,74,.14) 50%, transparent 100%),
-    radial-gradient(1px 1px at 46% 83%, rgba(29,78,137,.12) 50%, transparent 100%),
-    radial-gradient(1.2px 1.2px at 63% 18%, rgba(14,42,74,.13) 50%, transparent 100%),
-    radial-gradient(1px 1px at 75% 59%, rgba(29,78,137,.13) 50%, transparent 100%),
-    radial-gradient(1px 1px at 89% 30%, rgba(14,42,74,.12) 50%, transparent 100%),
-    radial-gradient(1.2px 1.2px at 94% 85%, rgba(29,78,137,.12) 50%, transparent 100%),
-    radial-gradient(ellipse at 14% 23%, var(--portal-glow-a), transparent 42%),
-    radial-gradient(ellipse at 78% 20%, var(--portal-glow-b), transparent 40%),
-    radial-gradient(ellipse at 61% 76%, var(--portal-glow-c), transparent 38%),
-    radial-gradient(ellipse at 96% 88%, var(--portal-glow-d), transparent 34%),
-    linear-gradient(140deg, rgba(7,27,55,.12) 0%, rgba(23,27,73,.08) 48%, rgba(11,41,64,.12) 100%);
-  background-size: 220% 220%;
-  animation: mukuyu-nebula-drift 42s ease-in-out infinite alternate;
-}
-.portal-page-content::after {
-  background-image:
-    radial-gradient(ellipse at 13% 26%, color-mix(in srgb, var(--portal-user-glow-a, #0e2a4a) 26%, transparent), transparent 42%),
-    radial-gradient(ellipse at 86% 20%, color-mix(in srgb, var(--portal-user-glow-b, #1d4e89) 26%, transparent), transparent 40%),
-    radial-gradient(ellipse at 66% 80%, color-mix(in srgb, var(--portal-user-glow-c, #9a7430) 23%, transparent), transparent 38%),
-    radial-gradient(ellipse at 94% 90%, color-mix(in srgb, var(--portal-user-glow-d, #1f7a4d) 21%, transparent), transparent 34%),
-    radial-gradient(ellipse 49% 30% at 48% 48%, transparent 94.8%, rgba(83,219,255,.46) 95.1%, transparent 95.5%),
-    radial-gradient(ellipse 35% 53% at 55% 50%, transparent 95%, rgba(232,139,255,.38) 95.3%, transparent 95.7%),
-    radial-gradient(ellipse 63% 44% at 50% 47%, transparent 97%, rgba(120,235,238,.32) 97.2%, transparent 97.6%);
-  animation: mukuyu-orbit-drift 78s ease-in-out infinite alternate;
-}
-/* Keep the school-wide canvas above the inner-page surface but below every
-   foreground view, card, table, form and control. */
-.portal-page-content > :is(.portal-background-scene, .portal-nature-scene) {
-  z-index: 0;
-}
-.portal-page-content > :not(.portal-background-scene):not(.portal-nature-scene) {
-  position: relative;
-  z-index: 1;
-}
-html[data-portal-backdrop-theme="auto-sections"] .portal-background-scene { display: block; }
-html[data-portal-backdrop-theme="starfall"] .portal-background-scene { display: none; }
-html[data-portal-backdrop-theme="nature-cycle"] .portal-background-scene { display: none; }
-html[data-portal-backdrop-theme="nature-cycle"] .portal-page-content::before,
-html[data-portal-backdrop-theme="nature-cycle"] .portal-page-content::after { background: none !important; animation: none !important; }
-html[data-portal-backdrop-theme="nature-cycle"] .portal-nature-scene { display: block; }
-html:not([data-portal-backdrop-theme="nature-cycle"]) .portal-nature-scene { display: none; }
-.portal-animated-background[data-portal-section="home"] .portal-page-content::after { background-image: radial-gradient(ellipse at 50% 50%, transparent 38%, color-mix(in srgb, var(--portal-beam-a) 24%, transparent) 39%, transparent 40%), radial-gradient(ellipse at 50% 50%, transparent 58%, color-mix(in srgb, var(--portal-beam-b) 20%, transparent) 59%, transparent 60%), radial-gradient(circle at 50% 50%, var(--portal-glow-d), transparent 72%); }
-.portal-animated-background[data-portal-section="learners"] .portal-page-content::after { background-image: radial-gradient(ellipse at 20% 22%, transparent 26%, color-mix(in srgb, var(--portal-beam-a) 25%, transparent) 27%, transparent 29%), radial-gradient(ellipse at 75% 72%, transparent 31%, color-mix(in srgb, var(--portal-beam-b) 23%, transparent) 32%, transparent 34%), radial-gradient(ellipse at 42% 56%, var(--portal-glow-c), transparent 46%); }
-.portal-animated-background[data-portal-section="marks"] .portal-page-content::after { background-image: repeating-linear-gradient(0deg, transparent 0 48px, color-mix(in srgb, var(--portal-beam-a) 17%, transparent) 49px 51px, transparent 52px 96px), repeating-linear-gradient(90deg, transparent 0 68px, color-mix(in srgb, var(--portal-beam-b) 14%, transparent) 69px 71px, transparent 72px 136px); }
-.portal-animated-background[data-portal-section="timetable"] .portal-page-content::after { background-image: repeating-conic-gradient(from 0deg at 50% 50%, transparent 0deg 28deg, color-mix(in srgb, var(--portal-beam-a) 22%, transparent) 29deg 30deg, transparent 31deg 60deg), radial-gradient(circle at 50% 50%, transparent 0 21%, color-mix(in srgb, var(--portal-beam-b) 23%, transparent) 22% 23%, transparent 24%); }
-.portal-animated-background[data-portal-section="services"] .portal-page-content::after { background-image: linear-gradient(154deg, transparent 26%, color-mix(in srgb, var(--portal-beam-a) 24%, transparent) 38%, transparent 51%), linear-gradient(28deg, transparent 46%, color-mix(in srgb, var(--portal-beam-b) 22%, transparent) 58%, transparent 68%), radial-gradient(ellipse at 78% 70%, var(--portal-glow-d), transparent 38%); }
-.portal-animated-background[data-portal-section="parent-feedback"] .portal-page-content::after { background-image: radial-gradient(ellipse at 28% 38%, transparent 0 15%, color-mix(in srgb, var(--portal-beam-a) 24%, transparent) 16% 17%, transparent 18%), radial-gradient(ellipse at 72% 62%, transparent 0 17%, color-mix(in srgb, var(--portal-beam-b) 22%, transparent) 18% 19%, transparent 20%), radial-gradient(circle at 52% 46%, var(--portal-glow-c), transparent 42%); }
-.portal-animated-background[data-portal-section="analysis"] .portal-page-content::after { background-image: conic-gradient(from 245deg at 50% 55%, transparent 0 34deg, color-mix(in srgb, var(--portal-beam-a) 24%, transparent) 36deg 37deg, transparent 39deg 120deg, color-mix(in srgb, var(--portal-beam-b) 20%, transparent) 122deg 123deg, transparent 125deg 360deg), radial-gradient(circle at 50% 55%, transparent 0 27%, color-mix(in srgb, var(--portal-beam-c) 20%, transparent) 28% 29%, transparent 30%); }
-.portal-animated-background[data-portal-section="reports"] .portal-page-content::after { background-image: linear-gradient(90deg, transparent 12%, color-mix(in srgb, var(--portal-beam-a) 18%, transparent) 13%, transparent 14% 86%, color-mix(in srgb, var(--portal-beam-b) 18%, transparent) 87%, transparent 88%), linear-gradient(0deg, transparent 14%, color-mix(in srgb, var(--portal-beam-c) 17%, transparent) 15%, transparent 16% 84%, color-mix(in srgb, var(--portal-beam-a) 17%, transparent) 85%, transparent 86%), radial-gradient(ellipse at 50% 20%, var(--portal-glow-b), transparent 40%); }
-.portal-animated-background[data-portal-section="marklists"] .portal-page-content::after { background-image: radial-gradient(circle at 18% 25%, var(--portal-beam-a) 0 2px, transparent 3px), radial-gradient(circle at 18% 48%, var(--portal-beam-b) 0 2px, transparent 3px), radial-gradient(circle at 18% 71%, var(--portal-beam-c) 0 2px, transparent 3px), repeating-linear-gradient(0deg, transparent 0 44px, color-mix(in srgb, var(--portal-beam-a) 15%, transparent) 45px 46px, transparent 47px 88px); }
-.portal-animated-background[data-portal-section="staff"] .portal-page-content::after { background-image: radial-gradient(circle at 22% 32%, transparent 0 7%, color-mix(in srgb, var(--portal-beam-a) 25%, transparent) 7.5% 8%, transparent 8.5%), radial-gradient(circle at 50% 56%, transparent 0 9%, color-mix(in srgb, var(--portal-beam-b) 23%, transparent) 9.5% 10%, transparent 10.5%), radial-gradient(circle at 80% 30%, transparent 0 6%, color-mix(in srgb, var(--portal-beam-c) 22%, transparent) 6.5% 7%, transparent 7.5%); }
-.portal-animated-background[data-portal-section="mail"] .portal-page-content::after { background-image: linear-gradient(145deg, transparent 37%, color-mix(in srgb, var(--portal-beam-a) 24%, transparent) 38% 39%, transparent 40%), linear-gradient(35deg, transparent 52%, color-mix(in srgb, var(--portal-beam-b) 22%, transparent) 53% 54%, transparent 55%), radial-gradient(ellipse at 50% 65%, var(--portal-glow-c), transparent 43%); }
-.portal-animated-background[data-portal-section="settings"] .portal-page-content::after { background-image: repeating-conic-gradient(from 12deg at 50% 50%, transparent 0deg 17deg, color-mix(in srgb, var(--portal-beam-a) 19%, transparent) 18deg 20deg, transparent 21deg 36deg), radial-gradient(circle at 50% 50%, transparent 0 19%, color-mix(in srgb, var(--portal-beam-b) 23%, transparent) 20% 21%, transparent 22%), radial-gradient(ellipse at 82% 22%, var(--portal-glow-d), transparent 39%); }
-.portal-background-scene {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  display: none;
-  pointer-events: none;
-  opacity: 0;
-  background-repeat: no-repeat;
-  background-size: 230% 230%;
-  transition: opacity 1200ms ease-in-out;
-  animation: portal-scene-drift 24s ease-in-out infinite alternate;
-  animation-play-state: paused;
-}
-html[data-portal-backdrop-theme="auto-sections"] .portal-background-scene[data-active="true"] { opacity: var(--portal-scene-opacity, .68); animation-play-state: running; }
-.portal-background-scene[data-background-scene="0"] { background-image: linear-gradient(113deg, transparent 19%, color-mix(in srgb, var(--portal-beam-a) 34%, transparent) 34%, transparent 49%), linear-gradient(72deg, transparent 47%, color-mix(in srgb, var(--portal-beam-b) 28%, transparent) 62%, transparent 76%), radial-gradient(ellipse at 68% 18%, var(--portal-glow-c), transparent 42%); }
-.portal-background-scene[data-background-scene="1"] { background-image: radial-gradient(ellipse at 26% 60%, transparent 34%, color-mix(in srgb, var(--portal-beam-a) 36%, transparent) 35%, transparent 35.5%), radial-gradient(ellipse at 75% 40%, transparent 41%, color-mix(in srgb, var(--portal-beam-b) 34%, transparent) 42%, transparent 42.5%), radial-gradient(ellipse at 50% 50%, var(--portal-glow-d), transparent 62%); }
-.portal-background-scene[data-background-scene="2"] { background-image: radial-gradient(2px 2px at 12% 22%, color-mix(in srgb, var(--portal-beam-a) 70%, white), transparent 75%), radial-gradient(2px 2px at 31% 76%, color-mix(in srgb, var(--portal-beam-b) 70%, white), transparent 75%), radial-gradient(2px 2px at 53% 32%, color-mix(in srgb, var(--portal-beam-c) 75%, white), transparent 75%), radial-gradient(2px 2px at 79% 61%, color-mix(in srgb, var(--portal-beam-a) 70%, white), transparent 75%), radial-gradient(ellipse at 50% 50%, var(--portal-glow-a), transparent 55%); }
-.portal-background-scene[data-background-scene="3"] { background-image: linear-gradient(128deg, transparent 29%, color-mix(in srgb, var(--portal-beam-a) 33%, transparent) 36%, transparent 43%), linear-gradient(56deg, transparent 52%, color-mix(in srgb, var(--portal-beam-c) 28%, transparent) 60%, transparent 67%), linear-gradient(163deg, transparent 72%, color-mix(in srgb, var(--portal-beam-b) 25%, transparent) 77%, transparent 83%); }
-.portal-background-scene[data-background-scene="4"] { background-image: radial-gradient(ellipse at 21% 82%, transparent 40%, color-mix(in srgb, var(--portal-beam-a) 38%, transparent) 41%, transparent 44%), radial-gradient(ellipse at 78% 14%, transparent 47%, color-mix(in srgb, var(--portal-beam-b) 32%, transparent) 48%, transparent 51%), radial-gradient(ellipse at 50% 70%, var(--portal-glow-d), transparent 54%); }
-.portal-background-scene[data-background-scene="5"] { background-image: repeating-conic-gradient(from 12deg at 70% 40%, transparent 0deg 14deg, color-mix(in srgb, var(--portal-beam-a) 13%, transparent) 16deg 19deg, transparent 22deg 38deg), radial-gradient(circle at 70% 40%, var(--portal-glow-b), transparent 30%); }
-.portal-background-scene[data-background-scene="6"] { background-image: radial-gradient(circle at 18% 28%, color-mix(in srgb, var(--portal-beam-a) 22%, transparent) 0 7%, transparent 8%), radial-gradient(circle at 42% 68%, color-mix(in srgb, var(--portal-beam-b) 21%, transparent) 0 10%, transparent 11%), radial-gradient(circle at 77% 35%, color-mix(in srgb, var(--portal-beam-c) 18%, transparent) 0 8%, transparent 9%), radial-gradient(circle at 88% 80%, var(--portal-glow-d), transparent 24%); }
-.portal-background-scene[data-background-scene="7"] { background-image: repeating-linear-gradient(133deg, transparent 0 42px, color-mix(in srgb, var(--portal-beam-a) 13%, transparent) 44px 47px, transparent 50px 95px), linear-gradient(40deg, var(--portal-glow-c), transparent 54%); }
-.portal-background-scene[data-background-scene="8"] { background-image: repeating-radial-gradient(ellipse at 25% 65%, transparent 0 25px, color-mix(in srgb, var(--portal-beam-a) 16%, transparent) 27px 29px, transparent 32px 53px), radial-gradient(ellipse at 74% 21%, var(--portal-glow-b), transparent 39%); }
-.portal-background-scene[data-background-scene="9"] { background-image: repeating-linear-gradient(45deg, transparent 0 50px, color-mix(in srgb, var(--portal-beam-a) 15%, transparent) 51px 53px, transparent 54px 100px), repeating-linear-gradient(135deg, transparent 0 50px, color-mix(in srgb, var(--portal-beam-b) 13%, transparent) 51px 53px, transparent 54px 100px); }
-.portal-background-scene[data-background-scene="10"] { background-image: conic-gradient(from 230deg at 30% 55%, transparent 0 42deg, color-mix(in srgb, var(--portal-beam-a) 22%, transparent) 68deg 100deg, transparent 128deg 360deg), conic-gradient(from 30deg at 78% 31%, transparent 0 52deg, color-mix(in srgb, var(--portal-beam-b) 20%, transparent) 77deg 110deg, transparent 137deg 360deg); }
-.portal-background-scene[data-background-scene="11"] { background-image: radial-gradient(ellipse at 12% 30%, var(--portal-glow-a), transparent 30%), radial-gradient(ellipse at 42% 72%, var(--portal-glow-b), transparent 35%), radial-gradient(ellipse at 80% 24%, var(--portal-glow-c), transparent 34%), radial-gradient(ellipse at 91% 84%, var(--portal-glow-d), transparent 29%); }
-.portal-background-scene[data-background-scene="12"] { background-image: repeating-conic-gradient(from 0deg at 52% 52%, color-mix(in srgb, var(--portal-beam-a) 14%, transparent) 0deg 3deg, transparent 4deg 22deg), radial-gradient(circle at 52% 52%, transparent 0 17%, color-mix(in srgb, var(--portal-beam-b) 25%, transparent) 18% 19%, transparent 20%); }
-.portal-background-scene[data-background-scene="13"] { background-image: linear-gradient(180deg, transparent 30%, color-mix(in srgb, var(--portal-beam-a) 18%, transparent) 55%, transparent 76%), linear-gradient(165deg, transparent 36%, color-mix(in srgb, var(--portal-beam-b) 16%, transparent) 62%, transparent 82%), radial-gradient(ellipse at 52% 78%, var(--portal-glow-d), transparent 43%); }
-.portal-background-scene[data-background-scene="14"] { background-image: radial-gradient(1.5px 1.5px at 9% 19%, var(--portal-beam-a) 70%, transparent 100%), radial-gradient(1.5px 1.5px at 21% 71%, var(--portal-beam-b) 70%, transparent 100%), radial-gradient(1.5px 1.5px at 49% 39%, var(--portal-beam-c) 70%, transparent 100%), radial-gradient(1.5px 1.5px at 68% 82%, var(--portal-beam-a) 70%, transparent 100%), radial-gradient(1.5px 1.5px at 91% 29%, var(--portal-beam-b) 70%, transparent 100%); }
-.portal-background-scene[data-background-scene="15"] { background-image: repeating-radial-gradient(ellipse at 76% 56%, transparent 0 16px, color-mix(in srgb, var(--portal-beam-c) 16%, transparent) 18px 20px, transparent 22px 39px), radial-gradient(ellipse at 25% 25%, var(--portal-glow-a), transparent 36%); }
-.portal-background-scene[data-background-scene="16"] { background-image: linear-gradient(105deg, transparent 14%, color-mix(in srgb, var(--portal-beam-a) 22%, transparent) 24%, transparent 35%), linear-gradient(83deg, transparent 43%, color-mix(in srgb, var(--portal-beam-b) 24%, transparent) 53%, transparent 64%), linear-gradient(150deg, transparent 74%, color-mix(in srgb, var(--portal-beam-c) 20%, transparent) 82%, transparent 90%); }
-.portal-background-scene[data-background-scene="17"] { background-image: radial-gradient(ellipse at 50% 50%, transparent 42%, color-mix(in srgb, var(--portal-beam-a) 26%, transparent) 43%, transparent 44%), radial-gradient(ellipse at 50% 50%, transparent 58%, color-mix(in srgb, var(--portal-beam-b) 23%, transparent) 59%, transparent 60%), radial-gradient(ellipse at 50% 50%, transparent 74%, color-mix(in srgb, var(--portal-beam-c) 20%, transparent) 75%, transparent 76%); }
-.portal-nature-scene { position: absolute; inset: 0; z-index: -1; display: none; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity 700ms ease-in-out; }
-html[data-portal-backdrop-theme="nature-cycle"] .portal-nature-scene[data-active="true"] { opacity: .45; }
-.portal-nature-video { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; }
 /* Content keeps Mukuyu's original ink and semantic colors; only the canvas behind it moves. */
 .portal-page-content :is([class*="bg-card"], [class*="bg-white"], [class*="bg-paper"]) { color: var(--color-ink); }
 .portal-page-content :is(th, td)[class*="bg-slate-"] { color: var(--color-ink); }
@@ -938,19 +808,14 @@ html[data-portal-backdrop-theme="nature-cycle"] .portal-nature-scene[data-active
 @keyframes portal-scene-drift { from { background-position: 0% 10%; } to { background-position: 100% 90%; } }
 @keyframes mukuyu-orbit-drift { from { transform: translate3d(-.45%, .2%, 0) rotate(-1deg); } to { transform: translate3d(.45%, -.2%, 0) rotate(1deg); } }
 @media (prefers-reduced-motion: reduce) {
-  .portal-page-content::before, .portal-page-content::after, .portal-animated-background, .portal-loading, .portal-loading::before, .portal-loading::after, .portal-loading-orbit, .portal-loading-track span, .welcome-shell, .welcome-hero, .welcome-login-panel, .welcome-word-panel, .welcome-parent-toggle { animation: none !important; }
   .portal-loading * { animation:none !important; transition:none !important; }
   .portal-page-content > div > header:not(.school-services-hero):not(.analysis-school-header) > h1, .portal-page-content > div > header:not(.school-services-hero):not(.analysis-school-header) > p, .portal-page-content > div > header:not(.school-services-hero):not(.analysis-school-header) > div > h1, .portal-page-content > div > header:not(.school-services-hero):not(.analysis-school-header) > div > p { animation:none !important; }
 }
-html[data-portal-motion="reduced"] .portal-page-content::before, html[data-portal-motion="reduced"] .portal-page-content::after, html[data-portal-motion="reduced"] .portal-animated-background { animation: none !important; }
 html[data-portal-motion="reduced"] .portal-loading * { animation:none !important; transition:none !important; }
 html[data-portal-motion="reduced"] .portal-page-content > div > header:not(.school-services-hero):not(.analysis-school-header) > h1, html[data-portal-motion="reduced"] .portal-page-content > div > header:not(.school-services-hero):not(.analysis-school-header) > p, html[data-portal-motion="reduced"] .portal-page-content > div > header:not(.school-services-hero):not(.analysis-school-header) > div > h1, html[data-portal-motion="reduced"] .portal-page-content > div > header:not(.school-services-hero):not(.analysis-school-header) > div > p { animation:none !important; }
-@media (prefers-reduced-motion: reduce) { .portal-background-scene { animation: none !important; transition: none !important; } }
-html[data-portal-motion="reduced"] .portal-background-scene { animation: none !important; transition: none !important; }
-@media (prefers-reduced-motion: reduce) { .portal-nature-scene { transition: none !important; } }
-html[data-portal-motion="reduced"] .portal-nature-scene { transition: none !important; }
+@media (prefers-reduced-motion: reduce) { }
+@media (prefers-reduced-motion: reduce) { }
 @media print {
-  .portal-page-content::before, .portal-page-content::after, .portal-loading::before, .portal-loading::after, .portal-nature-scene { display: none !important; }
   .report-requirements-online-only, .report-greeting-online-only { display: none !important; }
   .portal-animated-background, .portal-page-content { background: #fff !important; color: #111827 !important; }
   .portal-page-content :is(h1, h2, h3, h4, .text-navy, .text-ink, .text-muted, .text-info) { color: #111827 !important; }
@@ -959,13 +824,6 @@ html[data-portal-motion="reduced"] .portal-nature-scene { transition: none !impo
   .report-print-area .text-muted { color: #625b53 !important; }
   .report-print-area thead th { color: #fff !important; background: #1d4e89 !important; background-image: none !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .report-print-area tbody tr:nth-child(even), .report-print-area tbody tr:hover { background-color: transparent !important; }
-}
-
-
-/* Original Colours keeps the reference sky static while preserving the existing foreground UI. */
-html[data-portal-background-mode="original"] .portal-page-content::before,
-html[data-portal-background-mode="original"] .portal-page-content::after {
-  display: none !important;
 }
 html[data-portal-background-mode="original"] .portal-animated-background {
   background-color: #071225 !important;
@@ -992,15 +850,7 @@ html[data-portal-background-mode="original"] .welcome-login-panel {
   animation: none !important;
   background-size: 100% 100% !important;
 }
-/* The Super Admin portal backdrop is school-wide; a device-local static preference
-   must not hide the selected automatic or nature canvas. */
-html[data-portal-backdrop-theme="auto-sections"][data-portal-background-mode="original"] .portal-page-content::before,
-html[data-portal-backdrop-theme="auto-sections"][data-portal-background-mode="original"] .portal-page-content::after {
-  display: block !important;
-}
-html[data-portal-backdrop-theme="nature-cycle"][data-portal-background-mode="original"] .portal-nature-scene {
-  display: block !important;
-}
+/* The Super Admin portal backdrop is school-wide;
 /* The branded opening loader keeps its own colour and orbit regardless of portal canvas mode. */
 @media (max-width: 640px) {
   .welcome-background-choice { gap: .35rem; }
@@ -1111,15 +961,6 @@ html[data-portal-motion="reduced"] .portal-loading-orbit::after {
   .portal-loading-orbit::after {
     animation: none !important;
   }
-}
-
-
-/* The home canvas carries brighter orbit lines like the supplied reference. */
-.portal-animated-background[data-portal-section="home"] .portal-page-content::after {
-  background-image:
-    radial-gradient(ellipse at 50% 50%, transparent 38%, color-mix(in srgb, var(--portal-beam-a) 46%, transparent) 39%, transparent 40%),
-    radial-gradient(ellipse at 50% 50%, transparent 58%, color-mix(in srgb, var(--portal-beam-b) 42%, transparent) 59%, transparent 60%),
-    radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--portal-glow-d) 36%, transparent), transparent 72%);
 }
 
 
@@ -1782,18 +1623,6 @@ html[data-portal-motion="reduced"] .portal-loading-opening .portal-loading-detai
 .portal-loading-tab-opening .portal-loading-motes {
   opacity: .72;
 }
-.portal-tab-opening-active .portal-page-content::before,
-.portal-tab-opening-active .portal-page-content::after,
-.portal-tab-opening-active .portal-background-scene,
-.portal-tab-opening-active .portal-panel-color-motion,
-.portal-tab-opening-active .portal-page-content * {
-  animation-play-state: paused !important;
-  transition: none !important;
-}
-.portal-tab-opening-active .portal-nature-scene,
-.portal-tab-opening-active .portal-nature-video {
-  visibility: hidden !important;
-}
 @keyframes mukuyu-feedback-progress {
   from { transform: translateX(0); }
   to { transform: translateX(250%); }
@@ -1981,15 +1810,6 @@ html[data-portal-motion="reduced"] .portal-opening-link .portal-loading-card::af
   background-size: 100% 100%;
   animation: none !important;
 }
-.portal-animated-background[data-portal-section="home"] .portal-page-content::before,
-.portal-animated-background[data-portal-section="home"] .portal-page-content::after {
-  animation: none !important;
-}
-.portal-animated-background[data-portal-section="home"] .portal-background-scene {
-  background-size: 100% 100%;
-  animation: none !important;
-  transition: opacity 500ms ease-in-out;
-}
 
 /* Reuse the loader's look on tab changes and tint its glow to the selected task. */
 .portal-loading-action-feedback .portal-loading-backdrop::before,
@@ -2048,44 +1868,6 @@ html[data-portal-motion="reduced"] .welcome-login-panel::after { animation: none
 .portal-animated-background[data-portal-section="home"] .portal-page-content {
   background-color: rgba(244, 240, 230, .58);
 }
-.portal-animated-background[data-portal-section="home"] .portal-page-content::before {
-  background-image:
-    radial-gradient(circle at 50% 42%, rgba(49, 112, 255, .27), transparent 25%),
-    radial-gradient(circle at 14% 84%, rgba(255, 63, 190, .16), transparent 24%),
-    radial-gradient(circle at 84% 12%, rgba(255, 214, 107, .13), transparent 22%),
-    radial-gradient(1.5px 1.5px at 12% 20%, rgba(255,255,255,.72) 50%, transparent 100%),
-    radial-gradient(1.5px 1.5px at 31% 76%, rgba(117,226,255,.7) 50%, transparent 100%),
-    radial-gradient(1.5px 1.5px at 53% 32%, rgba(255,222,161,.7) 50%, transparent 100%),
-    radial-gradient(1.5px 1.5px at 79% 61%, rgba(219,161,255,.66) 50%, transparent 100%);
-  background-size: 100% 100%;
-  background-position: center;
-  background-repeat: no-repeat;
-  animation: none !important;
-  transform: none;
-  will-change: auto;
-}
-.portal-animated-background[data-portal-section="home"] .portal-page-content::after {
-  background-image:
-    linear-gradient(rgba(255, 255, 255, .05) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, .05) 1px, transparent 1px),
-    radial-gradient(ellipse 49% 30% at 48% 48%, transparent 94.8%, rgba(83,219,255,.32) 95.1%, transparent 95.5%),
-    radial-gradient(ellipse 35% 53% at 55% 50%, transparent 95%, rgba(232,139,255,.26) 95.3%, transparent 95.7%);
-  background-size: 46px 46px, 46px 46px, 100% 100%, 100% 100%;
-  background-position: center;
-  background-repeat: repeat, repeat, no-repeat, no-repeat;
-  opacity: .2;
-  mask-image: radial-gradient(ellipse at center, #000, transparent 68%);
-  -webkit-mask-image: radial-gradient(ellipse at center, #000, transparent 68%);
-  animation: none !important;
-  transform: none;
-  will-change: auto;
-}
-html[data-portal-background-mode="original"] .portal-animated-background[data-portal-section="home"] .portal-page-content::before,
-html[data-portal-background-mode="original"] .portal-animated-background[data-portal-section="home"] .portal-page-content::after {
-  animation: none !important;
-  will-change: auto;
-  transform: none;
-}
 /* Let school-wide moving canvases remain clearly visible through the large
    inner-page surface; cards, tables, forms, controls and reports retain their
    own opaque foreground surfaces. */
@@ -2094,9 +1876,6 @@ html[data-portal-backdrop-theme="auto-sections"] .portal-page-content {
 }
 html[data-portal-backdrop-theme="nature-cycle"] .portal-page-content {
   background: rgba(244, 240, 230, .82);
-}
-html[data-portal-backdrop-theme="nature-cycle"] .portal-nature-scene[data-active="true"] {
-  opacity: .8;
 }
 /* Keep the historical per-line hue cycle visible even when panel styles set inherited text colours. */
 .welcome-copy-line {
@@ -2126,22 +1905,6 @@ html[data-portal-backdrop-theme="nature-cycle"] .portal-nature-scene[data-active
   will-change: auto !important;
 }
 @media (prefers-reduced-motion: reduce) {
-  html .portal-animated-background[data-portal-section="home"] .portal-page-content::before,
-  html .portal-animated-background[data-portal-section="home"] .portal-page-content::after,
-  html .welcome-animated.welcome-hero::before,
-  html .welcome-animated.welcome-hero::after {
-    animation: none !important;
-    will-change: auto !important;
-    transform: none;
-  }
-}
-html[data-portal-motion="reduced"] .portal-animated-background[data-portal-section="home"] .portal-page-content::before,
-html[data-portal-motion="reduced"] .portal-animated-background[data-portal-section="home"] .portal-page-content::after,
-html[data-portal-motion="reduced"] .welcome-animated.welcome-hero::before,
-html[data-portal-motion="reduced"] .welcome-animated.welcome-hero::after {
-  animation: none !important;
-  will-change: auto !important;
-  transform: none;
 }
 
 /* A larger school wordmark with a discrete, independently staggered colour change each second. */
@@ -2182,32 +1945,12 @@ html[data-portal-motion="reduced"] .welcome-animated.welcome-hero::after {
   .portal-page-content::before,
   .portal-page-content::after,
   .portal-background-scene,
-  .portal-nature-scene {
-    display: block !important;
-  }
 
   .portal-page-content::before,
-  .portal-page-content::after {
-    opacity: .72 !important;
-  }
 
-  .portal-background-scene {
-    display: none !important;
-  }
 
-  .portal-background-scene[data-active="true"] {
-    display: block !important;
-    opacity: .58 !important;
-  }
 
-  .portal-nature-scene {
-    display: none !important;
-  }
 
-  .portal-nature-scene[data-active="true"] {
-    display: block !important;
-    opacity: .34 !important;
-  }
 
   .portal-mobile-drawer {
     background: #0e2a4a !important;
@@ -2307,52 +2050,15 @@ html[data-portal-motion="reduced"] .welcome-static.welcome-hero::after {
   outline: 3px solid #f4ca72;
   outline-offset: 3px;
 }
-
-/* Automatic holiday background (Christmas/New Year season + all holidays) */
-.holiday-bg{position:fixed;inset:0;z-index:70;pointer-events:none;overflow:hidden}
-.holiday-bg-garland{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;padding:0 6px}
-.holiday-bg-garland span{width:9px;height:9px;border-radius:999px;background:var(--holiday-b,#c9a227);box-shadow:0 0 10px 2px var(--holiday-b,#c9a227);animation:holiday-twinkle 1.8s ease-in-out infinite alternate}
-.holiday-bg-garland span:nth-child(3n){background:var(--holiday-a,#14532d);box-shadow:0 0 10px 2px var(--holiday-a,#14532d)}
-.holiday-bg-garland span:nth-child(3n+1){background:#fff7e0;box-shadow:0 0 10px 2px #ffe9a8}
 @keyframes holiday-twinkle{from{opacity:.35;transform:translateY(0)}to{opacity:1;transform:translateY(3px)}}
-.holiday-bg-particle{position:absolute;top:-4vh;color:#fff;text-shadow:0 0 6px var(--holiday-b,#c9a227),0 1px 2px rgba(0,0,0,.35);animation:holiday-fall linear infinite;will-change:transform}
 @keyframes holiday-fall{to{transform:translate3d(var(--drift,0),108vh,0) rotate(300deg)}}
-.holiday-bg-corner{position:absolute;right:10px;bottom:64px;font-size:64px;opacity:.28;filter:drop-shadow(0 6px 14px rgba(0,0,0,.35))}
-.holiday-bg-ribbon{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);pointer-events:auto;display:flex;align-items:center;gap:.7rem;max-width:min(92vw,34rem);padding:.55rem .9rem;border-radius:999px;color:#fff;background:linear-gradient(90deg,var(--holiday-a,#14532d),var(--holiday-b,#b91c1c));box-shadow:0 12px 32px rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.45)}
-.holiday-bg-ribbon strong{display:block;font-size:.92rem;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.holiday-bg-ribbon small{display:block;font-size:.7rem;opacity:.92;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.holiday-bg-ribbon button{pointer-events:auto;border:0;background:rgba(255,255,255,.22);color:#fff;width:1.5rem;height:1.5rem;border-radius:999px;font-size:1rem;line-height:1}
-
-/* Large HORIZONTAL holiday headline rows flowing DOWNWARDS (Ian 2026-12-26:
-   e.g. HAPPY BOXING DAY in large font, written horizontally, moving down).
-   Transform/opacity only, pointer-events none (parent), pauses on
-   scroll/touch/hidden via .holiday-bg-paused, still under reduced motion. */
-.holiday-bg-flow{position:absolute;inset:0;overflow:hidden}
-.holiday-bg-flow-row{position:absolute;top:0;left:50%;white-space:nowrap;text-transform:uppercase;font-weight:900;letter-spacing:.06em;line-height:1.1;font-size:clamp(2.4rem,6.5vw,4.8rem);opacity:.17;color:transparent;background:linear-gradient(90deg,var(--holiday-a,#14532d),var(--holiday-b,#b91c1c),#c9a227,var(--holiday-a,#14532d));-webkit-background-clip:text;background-clip:text;animation:holiday-flow-down linear infinite;will-change:transform}
-.holiday-bg-flow-row-sub{font-size:clamp(1.5rem,4vw,2.9rem);opacity:.13;letter-spacing:.12em}
 @keyframes holiday-flow-down{0%{transform:translate3d(calc(-50% + var(--flow-x,0vw)),-18vh,0);opacity:0}8%{opacity:.17}88%{opacity:.17}100%{transform:translate3d(calc(-50% + var(--flow-x,0vw)),108vh,0);opacity:0}}
-.holiday-bg-flow-row-sub{animation-name:holiday-flow-down-sub}
 @keyframes holiday-flow-down-sub{0%{transform:translate3d(calc(-50% + var(--flow-x,0vw)),-14vh,0);opacity:0}8%{opacity:.13}88%{opacity:.13}100%{transform:translate3d(calc(-50% + var(--flow-x,0vw)),108vh,0);opacity:0}}
-.holiday-bg-paused .holiday-bg-flow-row,.holiday-bg-paused .holiday-bg-particle,.holiday-bg-paused .holiday-bg-garland span{animation-play-state:paused}
-@media (max-width:640px){.holiday-bg-flow-row:nth-child(n+4){display:none}.holiday-bg-flow-row{font-size:clamp(1.9rem,9.5vw,2.7rem);opacity:.14}.holiday-bg-flow-row-sub{font-size:clamp(1.25rem,6.5vw,1.8rem);opacity:.11}}
-@media (prefers-reduced-motion:reduce){.holiday-bg-particle,.holiday-bg-garland span,.holiday-bg-flow-row{animation:none}.holiday-bg-flow-row{transform:translate3d(calc(-50% + var(--flow-x,0vw)),16vh,0)}.holiday-bg-flow-row:nth-child(2){transform:translate3d(calc(-50% + var(--flow-x,0vw)),44vh,0)}.holiday-bg-flow-row:nth-child(3){transform:translate3d(calc(-50% + var(--flow-x,0vw)),72vh,0)}.holiday-bg-flow-row:nth-child(n+4){display:none}}
-html[data-portal-motion="reduced"] .holiday-bg-particle,html[data-portal-motion="reduced"] .holiday-bg-garland span,html[data-portal-motion="reduced"] .holiday-bg-flow-row{animation:none}
-html[data-portal-motion="reduced"] .holiday-bg-flow-row{transform:translate3d(calc(-50% + var(--flow-x,0vw)),16vh,0)}
-html[data-portal-motion="reduced"] .holiday-bg-flow-row:nth-child(2){transform:translate3d(calc(-50% + var(--flow-x,0vw)),44vh,0)}
-html[data-portal-motion="reduced"] .holiday-bg-flow-row:nth-child(3){transform:translate3d(calc(-50% + var(--flow-x,0vw)),72vh,0)}
-html[data-portal-motion="reduced"] .holiday-bg-flow-row:nth-child(n+4){display:none}
+@media (max-width:640px){}
+@media (prefers-reduced-motion:reduce){}
 /* Moving Christmas tree (Christmas season): walks with pauses and a hop,
    swaying, twinkling lights/baubles/bells, pulsing star, companion mini-tree.
-   Transform/opacity only; pauses hidden; still under reduced motion. */
-.holiday-bg-tree{position:absolute;right:12px;bottom:62px;width:112px;pointer-events:none;filter:drop-shadow(0 10px 18px rgba(0,0,0,.35));animation:holiday-tree-walk 24s ease-in-out infinite alternate;will-change:transform}
-.holiday-bg-tree-mini{right:118px;bottom:58px;width:62px;opacity:.92;animation:holiday-tree-walk-mini 24s ease-in-out infinite alternate}
-.holiday-bg-tree-svg{display:block;width:100%;height:auto;transform-origin:50% 96%;animation:holiday-tree-sway 2.6s ease-in-out infinite alternate;will-change:transform}
-.holiday-bg-tree-mini .holiday-bg-tree-svg{animation-duration:2.1s;animation-delay:.5s}
-.holiday-bg-tree-light{transform-box:fill-box;transform-origin:center;animation:holiday-tree-light 1.4s ease-in-out infinite alternate}
-.holiday-bg-tree-star{transform-box:fill-box;transform-origin:center;animation:holiday-tree-star 1.8s ease-in-out infinite alternate}
-.holiday-bg-tree-bell{transform-box:fill-box;transform-origin:50% 0;animation:holiday-tree-bell 1.6s ease-in-out infinite alternate}
-.holiday-bg-tree-shadow{transform-box:fill-box;transform-origin:center;animation:holiday-tree-shadow 1.3s ease-in-out infinite alternate}
-.holiday-bg-tree-bubble{position:absolute;left:50%;top:-30px;transform:translateX(-50%);white-space:nowrap;font-size:.72rem;font-weight:800;color:#14532d;background:rgba(255,251,235,.94);border:1px solid #c9a227;border-radius:999px;padding:.22rem .6rem;box-shadow:0 6px 16px rgba(0,0,0,.25);animation:holiday-tree-bubble 8s ease-in-out infinite}
+   Transform/opacity only; pauses hidden;
 @keyframes holiday-tree-walk{0%{transform:translate3d(0,0,0)}32%{transform:translate3d(calc(-1 * min(18vw,170px)),0,0)}42%{transform:translate3d(calc(-1 * min(18vw,170px)),-9px,0)}52%{transform:translate3d(calc(-1 * min(18vw,170px)),0,0)}100%{transform:translate3d(calc(-1 * min(36vw,330px)),-4px,0)}}
 @keyframes holiday-tree-walk-mini{0%{transform:translate3d(0,0,0)}45%{transform:translate3d(calc(-1 * min(15vw,140px)),-5px,0)}55%{transform:translate3d(calc(-1 * min(15vw,140px)),0,0)}100%{transform:translate3d(calc(-1 * min(32vw,300px)),-3px,0)}}
 @keyframes holiday-tree-sway{from{transform:rotate(-2.6deg) translateY(0)}to{transform:rotate(2.6deg) translateY(-4px)}}
@@ -2361,10 +2067,8 @@ html[data-portal-motion="reduced"] .holiday-bg-flow-row:nth-child(n+4){display:n
 @keyframes holiday-tree-bell{from{transform:rotate(-11deg)}to{transform:rotate(11deg)}}
 @keyframes holiday-tree-shadow{from{opacity:.2;transform:scaleX(.92)}to{opacity:.34;transform:scaleX(1.05)}}
 @keyframes holiday-tree-bubble{0%,18%{opacity:0;transform:translateX(-50%) translateY(6px) scale(.9)}30%,72%{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}86%,100%{opacity:0;transform:translateX(-50%) translateY(-5px) scale(.94)}}
-.holiday-bg-paused .holiday-bg-tree,.holiday-bg-paused .holiday-bg-tree-svg,.holiday-bg-paused .holiday-bg-tree-light,.holiday-bg-paused .holiday-bg-tree-star,.holiday-bg-paused .holiday-bg-tree-bell,.holiday-bg-paused .holiday-bg-tree-shadow,.holiday-bg-paused .holiday-bg-tree-bubble{animation-play-state:paused}
-@media (max-width:640px){.holiday-bg-tree{width:82px;right:6px;bottom:58px}.holiday-bg-tree-mini{display:none}.holiday-bg-tree-bubble{font-size:.62rem;top:-25px}}
-@media (prefers-reduced-motion:reduce){.holiday-bg-tree,.holiday-bg-tree-svg,.holiday-bg-tree-light,.holiday-bg-tree-star,.holiday-bg-tree-bell,.holiday-bg-tree-shadow,.holiday-bg-tree-bubble{animation:none}.holiday-bg-tree-bubble{opacity:1}}
-html[data-portal-motion="reduced"] .holiday-bg-tree,html[data-portal-motion="reduced"] .holiday-bg-tree-svg,html[data-portal-motion="reduced"] .holiday-bg-tree-light,html[data-portal-motion="reduced"] .holiday-bg-tree-star,html[data-portal-motion="reduced"] .holiday-bg-tree-bell,html[data-portal-motion="reduced"] .holiday-bg-tree-shadow,html[data-portal-motion="reduced"] .holiday-bg-tree-bubble{animation:none}
+@media (max-width:640px){}
+@media (prefers-reduced-motion:reduce){}
 /* Phone performance (2026-12-25): the fixed holiday overlay sits over every
    page, so its filters/glows repaint the whole viewport each animation frame
    and make taps (e.g. parent-dashboard tabs) feel slow on low-end phones.
@@ -2372,25 +2076,13 @@ html[data-portal-motion="reduced"] .holiday-bg-tree,html[data-portal-motion="red
    particles, no drop-shadow/text-shadow/box-shadow glows, no per-light SVG
    twinkle animations; only transform/opacity motion remains. */
 @media (max-width:640px){
-.holiday-bg-particle:nth-of-type(n+8){display:none}
-.holiday-bg-particle{text-shadow:none;will-change:auto}
-.holiday-bg-garland span{box-shadow:none}
-.holiday-bg-flow-row{will-change:auto}
-.holiday-bg-tree{filter:none;will-change:auto}
-.holiday-bg-tree-svg{will-change:auto}
-.holiday-bg-tree-light,.holiday-bg-tree-star,.holiday-bg-tree-bell,.holiday-bg-tree-shadow{animation:none}
-.holiday-bg-corner{filter:none}
 }
 
 /* Phone Chrome tab response (2026-12-25 round 3): further cut fixed-overlay
    paint on small screens — no garland row, max 4 particles, slower flow/tree,
    no ribbon shadow. Snow, flowing name and moving tree remain visible. */
 @media (max-width:640px){
-.holiday-bg-garland{display:none}
-.holiday-bg-particle:nth-of-type(n+5){display:none}
 /* flow rows keep their slow downward motion on phones (3 rows, transform only) */
-.holiday-bg-tree{animation-duration:40s}
-.holiday-bg-ribbon{box-shadow:none}
 }
 
 /* Parent tabs blank/slow fix (2026-12-25): on phones the fixed animated
@@ -2398,8 +2090,6 @@ html[data-portal-motion="reduced"] .holiday-bg-tree,html[data-portal-motion="red
    tree and the large horizontal headline rows flowing downwards
    (3 rows, transform/opacity only, pause on scroll/touch). Desktop unchanged. */
 @media (max-width:640px){
-.holiday-bg-particle{animation:none}
-.holiday-bg-tree-svg{animation:none}
 }
 
 /* QR scanned report: one light loading screen (no heavy blurred animation layers). */
@@ -2418,9 +2108,6 @@ html[data-portal-motion="reduced"] .holiday-bg-tree,html[data-portal-motion="red
 @keyframes portal-tab-progress-slide{from{transform:translateX(0)}to{transform:translateX(150%)}}
 @media (max-width:640px){
 .portal-animated-background{animation:none;background-size:100% 100%}
-.portal-page-content::before,.portal-page-content::after{animation:none}
-.portal-background-scene{animation:none;transition:none}
-.portal-background-scene:not([data-active="true"]){display:none}
 .portal-page-content.portal-panel-color-motion :is(article,section,form)[class~="bg-card"],.portal-page-content.portal-panel-color-motion div[class~="bg-card"][class~="shadow-card"],.portal-page-content.portal-panel-color-motion .dashboard-panel-color-cycle,.portal-page-content.portal-panel-color-motion .marks-import-panel{animation:none}
 .portal-page-content [class*="backdrop-blur"],.music-dock-mini-button,.music-dock-panel{backdrop-filter:none;-webkit-backdrop-filter:none}
 .shadow-card{box-shadow:0 1px 3px rgba(14,42,74,.08)}
@@ -2430,17 +2117,10 @@ html[data-portal-motion="reduced"] .holiday-bg-tree,html[data-portal-motion="red
 
 /* Per-tab background response restored (Ian 2026-12-26): one fixed
    translucent themed layer under the holiday background (z70), above page
-   surface; CSS-variable swap + opacity/transform pulse only — no blur,
-   no filter, no re-render, so tabs/scrolling stay fast on phones. */
-.tab-bg-layer{position:fixed;inset:0;z-index:65;pointer-events:none;opacity:1;background:
- radial-gradient(ellipse at 12% 8%,color-mix(in srgb,var(--portal-beam-a,#19c4e7) 26%,transparent),transparent 46%),
- radial-gradient(ellipse at 88% 16%,color-mix(in srgb,var(--portal-beam-b,#cf4fd2) 22%,transparent),transparent 44%),
- radial-gradient(ellipse at 50% 96%,color-mix(in srgb,var(--portal-beam-c,#416ce5) 20%,transparent),transparent 50%),
- linear-gradient(140deg,color-mix(in srgb,var(--portal-beam-a,#19c4e7) 10%,transparent),transparent 45%,color-mix(in srgb,var(--portal-beam-b,#cf4fd2) 10%,transparent))}
-.tab-bg-layer::after{content:var(--tab-bg-motif,"🏫");position:absolute;right:2vw;bottom:4vh;font-size:clamp(5rem,16vw,11rem);line-height:1;opacity:.08}
+   surface;
 .tab-bg-pressed{outline:3px solid var(--portal-beam-c,#416ce5)!important;outline-offset:2px}
-@media print{.tab-bg-layer{display:none!important}}
-@media (prefers-reduced-motion:reduce){.tab-bg-layer{animation:none!important;transition:none!important}}
+@media print{}
+@media (prefers-reduced-motion:reduce){}
 
 /* Instant phone tab response (Ian 2026-12-26 09:14 screenshot): drawer stayed
    open over a blank "Opening…" and the related background was barely
@@ -2450,177 +2130,39 @@ html[data-portal-motion="reduced"] .holiday-bg-tree,html[data-portal-motion="red
    Transform/opacity only, no blur/filter — phone-light. */
 .portal-nav-item:active,.portal-nav-item.tab-bg-pressed{background:linear-gradient(90deg,rgba(201,162,39,.55),rgba(201,162,39,.18))!important;outline:3px solid #f4ca72!important;outline-offset:-3px}
 .tab-bg-pressed{outline:3px solid #f4ca72!important;outline-offset:2px}
-.tab-bg-layer{background:
- radial-gradient(ellipse at 0% 0%,color-mix(in srgb,var(--portal-beam-a,#19c4e7) 48%,transparent),transparent 52%),
- radial-gradient(ellipse at 100% 6%,color-mix(in srgb,var(--portal-beam-b,#cf4fd2) 42%,transparent),transparent 50%),
- radial-gradient(ellipse at 50% 108%,color-mix(in srgb,var(--portal-beam-c,#416ce5) 40%,transparent),transparent 55%),
- linear-gradient(140deg,color-mix(in srgb,var(--portal-beam-a,#19c4e7) 18%,transparent),transparent 42%,transparent 62%,color-mix(in srgb,var(--portal-beam-b,#cf4fd2) 18%,transparent))}
-.tab-bg-layer::before{content:"";position:absolute;inset:0;opacity:.14;background:
- repeating-linear-gradient(0deg,color-mix(in srgb,var(--portal-beam-b,#cf4fd2) 55%,transparent) 0 1px,transparent 1px 44px),
- repeating-linear-gradient(90deg,color-mix(in srgb,var(--portal-beam-a,#19c4e7) 55%,transparent) 0 1px,transparent 1px 44px)}
-.tab-bg-layer::after{opacity:.2;right:1vw;bottom:2vh}
-.tab-skeleton{position:relative;border-radius:1rem;padding:1rem;overflow:hidden;background:
- radial-gradient(ellipse at 0% 0%,color-mix(in srgb,var(--portal-beam-a,#19c4e7) 55%,transparent),transparent 60%),
- radial-gradient(ellipse at 100% 0%,color-mix(in srgb,var(--portal-beam-b,#cf4fd2) 50%,transparent),transparent 60%),
- linear-gradient(150deg,color-mix(in srgb,var(--portal-beam-a,#19c4e7) 22%,#fff),color-mix(in srgb,var(--portal-beam-c,#416ce5) 20%,#fff))}
-.tab-skeleton::before{content:"";position:absolute;inset:0;opacity:.16;background:
- repeating-linear-gradient(0deg,color-mix(in srgb,var(--portal-beam-b,#cf4fd2) 60%,transparent) 0 1px,transparent 1px 40px),
- repeating-linear-gradient(90deg,color-mix(in srgb,var(--portal-beam-a,#19c4e7) 60%,transparent) 0 1px,transparent 1px 40px)}
-.tab-skeleton-instant{position:fixed;inset:64px 12px auto 12px;z-index:45;pointer-events:none;box-shadow:0 18px 44px rgba(14,42,74,.28)}
-.tab-skeleton-head{position:relative;display:flex;gap:.9rem;align-items:center}
-.tab-skeleton-motif{font-size:2.6rem;line-height:1}
-.tab-skeleton-head h2{font-size:1.5rem;font-weight:800;color:#0e2a4a;line-height:1.15}
-.tab-skeleton-head p{font-size:.9rem;color:#33475e}
-.tab-skeleton-filters{position:relative;display:flex;gap:.6rem;margin-top:1rem}
-.tab-skeleton-filters span{height:2.6rem;flex:1;border-radius:.6rem;background:rgba(255,255,255,.72);border:1px solid color-mix(in srgb,var(--portal-beam-b,#cf4fd2) 45%,transparent)}
-.tab-skeleton-rows{position:relative;display:grid;gap:.55rem;margin-top:.8rem}
-.tab-skeleton-rows span{height:2.4rem;border-radius:.55rem;background:rgba(255,255,255,.66);border-left:6px solid var(--portal-beam-a,#19c4e7);animation:tab-skeleton-pulse 1.1s ease-in-out infinite alternate}
-.tab-skeleton-rows span:nth-child(2n){border-left-color:var(--portal-beam-b,#cf4fd2)}
-.tab-skeleton-rows span:nth-child(3n){border-left-color:var(--portal-beam-c,#416ce5)}
-@keyframes tab-skeleton-pulse{from{opacity:.55}to{opacity:1}}
-@media (prefers-reduced-motion:reduce){.tab-skeleton-rows span{animation:none}}
-html[data-portal-motion="reduced"] .tab-skeleton-rows span{animation:none}
+@media (prefers-reduced-motion:reduce){}
 /* Holiday headline must not wash out tab content on phones. */
 @media (max-width:640px){
-.holiday-bg-flow-row{opacity:.09}
-.holiday-bg-flow-row-sub{opacity:.07}
-.holiday-bg-corner{font-size:40px;opacity:.18;bottom:96px}
-.tab-skeleton{padding:.85rem}
-.tab-skeleton-head h2{font-size:1.3rem}
 }
-@media print{.tab-skeleton-instant{display:none!important}}
 /* Timetable/Documents were faint/plain vs other tabs (Ian 2026-12-26 live
    check): muted teal / slate-grey themes washed out under the holiday
    layer. Vivid clock/calendar + folder themes (tab-background.ts) with a
    stronger edge gradient, denser related grid and a large dual motif.
-   Edges strong, centre clear for text; transform/opacity only, no blur. */
-html[data-tab-background="timetable"] .tab-bg-layer,html[data-tab-background="documents"] .tab-bg-layer{background:
- radial-gradient(ellipse at 0% 0%,color-mix(in srgb,var(--portal-beam-a,#19c4e7) 62%,transparent),transparent 54%),
- radial-gradient(ellipse at 100% 6%,color-mix(in srgb,var(--portal-beam-b,#cf4fd2) 56%,transparent),transparent 52%),
- radial-gradient(ellipse at 50% 108%,color-mix(in srgb,var(--portal-beam-c,#416ce5) 52%,transparent),transparent 56%),
- linear-gradient(140deg,color-mix(in srgb,var(--portal-beam-a,#19c4e7) 24%,transparent),transparent 42%,transparent 60%,color-mix(in srgb,var(--portal-beam-b,#cf4fd2) 24%,transparent))}
-html[data-tab-background="timetable"] .tab-bg-layer::before,html[data-tab-background="documents"] .tab-bg-layer::before{opacity:.22}
-html[data-tab-background="timetable"] .tab-bg-layer::after,html[data-tab-background="documents"] .tab-bg-layer::after{opacity:.34;font-size:clamp(4.5rem,13vw,9rem);right:1vw;bottom:3vh}
-@media print{html[data-tab-background="timetable"] .tab-bg-layer,html[data-tab-background="documents"] .tab-bg-layer{display:none!important}}
+   Edges strong, centre clear for text;
+@media print{}
 
 /* Tab-related auto-response scene (Ian 2026-12-26 clarified): NOT the
    holiday splash copied onto every tab — each tab gets its OWN related
    motif/headline/pattern/colours (tab-background.ts) at first-open
    strength: garland strip, large horizontal headline rows flowing
    downwards, big corner motif, strong related gradient. Centre stays
-   clear so text is readable; edges/top/bottom carry the scene.
-   Phone-light: static gradients, transform/opacity animation only,
-   no blur/filter/particles, paused on scroll/hidden, reduced-motion
-   static, print-hidden. Holiday layer (z70) remains subtle above. */
-.tab-bg-layer{overflow:hidden}
-.tab-bg-layer::before,.tab-bg-layer::after{content:none}
-.tab-bg-layer{background:
- radial-gradient(ellipse at 0% 0%,color-mix(in srgb,var(--portal-beam-a,#19c4e7) 68%,transparent),transparent 54%),
- radial-gradient(ellipse at 100% 0%,color-mix(in srgb,var(--portal-beam-b,#cf4fd2) 62%,transparent),transparent 52%),
- radial-gradient(ellipse at 50% 112%,color-mix(in srgb,var(--portal-beam-c,#416ce5) 58%,transparent),transparent 56%),
- linear-gradient(180deg,color-mix(in srgb,var(--portal-beam-a,#19c4e7) 34%,transparent),transparent 22%,transparent 78%,color-mix(in srgb,var(--portal-beam-b,#cf4fd2) 30%,transparent)),
- linear-gradient(140deg,color-mix(in srgb,var(--portal-beam-a,#19c4e7) 20%,transparent),transparent 42%,transparent 60%,color-mix(in srgb,var(--portal-beam-b,#cf4fd2) 20%,transparent))}
-.tab-bg-garland{position:absolute;top:0;left:0;right:0;height:16px;opacity:.95;background:
- radial-gradient(circle at 8px 7px,var(--portal-beam-c,#416ce5) 0 4px,transparent 5px),
- radial-gradient(circle at 26px 10px,var(--portal-beam-a,#19c4e7) 0 4px,transparent 5px),
- radial-gradient(circle at 44px 7px,var(--portal-beam-b,#cf4fd2) 0 4px,transparent 5px);
- background-size:54px 16px;background-repeat:repeat-x}
-.tab-bg-pattern{position:absolute;inset:0;opacity:.17}
-html[data-tab-pattern="grid"] .tab-bg-pattern,html[data-tab-pattern="list"] .tab-bg-pattern,html[data-tab-pattern="calendar"] .tab-bg-pattern{background:
- repeating-linear-gradient(0deg,color-mix(in srgb,var(--portal-beam-b,#cf4fd2) 70%,transparent) 0 1px,transparent 1px 40px),
- repeating-linear-gradient(90deg,color-mix(in srgb,var(--portal-beam-a,#19c4e7) 70%,transparent) 0 1px,transparent 1px 40px)}
-html[data-tab-pattern="chart"] .tab-bg-pattern,html[data-tab-pattern="growth"] .tab-bg-pattern{opacity:.2;background:
- linear-gradient(115deg,transparent 46%,color-mix(in srgb,var(--portal-beam-a,#19c4e7) 75%,transparent) 47%,transparent 49%),
- repeating-linear-gradient(90deg,color-mix(in srgb,var(--portal-beam-b,#cf4fd2) 55%,transparent) 0 26px,transparent 26px 64px);
- background-size:100% 100%,100% 46%;background-position:0 0,0 100%;background-repeat:no-repeat}
-html[data-tab-pattern="clock"] .tab-bg-pattern,html[data-tab-pattern="rings"] .tab-bg-pattern,html[data-tab-pattern="target"] .tab-bg-pattern,html[data-tab-pattern="eye"] .tab-bg-pattern{background:
- repeating-radial-gradient(circle at 86% 82%,transparent 0 34px,color-mix(in srgb,var(--portal-beam-a,#19c4e7) 65%,transparent) 35px 37px,transparent 38px 72px),
- repeating-radial-gradient(circle at 8% 12%,transparent 0 26px,color-mix(in srgb,var(--portal-beam-b,#cf4fd2) 55%,transparent) 27px 29px,transparent 30px 56px)}
-html[data-tab-pattern="certificate"] .tab-bg-pattern,html[data-tab-pattern="school"] .tab-bg-pattern{background:
- repeating-conic-gradient(from 0deg at 50% -12%,color-mix(in srgb,var(--portal-beam-c,#416ce5) 60%,transparent) 0deg 4deg,transparent 5deg 18deg)}
-html[data-tab-pattern="people"] .tab-bg-pattern,html[data-tab-pattern="chat"] .tab-bg-pattern{opacity:.22;background:
- radial-gradient(circle at 12% 18%,color-mix(in srgb,var(--portal-beam-a,#19c4e7) 80%,transparent) 0 22px,transparent 23px),
- radial-gradient(circle at 88% 24%,color-mix(in srgb,var(--portal-beam-b,#cf4fd2) 75%,transparent) 0 28px,transparent 29px),
- radial-gradient(circle at 16% 86%,color-mix(in srgb,var(--portal-beam-c,#416ce5) 80%,transparent) 0 26px,transparent 27px),
- radial-gradient(circle at 90% 88%,color-mix(in srgb,var(--portal-beam-a,#19c4e7) 70%,transparent) 0 20px,transparent 21px)}
-html[data-tab-pattern="envelope"] .tab-bg-pattern,html[data-tab-pattern="newspaper"] .tab-bg-pattern,html[data-tab-pattern="book"] .tab-bg-pattern,html[data-tab-pattern="folder"] .tab-bg-pattern{background:
- repeating-linear-gradient(0deg,color-mix(in srgb,var(--portal-beam-b,#cf4fd2) 60%,transparent) 0 2px,transparent 2px 34px),
- linear-gradient(32deg,transparent 48%,color-mix(in srgb,var(--portal-beam-a,#19c4e7) 70%,transparent) 49%,transparent 51%),
- linear-gradient(-32deg,transparent 48%,color-mix(in srgb,var(--portal-beam-c,#416ce5) 70%,transparent) 49%,transparent 51%)}
-html[data-tab-pattern="gear"] .tab-bg-pattern{background:
- repeating-conic-gradient(from 0deg at 88% 84%,color-mix(in srgb,var(--portal-beam-a,#19c4e7) 70%,transparent) 0deg 10deg,transparent 11deg 30deg),
- repeating-conic-gradient(from 15deg at 8% 14%,color-mix(in srgb,var(--portal-beam-b,#cf4fd2) 60%,transparent) 0deg 10deg,transparent 11deg 30deg);
- -webkit-mask-image:radial-gradient(circle at 88% 84%,#000 0 130px,transparent 190px),radial-gradient(circle at 8% 14%,#000 0 100px,transparent 150px);
- mask-image:radial-gradient(circle at 88% 84%,#000 0 130px,transparent 190px),radial-gradient(circle at 8% 14%,#000 0 100px,transparent 150px)}
-html[data-tab-pattern="bell"] .tab-bg-pattern,html[data-tab-pattern="phone"] .tab-bg-pattern,html[data-tab-pattern="link"] .tab-bg-pattern{background:
- repeating-radial-gradient(ellipse at 50% -8%,transparent 0 44px,color-mix(in srgb,var(--portal-beam-a,#19c4e7) 65%,transparent) 45px 47px,transparent 48px 92px)}
-html[data-tab-pattern="download"] .tab-bg-pattern{background:
- repeating-linear-gradient(180deg,color-mix(in srgb,var(--portal-beam-a,#19c4e7) 65%,transparent) 0 3px,transparent 3px 46px),
- linear-gradient(115deg,transparent 47%,color-mix(in srgb,var(--portal-beam-b,#cf4fd2) 70%,transparent) 48%,transparent 50%)}
-html[data-tab-pattern="print"] .tab-bg-pattern,html[data-tab-pattern="check"] .tab-bg-pattern,html[data-tab-pattern="puzzle"] .tab-bg-pattern,html[data-tab-pattern="palette"] .tab-bg-pattern{background:
- repeating-linear-gradient(45deg,color-mix(in srgb,var(--portal-beam-a,#19c4e7) 55%,transparent) 0 2px,transparent 2px 42px),
- repeating-linear-gradient(-45deg,color-mix(in srgb,var(--portal-beam-b,#cf4fd2) 50%,transparent) 0 2px,transparent 2px 42px)}
-.tab-bg-flow{position:absolute;inset:0;overflow:hidden}
-.tab-bg-flow-row{position:absolute;top:0;left:50%;white-space:nowrap;text-transform:uppercase;font-weight:900;letter-spacing:.05em;line-height:1.1;
- font-size:clamp(2.6rem,7vw,5.2rem);opacity:.3;color:transparent;
- background:linear-gradient(90deg,var(--portal-beam-a,#19c4e7),var(--portal-beam-b,#cf4fd2),var(--portal-beam-c,#416ce5),var(--portal-beam-a,#19c4e7));
- -webkit-background-clip:text;background-clip:text;
- animation:tab-bg-flow-down 40s linear infinite alternate;will-change:transform}
-.tab-bg-flow-row-sub{font-size:clamp(1.7rem,4.6vw,3.2rem);opacity:.22;letter-spacing:.1em;animation-duration:54s;animation-delay:-27s}
+   clear so text is readable;
 @keyframes tab-bg-flow-down{from{transform:translate3d(-50%,-16vh,0)}to{transform:translate3d(-50%,104vh,0)}}
-.tab-bg-motif{position:absolute;right:1vw;bottom:2vh;font-size:clamp(6rem,17vw,12rem);line-height:1;opacity:.36}
-.tab-bg-paused .tab-bg-flow-row{animation-play-state:paused}
-.tab-skeleton-banner{position:relative;margin:-1rem -1rem .9rem;padding:.55rem 1rem;font-weight:900;letter-spacing:.06em;text-transform:uppercase;
- color:#fff;font-size:clamp(1.05rem,4.5vw,1.6rem);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
- background:linear-gradient(90deg,var(--portal-beam-a,#19c4e7),var(--portal-beam-b,#cf4fd2),var(--portal-beam-c,#416ce5))}
-.tab-skeleton-instant{z-index:67}
 @media (max-width:640px){
-.tab-bg-flow-row{font-size:clamp(2.1rem,10.5vw,3rem);opacity:.28}
-.tab-bg-flow-row-sub{font-size:clamp(1.4rem,7vw,2rem);opacity:.2}
-.tab-bg-motif{font-size:clamp(5rem,24vw,7.5rem);opacity:.34;bottom:5vh}
-.tab-bg-garland{height:13px;background-size:44px 13px}
-.tab-bg-pattern{opacity:.15}
-.tab-skeleton-banner{margin:-.85rem -.85rem .8rem}
 }
 @media (prefers-reduced-motion:reduce){
-.tab-bg-flow-row{animation:none;transform:translate3d(-50%,14vh,0)}
-.tab-bg-flow-row-sub{transform:translate3d(-50%,62vh,0)}
 }
-html[data-portal-motion="reduced"] .tab-bg-flow-row{animation:none;transform:translate3d(-50%,14vh,0)}
-html[data-portal-motion="reduced"] .tab-bg-flow-row-sub{transform:translate3d(-50%,62vh,0)}
-@media print{.tab-bg-layer,.tab-skeleton-instant{display:none!important}}
+@media print{}
 
 /* Text visibility over colour (Ian 2026-12-26): colour was blocking letters.
    Root cause: tab layer z65 + holiday layer z70 sat ABOVE cards/drawer.
    Now both scenes sit BEHIND content (z0/z1), content/header above (z2),
    drawer z50 untouched. Related scene stays strong at edges/headline;
-   centre is light/clear, cards opaque, text dark high-contrast. */
-.tab-bg-layer{z-index:0}
-.holiday-bg{z-index:1}
 .portal-page-content{position:relative;z-index:2}
-.tab-bg-layer{background:
- radial-gradient(ellipse 72% 62% at 50% 46%,rgba(246,242,233,.94),rgba(246,242,233,.55) 58%,transparent 78%),
- radial-gradient(ellipse at 0% 0%,color-mix(in srgb,var(--portal-beam-a,#19c4e7) 68%,transparent),transparent 54%),
- radial-gradient(ellipse at 100% 0%,color-mix(in srgb,var(--portal-beam-b,#cf4fd2) 62%,transparent),transparent 52%),
- radial-gradient(ellipse at 50% 112%,color-mix(in srgb,var(--portal-beam-c,#416ce5) 58%,transparent),transparent 56%),
- linear-gradient(180deg,color-mix(in srgb,var(--portal-beam-a,#19c4e7) 34%,transparent),transparent 22%,transparent 78%,color-mix(in srgb,var(--portal-beam-b,#cf4fd2) 30%,transparent))}
-.tab-bg-pattern{opacity:.09}
-.tab-bg-flow-row{opacity:.18}
-.tab-bg-flow-row-sub{opacity:.13}
-.tab-bg-motif{opacity:.22}
-.holiday-bg-flow-row{opacity:.1}
-.holiday-bg-flow-row-sub{opacity:.08}
-.holiday-bg-corner{opacity:.18}
 .portal-page-content :is(article,section,div,form)[class~="bg-card"]{background-color:#fffdf8;color:#1c1915}
 .portal-page-content .text-muted{color:#4f463c}
 .portal-page-content :is(p,li,td,th,label,span){text-shadow:none}
 @media (max-width:640px){
-.tab-bg-flow-row{opacity:.16}
-.tab-bg-flow-row-sub{opacity:.11}
-.tab-bg-motif{opacity:.18}
-.tab-bg-pattern{opacity:.07}
-.holiday-bg-flow-row{opacity:.07}
-.holiday-bg-flow-row-sub{opacity:.05}
 .portal-page-content{padding-bottom:5.5rem}
 }
 
@@ -2630,36 +2172,11 @@ html[data-portal-motion="reduced"] .tab-bg-flow-row-sub{transform:translate3d(-5
    visible. Now root transparent, scene saturated full-screen, header
    tinted related, cards opaque for letters, and a guaranteed-visible
    related headline band under the header answers every tap. */
-html[data-tab-background] .portal-animated-background{background:transparent}
-html[data-tab-background] body{background:transparent}
-.tab-bg-layer{background:
- radial-gradient(ellipse 78% 58% at 50% 44%,rgba(246,242,233,.62),rgba(246,242,233,.28) 55%,transparent 76%),
- radial-gradient(ellipse at 0% 0%,color-mix(in srgb,var(--portal-beam-a,#19c4e7) 82%,transparent),transparent 58%),
- radial-gradient(ellipse at 100% 0%,color-mix(in srgb,var(--portal-beam-b,#cf4fd2) 76%,transparent),transparent 56%),
- radial-gradient(ellipse at 0% 100%,color-mix(in srgb,var(--portal-beam-c,#416ce5) 72%,transparent),transparent 58%),
- radial-gradient(ellipse at 100% 108%,color-mix(in srgb,var(--portal-beam-a,#19c4e7) 66%,transparent),transparent 58%),
- linear-gradient(180deg,color-mix(in srgb,var(--portal-beam-a,#19c4e7) 42%,transparent),transparent 24%,transparent 74%,color-mix(in srgb,var(--portal-beam-b,#cf4fd2) 38%,transparent)),
- linear-gradient(140deg,color-mix(in srgb,var(--portal-beam-a,#19c4e7) 26%,transparent),transparent 44%,transparent 58%,color-mix(in srgb,var(--portal-beam-b,#cf4fd2) 26%,transparent))}
-.tab-bg-pattern{opacity:.16}
-.tab-bg-flow-row{opacity:.3}
-.tab-bg-flow-row-sub{opacity:.22}
-.tab-bg-motif{opacity:.34}
-.tab-bg-band{position:absolute;top:4.6rem;left:50%;transform:translate(-50%,0);max-width:94vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
- padding:.42rem 1.1rem;border-radius:999px;color:#fff;font-weight:900;letter-spacing:.07em;text-transform:uppercase;
- font-size:clamp(.92rem,4.2vw,1.35rem);line-height:1.15;border:2px solid rgba(255,255,255,.75);
- background:linear-gradient(90deg,var(--portal-beam-a,#19c4e7),var(--portal-beam-b,#cf4fd2),var(--portal-beam-c,#416ce5));
- box-shadow:0 10px 28px rgba(14,42,74,.35);text-shadow:0 1px 3px rgba(0,0,0,.45)}
-html[data-tab-background] .portal-page-content{padding-top:3.4rem}
 html[data-tab-background] header{position:relative;z-index:3;background:linear-gradient(90deg,color-mix(in srgb,var(--portal-beam-a,#19c4e7) 26%,#fffdf8),color-mix(in srgb,var(--portal-beam-b,#cf4fd2) 22%,#fffdf8),color-mix(in srgb,var(--portal-beam-c,#416ce5) 26%,#fffdf8))}
 .portal-page-content :is(article,section,div,form)[class~="bg-card"]{background-color:rgba(255,253,248,.97)}
 @media (max-width:640px){
-.tab-bg-flow-row{opacity:.28}
-.tab-bg-flow-row-sub{opacity:.2}
-.tab-bg-motif{opacity:.32}
-.tab-bg-pattern{opacity:.14}
-.tab-bg-band{top:4.35rem}
 }
-@media print{.tab-bg-band{display:none!important}}
+@media print{}
 
 /* Full-screen auto-response splash (Ian screenshot 2026-12-27): dark
    aurora/ribbons/stars + MKJ + logo ring + progress, exact welcome colours, related
@@ -2747,41 +2264,24 @@ html[data-portal-motion="reduced"] .activity-splash-track span{animation:none;wi
 @keyframes splash-card-rise{from{opacity:0;transform:translate3d(0,16px,0) scale(.985)}to{opacity:1;transform:none}}
 /* Motion only while shown / visible: no battery or paint when hidden. */
 .activity-splash:not(.activity-splash-show) *,.activity-splash-paused *{animation-play-state:paused!important}
-/* Persistent tab background: moving orbitals + twinkling garland +
-   floating motif behind opaque cards (letters clear), paused on
-   scroll/hidden via .tab-bg-paused. */
-.tab-bg-orbital{width:.85rem;opacity:.5}
-.tab-bg-orbital:nth-child(3n+1){color:var(--portal-beam-a,#19c4e7)}
-.tab-bg-orbital:nth-child(3n+2){color:var(--portal-beam-b,#cf4fd2)}
-.tab-bg-orbital:nth-child(3n){color:var(--portal-beam-c,#416ce5)}
-.tab-bg-garland{animation:splash-garland-twinkle 1.8s ease-in-out infinite alternate}
 @keyframes splash-garland-twinkle{from{opacity:.55;transform:translateY(0)}to{opacity:1;transform:translateY(2px)}}
-.tab-bg-motif{animation:splash-motif-float 5s ease-in-out infinite alternate}
-.tab-bg-paused .tab-bg-orbital,.tab-bg-paused .tab-bg-garland,.tab-bg-paused .tab-bg-motif{animation-play-state:paused}
 /* Holiday moving objects back on phones, phone-safe: garland twinkle,
    4 falling particles, tree sway (transform/opacity only, behind
    content z1, paused class already exists). */
 @media (max-width:640px){
 .activity-splash-orbital:nth-child(n+10){display:none}
-.tab-bg-orbital:nth-child(n+7){display:none}
 .activity-splash-ribbons span:nth-child(4){display:none}
 .activity-splash-title{text-shadow:0 2px 10px rgba(0,0,0,.6)}
-.holiday-bg-garland{display:flex}
-.holiday-bg-particle{animation:holiday-fall linear infinite}
-.holiday-bg-particle:nth-of-type(n+5){display:none}
-.holiday-bg-tree-svg{animation:holiday-tree-sway 2.6s ease-in-out infinite alternate}
 }
 @media (prefers-reduced-motion:reduce){
 .activity-splash-aurora,.activity-splash-ribbons span,.activity-splash-atom::before,.activity-splash-atom::after,
 .activity-splash-stars,.activity-splash-dust,.activity-splash-orbital,.activity-splash-comets span,
 .activity-splash-ring::before,.activity-splash-mkj,.activity-splash-motif,.activity-splash-card,
-.tab-bg-orbital,.tab-bg-garland,.tab-bg-motif{animation:none!important}
 .activity-splash-comets{display:none}
 }
 html[data-portal-motion="reduced"] .activity-splash-aurora,html[data-portal-motion="reduced"] .activity-splash-ribbons span,
 html[data-portal-motion="reduced"] .activity-splash-stars,html[data-portal-motion="reduced"] .activity-splash-orbital,
 html[data-portal-motion="reduced"] .activity-splash-ring::before,html[data-portal-motion="reduced"] .activity-splash-motif,
-html[data-portal-motion="reduced"] .tab-bg-orbital,html[data-portal-motion="reduced"] .tab-bg-motif{animation:none!important}
 @media print{.activity-splash,.tab-bg-orbitals{display:none!important}}
 
 /* EXACT WELCOME MOTION on tabs (Ian 2026-12-27): splash reuses
@@ -2808,6 +2308,9 @@ html[data-portal-motion="reduced"] .activity-splash .portal-loading-object{anima
 
 html.activity-splash-active .portal-background-scene,html.activity-splash-active .tab-bg-layer *,html.activity-splash-active .holiday-background *,html.activity-splash-active .portal-nature-video{animation-play-state:paused!important}
 @media (max-width:640px){.activity-splash .portal-loading-object-opening-extra{display:none}.activity-splash .portal-loading-mote:nth-child(n+4){display:none}.activity-splash .portal-loading-comet:nth-child(3){display:none}}
-
-.tab-bg-layer,.holiday-background,.portal-background-scene,.portal-nature-scene{display:none!important}
 .portal-animated-background{background:var(--paper,#fffdf8)}
+/* Force-clean (Ian 2026-12-27): NO persistent background behind content.
+   Rays/circle/grid source rules deleted above; this guard also neutralises
+   legacy layer markup if an old cached bundle still creates it. Splash only. */
+.portal-animated-background,.portal-page-content{background:var(--paper,#fffdf8)!important;background-image:none!important;animation:none!important}
+html body .portal-page-content::before,html body .portal-page-content::after,html body .tab-bg-layer,html body .holiday-bg,html body .holiday-background,html body .portal-background-scene,html body .portal-background-scene[data-active="true"],html body .portal-nature-scene,html body .portal-nature-scene[data-active="true"]{display:none!important;content:none!important;background:none!important;opacity:0!important}
