@@ -92,7 +92,7 @@ test("force-clean: no persistent rays/circle/grid behind content (Ian 2026-12-27
   assert.ok(!css.includes("repeating-conic-gradient"), "no conic rays anywhere");
   assert.ok(!/\.portal-page-content::after \{ background-image:/.test(css), "no per-section ::after scene");
   assert.ok(!css.includes(".tab-bg-pattern{"), "no tab pattern layer");
-  assert.ok(!css.includes(".holiday-bg-flow-row{"), "no holiday headline layer");
+  assert.ok(css.includes(".holiday-bg-flow-row{"), "auto wishes headline restored (Ian later same day)");
   assert.ok(css.includes("Force-clean (Ian 2026-12-27)"), "guard present");
   assert.ok(css.includes('html body .portal-background-scene[data-active="true"]'), "guard beats active scene");
   const ts = await readFile(new URL("./tab-background.ts", import.meta.url), "utf8");
@@ -115,7 +115,7 @@ test("colour never blocks letters: clean paper content", async () => {
 test("service worker cannot pin phone to old bundle", async () => {
   const { readFile } = await import("node:fs/promises");
   const sw = await readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
-  assert.ok(sw.includes("v9-logo-full-20261227"), "cache version bumped");
+  assert.ok(sw.includes("v10-wishes-bg-20261227"), "cache version bumped");
   const reg = await readFile(new URL("../pwa-offline.ts", import.meta.url), "utf8");
   for (const n of ['updateViaCache: "none"', "registration.update()", "controllerchange"])
     assert.ok(reg.includes(n), n);
@@ -138,7 +138,7 @@ test("full-screen splash: opening/saving/downloading/printing related, distinct"
   const css = await (await import("node:fs/promises")).readFile(new URL("../../styles.css", import.meta.url), "utf8");
   for (const n of [".activity-splash{", ".activity-splash-ring", ".activity-splash-track", "pointer-events:none", "@media print{.activity-splash"]) assert.ok(css.includes(n), n);
   const sw = await (await import("node:fs/promises")).readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
-  assert.ok(sw.includes("v9-logo-full-20261227"), "SW bump so phone gets it");
+  assert.ok(sw.includes("v10-wishes-bg-20261227"), "SW bump so phone gets it");
 });
 
 test("moving objects restored, not a static photo (Ian 2026-12-27)", async () => {
@@ -152,7 +152,7 @@ test("moving objects restored, not a static photo (Ian 2026-12-27)", async () =>
     "prefers-reduced-motion:reduce"])
     assert.ok(css.includes(n), n);
   const sw = await readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
-  assert.ok(sw.includes("v9-logo-full-20261227"));
+  assert.ok(sw.includes("v10-wishes-bg-20261227"));
 });
 
 test("exact welcome motion + seconds control (Ian 2026-12-27)", async () => {
@@ -202,5 +202,20 @@ test("centre logo full circular rotating, no square card (Ian 2026-12-27)", asyn
   assert.ok(css.includes("clip-path:circle(50% at 50% 50%)"), "hard circle clip");
   assert.ok(css.includes("border-radius:50%!important"), "full round disc");
   const sw = await readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
-  assert.ok(sw.includes("v9-logo-full-20261227"), "SW v9 force update");
+  assert.ok(sw.includes("v10-wishes-bg-20261227"), "SW v10 force update");
+});
+
+test("auto holiday wishes display restored, no rays (Ian 2026-12-27)", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const root = await readFile(new URL("../../routes/__root.tsx", import.meta.url), "utf8");
+  assert.ok(root.includes("HolidayBackground"), "component imported");
+  assert.ok(root.includes("return ready ? <HolidayBackground /> : null"), "re-mounted after idle");
+  assert.ok(!root.includes("splash only"), "force-clean removal gone");
+  const css = await readFile(new URL("../../styles.css", import.meta.url), "utf8");
+  assert.ok(css.includes(".holiday-bg{position:fixed;inset:0;z-index:35;pointer-events:none"), "visible overlay, taps pass through");
+  assert.ok(css.includes(".holiday-bg-flow-row{"), "exact holiday headline rows");
+  assert.ok(css.includes("animation:holiday-flow-down"), "headline moving downwards");
+  assert.ok(!css.includes("repeating-conic"), "no rays");
+  const sw = await readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
+  assert.ok(sw.includes("v10-wishes-bg-20261227"), "SW v10 force update");
 });
