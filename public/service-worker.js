@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "mukuyu-static-shell-";
-const CACHE_NAME = `${CACHE_PREFIX}v7-speed-20261227`;
+const CACHE_NAME = `${CACHE_PREFIX}v8-force-clean-20261227`;
 const OFFLINE_URL = "/offline.html";
 const MAX_STATIC_ASSETS = 80;
 const STATIC_ASSET_PATH = /^\/assets\/[A-Za-z0-9._-]+\.(?:m?js|css|woff2?|ttf|otf)$/i;
@@ -67,10 +67,14 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys()
       .then((keys) => Promise.all(keys
-        .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+        .filter((key) => key !== CACHE_NAME && (key.startsWith(CACHE_PREFIX) || key.startsWith("mukuyu")))
         .map((key) => caches.delete(key))))
       .then(() => self.clients.claim()),
   );
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") void self.skipWaiting();
 });
 
 self.addEventListener("fetch", (event) => {

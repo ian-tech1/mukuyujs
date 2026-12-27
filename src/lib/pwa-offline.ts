@@ -5,10 +5,18 @@ export async function registerOfflineServiceWorker(): Promise<boolean> {
     // updateViaCache:"none" + explicit update(): phones must never stay
     // pinned to an old bundle (Ian 2026-12-27 "NOT FIXED" — tab background
     // merged but his Chrome/PWA kept serving the previous build).
-    const registration = await navigator.serviceWorker.register("/service-worker.js", {
+    const registration = await navigator.serviceWorker.register("/service-worker.js?v=8-force-clean-20261227", {
       scope: "/", updateViaCache: "none",
     });
-    const check = () => { void registration.update().catch(() => {}); };
+    const activateWaiting = () => registration.waiting?.postMessage({ type: "SKIP_WAITING" });
+    activateWaiting();
+    registration.addEventListener("updatefound", () => {
+      const worker = registration.installing;
+      worker?.addEventListener("statechange", () => {
+        if (worker.state === "installed" && navigator.serviceWorker.controller) activateWaiting();
+      });
+    });
+    const check = () => { void registration.update().then(activateWaiting).catch(() => {}); };
     check();
     window.addEventListener("focus", check);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
@@ -16,8 +24,8 @@ export async function registerOfflineServiceWorker(): Promise<boolean> {
     navigator.serviceWorker.addEventListener("controllerchange", () => {
       if (reloading) return;
       try {
-        if (sessionStorage.getItem("mukuyu-sw-reloaded")) return;
-        sessionStorage.setItem("mukuyu-sw-reloaded", "1");
+        if (sessionStorage.getItem("mukuyu-sw-reloaded-v8-force-clean-20261227")) return;
+        sessionStorage.setItem("mukuyu-sw-reloaded-v8-force-clean-20261227", "1");
       } catch { /* private mode: still reload once via flag */ }
       reloading = true;
       window.location.reload();

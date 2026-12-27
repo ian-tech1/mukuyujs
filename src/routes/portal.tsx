@@ -119,49 +119,11 @@ const ACTIVITY_NOTES: Record<string, string> = {
 // tab chunk can take seconds; the tap must still answer in <100ms with the
 // drawer closed, the selected tab's header/skeleton and its strong related
 // background — never a blank "Opening…" over a still-open drawer.
-function TabSkeleton({ viewKey }: { viewKey: string }) {
-  const theme = resolveTabBackground(viewKey);
-  return (
-    <div className="tab-skeleton" role="status" aria-live="polite" aria-label={`Opening ${LABELS[viewKey] ?? viewKey}`}>
-      <div className="tab-skeleton-banner" aria-hidden="true">{theme.motif} {theme.headline} {theme.motif}</div>
-      <div className="tab-skeleton-head">
-        <span className="tab-skeleton-motif" aria-hidden="true">{theme.motif}</span>
-        <div><h2>{LABELS[viewKey] ?? viewKey}</h2><p>{ACTIVITY_NOTES[viewKey] ?? "Preparing this part of the school portal."}</p></div>
-      </div>
-      <div className="tab-skeleton-filters" aria-hidden="true"><span /><span /><span /></div>
-      <div className="tab-skeleton-rows" aria-hidden="true">{Array.from({ length: 6 }, (_, i) => <span key={i} />)}</div>
-    </div>
-  );
-}
 // Imperative bridge for pointerdown -> React commit: paints the same shell
 // synchronously in the tap handler, then hands over to the React Suspense
 // skeleton (identical look) and removes itself. No network, no re-render.
 let instantShellTimer: number | null = null;
-function showInstantTabShell(viewKey: string) {
-  if (typeof document === "undefined") return;
-  const theme = resolveTabBackground(viewKey);
-  let shell = document.getElementById("mukuyu-instant-tab-shell");
-  if (!shell) {
-    shell = document.createElement("div");
-    shell.id = "mukuyu-instant-tab-shell";
-    shell.setAttribute("aria-hidden", "true");
-    document.body.appendChild(shell);
-  }
-  if (readyViews.has(viewKey)) return; // chunk ready: splash alone, no skeleton DOM/layout cost
-  shell.className = "tab-skeleton tab-skeleton-instant";
-  // Old section beam/glow colours already copied to <html> by
-  // applyTabBackground; skeleton CSS reads those vars directly.
-  if (!shell.firstChild) shell.innerHTML = `<div class="tab-skeleton-banner"></div><div class="tab-skeleton-head"><span class="tab-skeleton-motif">${theme.motif}</span><div><h2></h2><p></p></div></div><div class="tab-skeleton-filters"><span></span><span></span><span></span></div><div class="tab-skeleton-rows">${"<span></span>".repeat(6)}</div>`;
-  shell.querySelector(".tab-skeleton-banner")!.textContent = `${theme.motif} ${theme.headline} ${theme.motif}`;
-  shell.querySelector("h2")!.textContent = LABELS[viewKey] ?? viewKey;
-  shell.querySelector("p")!.textContent = ACTIVITY_NOTES[viewKey] ?? "Preparing this part of the school portal.";
-  if (instantShellTimer !== null) window.clearTimeout(instantShellTimer);
-  // Safety net only: normally removed the moment React commits the new
-  // tab (effect on `view`), handing over to the identical Suspense
-  // skeleton / loaded tab. On a very slow chunk it must not vanish at
-  // 1.5s and reveal the old tab as if the tap did nothing.
-  instantShellTimer = window.setTimeout(() => { shell?.remove(); instantShellTimer = null; }, 6000);
-}
+function showInstantTabShell(_viewKey: string) { /* removed: skeleton bars banned, splash + real content only */ }
 
 function hideInstantTabShell() {
   if (instantShellTimer !== null) { window.clearTimeout(instantShellTimer); instantShellTimer = null; }
@@ -538,12 +500,23 @@ function PortalPage() {
     void refreshCommunicationCounts().catch(() => undefined);
   }, [wsMeId, refreshCommunicationCounts]);
 
+  // Settings keep-alive (Ian 2026-12-27): mount real Settings hidden once
+  // workspace is ready so first tap shows content immediately, no skeleton.
+  useEffect(() => {
+    if (!wsMeId) return;
+    const id = window.setTimeout(() => {
+      prefetchView("settings");
+      setVisitedViews((prev) => prev.includes("settings") ? prev : [...prev, "settings"]);
+    }, 300);
+    return () => window.clearTimeout(id);
+  }, [wsMeId]);
+
   useEffect(() => {
     if (!wsMeId || connectionIsSlow()) return;
-    const warm = () => { ["marks","learners","analysis","reports","calendar","marklists","timetable","settings","mail","services","documents","textbooks","staff","notifications","newsletters","parent-feedback","students-progress","results"].forEach((item, i) => window.setTimeout(() => prefetchView(item), i * 120)); };
+    const warm = () => { ["settings","marks","learners","analysis","reports","calendar","marklists","timetable","mail","services","documents","textbooks","staff","notifications","newsletters","parent-feedback","students-progress","results"].forEach((item, i) => window.setTimeout(() => prefetchView(item), i * 25)); };
     const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
-    if (ric) { const id = ric(warm, { timeout: 4000 }); return () => (window as Window & { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback?.(id); }
-    const t = window.setTimeout(warm, 2500);
+    if (ric) { const id = ric(warm, { timeout: 1200 }); return () => (window as Window & { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback?.(id); }
+    const t = window.setTimeout(warm, 600);
     return () => window.clearTimeout(t);
   }, [wsMeId]);
 
@@ -606,7 +579,7 @@ function PortalPage() {
     if (!open || !ws) return;
     // Drawer open = intent: warm every visible tab chunk staggered so the
     // tap that follows is already downloaded even on slow phone data.
-    const timers = visibleViews(ws.me, ws.roleAccess).map((item, i) => window.setTimeout(() => prefetchView(item), i * 40));
+    const timers = visibleViews(ws.me, ws.roleAccess).map((item, i) => window.setTimeout(() => prefetchView(item), i * 15));
     return () => timers.forEach((t) => window.clearTimeout(t));
   }, [open, ws]);
 
@@ -795,8 +768,8 @@ function PortalPage() {
     setDisplaySettingsOpen(false);
     window.scrollTo(0, 0);
     setVisitedViews((prev) => {
-      const next = [...prev.filter((v) => v !== item), item];
-      return next.length > 6 ? next.slice(next.length - 6) : next;
+      // Keep-alive every visited tab: returning shows real content instantly.
+      return prev.includes(item) ? prev : [...prev, item];
     });
     setPendingView(item);
     previousViewRef.current = item;
@@ -957,25 +930,25 @@ function PortalPage() {
           <fieldset disabled={(offlineOnly || !networkOnline) && !["newsletters", "services", "parent-feedback"].includes(current)} className="relative z-[1] m-0 min-w-0 border-0 p-0">
             <legend className="sr-only">Portal records are read-only while offline</legend>
             
-            {visitedViews.includes("home") || current === "home" ? <div key="home" hidden={current !== "home"} aria-hidden={current !== "home"} style={{ display: current === "home" ? undefined : "none" }}><Suspense fallback={current === "home" ? <TabSkeleton viewKey="home" /> : null}><DashboardView {...gate} unreadNotificationCount={communicationCounts.notifications} unreadNewsletterCount={communicationCounts.newsletters} onOpenView={navigateToView} /></Suspense></div> : null}
-            {visitedViews.includes("calendar") || current === "calendar" ? <div key="calendar" hidden={current !== "calendar"} aria-hidden={current !== "calendar"} style={{ display: current === "calendar" ? undefined : "none" }}><Suspense fallback={current === "calendar" ? <TabSkeleton viewKey="calendar" /> : null}><div className="space-y-4"><HolidayCalendar schoolName={ws.profile.name} motto={ws.profile.motto} termDateOverrides={ws.termDateOverrides} /></div></Suspense></div> : null}
-            {visitedViews.includes("learners") || current === "learners" ? <div key="learners" hidden={current !== "learners"} aria-hidden={current !== "learners"} style={{ display: current === "learners" ? undefined : "none" }}><Suspense fallback={current === "learners" ? <TabSkeleton viewKey="learners" /> : null}><LearnersView {...gate} /></Suspense></div> : null}
-            {visitedViews.includes("marks") || current === "marks" ? <div key="marks" hidden={current !== "marks"} aria-hidden={current !== "marks"} style={{ display: current === "marks" ? undefined : "none" }}><Suspense fallback={current === "marks" ? <TabSkeleton viewKey="marks" /> : null}><MarksView {...gate} /></Suspense></div> : null}
-            {visitedViews.includes("analysis") || current === "analysis" ? <div key="analysis" hidden={current !== "analysis"} aria-hidden={current !== "analysis"} style={{ display: current === "analysis" ? undefined : "none" }}><Suspense fallback={current === "analysis" ? <TabSkeleton viewKey="analysis" /> : null}><AnalysisView {...gate} /></Suspense></div> : null}
-            {visitedViews.includes("reports") || current === "reports" ? <div key="reports" hidden={current !== "reports"} aria-hidden={current !== "reports"} style={{ display: current === "reports" ? undefined : "none" }}><Suspense fallback={current === "reports" ? <TabSkeleton viewKey="reports" /> : null}><ReportsView {...gate} /></Suspense></div> : null}
-            {visitedViews.includes("marklists") || current === "marklists" ? <div key="marklists" hidden={current !== "marklists"} aria-hidden={current !== "marklists"} style={{ display: current === "marklists" ? undefined : "none" }}><Suspense fallback={current === "marklists" ? <TabSkeleton viewKey="marklists" /> : null}><MarklistsView {...gate} /></Suspense></div> : null}
-            {visitedViews.includes("students-progress") || current === "students-progress" ? <div key="students-progress" hidden={current !== "students-progress"} aria-hidden={current !== "students-progress"} style={{ display: current === "students-progress" ? undefined : "none" }}><Suspense fallback={current === "students-progress" ? <TabSkeleton viewKey="students-progress" /> : null}><StudentsProgressView {...gate} /></Suspense></div> : null}
-            {visitedViews.includes("staff") || current === "staff" ? <div key="staff" hidden={current !== "staff"} aria-hidden={current !== "staff"} style={{ display: current === "staff" ? undefined : "none" }}><Suspense fallback={current === "staff" ? <TabSkeleton viewKey="staff" /> : null}><StaffView {...gate} /></Suspense></div> : null}
-            {visitedViews.includes("mail") || current === "mail" ? <div key="mail" hidden={current !== "mail"} aria-hidden={current !== "mail"} style={{ display: current === "mail" ? undefined : "none" }}><Suspense fallback={current === "mail" ? <TabSkeleton viewKey="mail" /> : null}><MailView {...gate} /></Suspense></div> : null}
-            {visitedViews.includes("notifications") || current === "notifications" ? <div key="notifications" hidden={current !== "notifications"} aria-hidden={current !== "notifications"} style={{ display: current === "notifications" ? undefined : "none" }}><Suspense fallback={current === "notifications" ? <TabSkeleton viewKey="notifications" /> : null}><CommunicationsView {...gate} section="notifications" onCountsChanged={refreshCommunicationCounts} /></Suspense></div> : null}
-            {visitedViews.includes("newsletters") || current === "newsletters" ? <div key="newsletters" hidden={current !== "newsletters"} aria-hidden={current !== "newsletters"} style={{ display: current === "newsletters" ? undefined : "none" }}><Suspense fallback={current === "newsletters" ? <TabSkeleton viewKey="newsletters" /> : null}><CommunicationsView key={`${ws.me.id}:newsletters`} {...gate} section="newsletters" onCountsChanged={refreshCommunicationCounts} /></Suspense></div> : null}
-            {visitedViews.includes("timetable") || current === "timetable" ? <div key="timetable" hidden={current !== "timetable"} aria-hidden={current !== "timetable"} style={{ display: current === "timetable" ? undefined : "none" }}><Suspense fallback={current === "timetable" ? <TabSkeleton viewKey="timetable" /> : null}><TimetableView {...gate} /></Suspense></div> : null}
-            {visitedViews.includes("services") || current === "services" ? <div key="services" hidden={current !== "services"} aria-hidden={current !== "services"} style={{ display: current === "services" ? undefined : "none" }}><Suspense fallback={current === "services" ? <TabSkeleton viewKey="services" /> : null}><SchoolServicesView key={`${ws.me.id}:services`} {...gate} /></Suspense></div> : null}
-            {visitedViews.includes("textbooks") || current === "textbooks" ? <div key="textbooks" hidden={current !== "textbooks"} aria-hidden={current !== "textbooks"} style={{ display: current === "textbooks" ? undefined : "none" }}><Suspense fallback={current === "textbooks" ? <TabSkeleton viewKey="textbooks" /> : null}><TextbooksView key={`${ws.me.id}:textbooks`} {...gate} /></Suspense></div> : null}
-            {visitedViews.includes("documents") || current === "documents" ? <div key="documents" hidden={current !== "documents"} aria-hidden={current !== "documents"} style={{ display: current === "documents" ? undefined : "none" }}><Suspense fallback={current === "documents" ? <TabSkeleton viewKey="documents" /> : null}><DocumentsView key={`${ws.me.id}:documents`} {...gate} /></Suspense></div> : null}
-            {visitedViews.includes("parent-feedback") || current === "parent-feedback" ? <div key="parent-feedback" hidden={current !== "parent-feedback"} aria-hidden={current !== "parent-feedback"} style={{ display: current === "parent-feedback" ? undefined : "none" }}><Suspense fallback={current === "parent-feedback" ? <TabSkeleton viewKey="parent-feedback" /> : null}><QrParentFeedbackInbox key={`${ws.me.id}:parent-feedback`} flash={flash} actorId={ws.me.id} /></Suspense></div> : null}
-            {visitedViews.includes("settings") || current === "settings" ? <div key="settings" hidden={current !== "settings"} aria-hidden={current !== "settings"} style={{ display: current === "settings" ? undefined : "none" }}><Suspense fallback={current === "settings" ? <TabSkeleton viewKey="settings" /> : null}><SettingsView {...gate} /></Suspense></div> : null}
-            {visitedViews.includes("results") || current === "results" ? <div key="results" hidden={current !== "results"} aria-hidden={current !== "results"} style={{ display: current === "results" ? undefined : "none" }}><Suspense fallback={current === "results" ? <TabSkeleton viewKey="results" /> : null}><ResultsView {...gate} onOpenView={navigateToView} /></Suspense></div> : null}
+            {visitedViews.includes("home") || current === "home" ? <div key="home" hidden={current !== "home"} aria-hidden={current !== "home"} style={{ display: current === "home" ? undefined : "none" }}><Suspense fallback={null}><DashboardView {...gate} unreadNotificationCount={communicationCounts.notifications} unreadNewsletterCount={communicationCounts.newsletters} onOpenView={navigateToView} /></Suspense></div> : null}
+            {visitedViews.includes("calendar") || current === "calendar" ? <div key="calendar" hidden={current !== "calendar"} aria-hidden={current !== "calendar"} style={{ display: current === "calendar" ? undefined : "none" }}><Suspense fallback={null}><div className="space-y-4"><HolidayCalendar schoolName={ws.profile.name} motto={ws.profile.motto} termDateOverrides={ws.termDateOverrides} /></div></Suspense></div> : null}
+            {visitedViews.includes("learners") || current === "learners" ? <div key="learners" hidden={current !== "learners"} aria-hidden={current !== "learners"} style={{ display: current === "learners" ? undefined : "none" }}><Suspense fallback={null}><LearnersView {...gate} /></Suspense></div> : null}
+            {visitedViews.includes("marks") || current === "marks" ? <div key="marks" hidden={current !== "marks"} aria-hidden={current !== "marks"} style={{ display: current === "marks" ? undefined : "none" }}><Suspense fallback={null}><MarksView {...gate} /></Suspense></div> : null}
+            {visitedViews.includes("analysis") || current === "analysis" ? <div key="analysis" hidden={current !== "analysis"} aria-hidden={current !== "analysis"} style={{ display: current === "analysis" ? undefined : "none" }}><Suspense fallback={null}><AnalysisView {...gate} /></Suspense></div> : null}
+            {visitedViews.includes("reports") || current === "reports" ? <div key="reports" hidden={current !== "reports"} aria-hidden={current !== "reports"} style={{ display: current === "reports" ? undefined : "none" }}><Suspense fallback={null}><ReportsView {...gate} /></Suspense></div> : null}
+            {visitedViews.includes("marklists") || current === "marklists" ? <div key="marklists" hidden={current !== "marklists"} aria-hidden={current !== "marklists"} style={{ display: current === "marklists" ? undefined : "none" }}><Suspense fallback={null}><MarklistsView {...gate} /></Suspense></div> : null}
+            {visitedViews.includes("students-progress") || current === "students-progress" ? <div key="students-progress" hidden={current !== "students-progress"} aria-hidden={current !== "students-progress"} style={{ display: current === "students-progress" ? undefined : "none" }}><Suspense fallback={null}><StudentsProgressView {...gate} /></Suspense></div> : null}
+            {visitedViews.includes("staff") || current === "staff" ? <div key="staff" hidden={current !== "staff"} aria-hidden={current !== "staff"} style={{ display: current === "staff" ? undefined : "none" }}><Suspense fallback={null}><StaffView {...gate} /></Suspense></div> : null}
+            {visitedViews.includes("mail") || current === "mail" ? <div key="mail" hidden={current !== "mail"} aria-hidden={current !== "mail"} style={{ display: current === "mail" ? undefined : "none" }}><Suspense fallback={null}><MailView {...gate} /></Suspense></div> : null}
+            {visitedViews.includes("notifications") || current === "notifications" ? <div key="notifications" hidden={current !== "notifications"} aria-hidden={current !== "notifications"} style={{ display: current === "notifications" ? undefined : "none" }}><Suspense fallback={null}><CommunicationsView {...gate} section="notifications" onCountsChanged={refreshCommunicationCounts} /></Suspense></div> : null}
+            {visitedViews.includes("newsletters") || current === "newsletters" ? <div key="newsletters" hidden={current !== "newsletters"} aria-hidden={current !== "newsletters"} style={{ display: current === "newsletters" ? undefined : "none" }}><Suspense fallback={null}><CommunicationsView key={`${ws.me.id}:newsletters`} {...gate} section="newsletters" onCountsChanged={refreshCommunicationCounts} /></Suspense></div> : null}
+            {visitedViews.includes("timetable") || current === "timetable" ? <div key="timetable" hidden={current !== "timetable"} aria-hidden={current !== "timetable"} style={{ display: current === "timetable" ? undefined : "none" }}><Suspense fallback={null}><TimetableView {...gate} /></Suspense></div> : null}
+            {visitedViews.includes("services") || current === "services" ? <div key="services" hidden={current !== "services"} aria-hidden={current !== "services"} style={{ display: current === "services" ? undefined : "none" }}><Suspense fallback={null}><SchoolServicesView key={`${ws.me.id}:services`} {...gate} /></Suspense></div> : null}
+            {visitedViews.includes("textbooks") || current === "textbooks" ? <div key="textbooks" hidden={current !== "textbooks"} aria-hidden={current !== "textbooks"} style={{ display: current === "textbooks" ? undefined : "none" }}><Suspense fallback={null}><TextbooksView key={`${ws.me.id}:textbooks`} {...gate} /></Suspense></div> : null}
+            {visitedViews.includes("documents") || current === "documents" ? <div key="documents" hidden={current !== "documents"} aria-hidden={current !== "documents"} style={{ display: current === "documents" ? undefined : "none" }}><Suspense fallback={null}><DocumentsView key={`${ws.me.id}:documents`} {...gate} /></Suspense></div> : null}
+            {visitedViews.includes("parent-feedback") || current === "parent-feedback" ? <div key="parent-feedback" hidden={current !== "parent-feedback"} aria-hidden={current !== "parent-feedback"} style={{ display: current === "parent-feedback" ? undefined : "none" }}><Suspense fallback={null}><QrParentFeedbackInbox key={`${ws.me.id}:parent-feedback`} flash={flash} actorId={ws.me.id} /></Suspense></div> : null}
+            {visitedViews.includes("settings") || current === "settings" ? <div key="settings" hidden={current !== "settings"} aria-hidden={current !== "settings"} style={{ display: current === "settings" ? undefined : "none" }}><Suspense fallback={null}><SettingsView {...gate} /></Suspense></div> : null}
+            {visitedViews.includes("results") || current === "results" ? <div key="results" hidden={current !== "results"} aria-hidden={current !== "results"} style={{ display: current === "results" ? undefined : "none" }}><Suspense fallback={null}><ResultsView {...gate} onOpenView={navigateToView} /></Suspense></div> : null}
           </fieldset>
         </main>
       </div>

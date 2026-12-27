@@ -26,26 +26,22 @@ import { mergedTermYears, reportTermDates, type TermDateOverrides, type TermPeri
 
 /** Mount heavy Settings cards only when scrolled near: Settings previously
  * mounted ~20 cards at once, each firing its own API load, which hung phones. */
-function LazyCard({ label, delayMs = 800, children }: { label: string; delayMs?: number; children: ReactNode }) {
+function LazyCard({ label, children }: { label: string; delayMs?: number; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [show, setShow] = useState(false);
   useEffect(() => {
     if (show) return;
     const el = ref.current;
-    // Fallback timer: IntersectionObserver alone left Parent logins /
-    // Device synchronization / Offline sync on "Loading…" after 8s when
-    // the placeholder never intersected (content-visibility + keep-alive
-    // hidden tab). Mount staggered by delayMs so cards load reliably
-    // without all firing API calls at once on phones.
-    const fallback = window.setTimeout(() => setShow(true), delayMs);
-    if (!el || typeof IntersectionObserver === "undefined") { setShow(true); return () => window.clearTimeout(fallback); }
+    // No artificial delay (Ian 2026-12-27 Settings skeleton/slow): mount as
+    // soon as the card is near the viewport; immediate if IO unavailable.
+    if (!el || typeof IntersectionObserver === "undefined") { setShow(true); return; }
     const io = new IntersectionObserver((entries) => {
       if (entries.some((e) => e.isIntersecting)) { setShow(true); io.disconnect(); }
-    }, { rootMargin: "1200px 0px" });
+    }, { rootMargin: "1600px 0px" });
     io.observe(el);
-    return () => { io.disconnect(); window.clearTimeout(fallback); };
-  }, [show, delayMs]);
-  return <div ref={ref}>{show ? children : <section className="rounded-xl border border-line bg-card p-4 text-sm text-muted" aria-label={`${label} loading`}>Loading {label}…</section>}</div>;
+    return () => io.disconnect();
+  }, [show]);
+  return <div ref={ref}>{show ? children : null}</div>; // no skeleton bars (Ian)
 }
 
 export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChange }: Gate) {
@@ -79,18 +75,18 @@ export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChang
       </section> : null}
       {canDownloadParentDetails ? <ParentContactsExportCard flash={flash} /> : null}
       {ws.me.role === "super_admin" ? <RoleAccessCard policy={ws.roleAccess} staff={ws.staff} refresh={refresh} flash={flash} /> : null}
-      {ws.me.role === "super_admin" ? <LazyCard label="Parent logins" delayMs={0}><ParentLoginAuditCard flash={flash} /></LazyCard> : null}
-      {ws.me.role === "super_admin" ? <LazyCard label="Device synchronization" delayMs={150}><DesktopSyncAdminCard flash={flash} /></LazyCard> : null}
-      {ws.me.role === "super_admin" ? <LazyCard label="Offline sync" delayMs={300}><NativeSyncAdminCard flash={flash} staff={ws.staff} /></LazyCard> : null}
-      {ws.me.role === "super_admin" ? <LazyCard label="Holiday wishes" delayMs={450}><HolidayWishesCard flash={flash} schoolName={ws.profile.name} motto={ws.profile.motto} /></LazyCard> : null}
+      {ws.me.role === "super_admin" ? <LazyCard label="Parent logins"><ParentLoginAuditCard flash={flash} /></LazyCard> : null}
+      {ws.me.role === "super_admin" ? <LazyCard label="Device synchronization"><DesktopSyncAdminCard flash={flash} /></LazyCard> : null}
+      {ws.me.role === "super_admin" ? <LazyCard label="Offline sync"><NativeSyncAdminCard flash={flash} staff={ws.staff} /></LazyCard> : null}
+      {ws.me.role === "super_admin" ? <LazyCard label="Holiday wishes"><HolidayWishesCard flash={flash} schoolName={ws.profile.name} motto={ws.profile.motto} /></LazyCard> : null}
       {ws.me.role === "super_admin" ? <TermDatesEditorCard overrides={ws.termDateOverrides} flash={flash} refresh={refresh} /> : null}
       {ws.me.role === "super_admin" ? <AdmissionNumberFormatCard flash={flash} /> : null}
       {ws.me.role === "super_admin" ? <SchoolNameCard name={ws.profile.name} flash={flash} refresh={refresh} /> : null}
-      {ws.me.role === "super_admin" ? <LazyCard label="Welcome page" delayMs={600}><WelcomePageCard flash={flash} refresh={refresh} beginActivity={beginActivity} onWelcomeChange={onWelcomeChange} /></LazyCard> : null}
+      {ws.me.role === "super_admin" ? <LazyCard label="Welcome page"><WelcomePageCard flash={flash} refresh={refresh} beginActivity={beginActivity} onWelcomeChange={onWelcomeChange} /></LazyCard> : null}
       {ws.me.role === "super_admin" ? <AppIconCard flash={flash} /> : null}
       {ws.me.role === "super_admin" ? <PwaInstallPopupCard flash={flash} /> : null}
-      {ws.me.role === "super_admin" ? <LazyCard label="Appearance" delayMs={750}><AppearanceColorsCard flash={flash} /></LazyCard> : null}
-      {ws.me.role === "super_admin" ? <LazyCard label="Automation" delayMs={3600}><AdminAutomationCards flash={flash} /></LazyCard> : null}
+      {ws.me.role === "super_admin" ? <LazyCard label="Appearance"><AppearanceColorsCard flash={flash} /></LazyCard> : null}
+      {ws.me.role === "super_admin" ? <LazyCard label="Automation"><AdminAutomationCards flash={flash} /></LazyCard> : null}
       {ws.me.role === "super_admin" ? <WhatsAppGroupCard profile={ws.profile} flash={flash} refresh={refresh} /> : null}
       {(ws.me.role === "super_admin" || ws.me.isDeputy) ? <ReportOptionsCard ws={ws} flash={flash} refresh={refresh} /> : null}
       {(ws.me.role === "super_admin" || ws.me.isDeputy) ? <MarkEntryControlsCard ws={ws} flash={flash} refresh={refresh} /> : null}

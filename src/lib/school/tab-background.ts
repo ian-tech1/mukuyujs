@@ -121,50 +121,9 @@ export function activitySplashFor(label: string): { kind: ActivityKind; theme: T
     return { kind: "saving", theme, headline: "Saving…", sub: clean && !/^save$/i.test(clean) ? clean : "Please wait while your changes are saved." };
   return { kind: "opening", theme, headline: `Opening ${theme.headline}`, sub: `${theme.motif} ${theme.headline} · Mukuyu Junior School` };
 }
-let layer: HTMLDivElement | null = null;
-let flowRows: HTMLElement[] = [];
-let motifEl: HTMLElement | null = null;
-let bandEl: HTMLElement | null = null;
 let currentKey = "";
 let lastAppliedAt = 0;
 export function currentTabBackgroundKey() { return currentKey; }
-
-// Moving objects restored from the pre-25-Dec PortalLoadingBackdrop
-// (Ian 2026-12-27: #155 splash was "just a photo", the old one had
-// moving objects): orbital diamonds/rings/stars/hexagons drifting and
-// rotating, built once, transform/opacity only.
-const ORBITAL_SHAPES = ["diamond", "ring", "star", "hex"];
-function movingOrbitals(cls: string, count: number): string {
-  let out = "";
-  for (let i = 0; i < count; i++) {
-    const left = (i * 53) % 92 + 3, top = (i * 37) % 86 + 5;
-    const dx = (i % 2 ? -1 : 1) * (18 + (i % 4) * 7), dy = (i % 3 - 1) * 26 - 8;
-    out += `<span class="${cls} ${cls}-${ORBITAL_SHAPES[i % 4]}" style="left:${left}%;top:${top}%;--odx:${dx}px;--ody:${dy}px;--odur:${7 + (i % 5)}s;--odel:${-(i * 1.3).toFixed(1)}s"></span>`;
-  }
-  return out;
-}
-function ensureLayer(): HTMLDivElement {
-  if (layer && layer.isConnected) return layer;
-  layer = document.createElement("div");
-  layer.className = "tab-bg-layer";
-  layer.setAttribute("aria-hidden", "true");
-  // Same treatment family as first-open, tab-related content: garland
-  // strip, related pattern, large horizontal headline rows flowing
-  // downwards, big corner motif. Built once; taps only swap text/vars.
-  layer.innerHTML =
-    '<div class="tab-bg-garland"></div>' +
-    '<div class="tab-bg-orbitals" aria-hidden="true">' + movingOrbitals("tab-bg-orbital", 12) + '</div>' +
-    '<div class="tab-bg-pattern"></div>' +
-    '<div class="tab-bg-flow"><span class="tab-bg-flow-row"></span>' +
-    '<span class="tab-bg-flow-row tab-bg-flow-row-sub"></span></div>' +
-    '<div class="tab-bg-motif"></div>' +
-    '<div class="tab-bg-band"></div>';
-  document.body.appendChild(layer);
-  flowRows = Array.from(layer.querySelectorAll<HTMLElement>(".tab-bg-flow-row"));
-  motifEl = layer.querySelector<HTMLElement>(".tab-bg-motif");
-  bandEl = layer.querySelector<HTMLElement>(".tab-bg-band");
-  return layer;
-}
 
 export function applyTabBackground(input: string) {
   if (typeof document === "undefined") return;
@@ -384,11 +343,11 @@ export function installTabBackgroundResponse() {
   // the page is hidden; it resumes shortly after interaction stops.
   let pauseTimer = 0;
   const pause = () => {
-    layer?.classList.add("tab-bg-paused");
+    splash?.classList.add("activity-splash-paused");
     window.clearTimeout(pauseTimer);
-    pauseTimer = window.setTimeout(() => layer?.classList.remove("tab-bg-paused"), 600);
+    pauseTimer = window.setTimeout(() => splash?.classList.remove("activity-splash-paused"), 600);
   };
-  const onVisibility = () => { layer?.classList.toggle("tab-bg-paused", document.hidden); splash?.classList.toggle("activity-splash-paused", document.hidden); };
+  const onVisibility = () => { splash?.classList.toggle("activity-splash-paused", document.hidden); };
   // Direct load / refresh / back-forward on a portal tab shows that
   // tab's related background immediately, not only after a tap.
   const applyFromUrl = () => {
