@@ -86,30 +86,27 @@ test("drawer, sub-tab, parent and save/download labels resolve related", () => {
   for (const [label, key] of cases) assert.equal(resolveTabBackground(label).key, key, label);
 });
 
-test("tab scene CSS is strong, persistent, phone-light and print-hidden", async () => {
+test("force-clean: no persistent rays/circle/grid behind content (Ian 2026-12-27)", async () => {
   const { readFile } = await import("node:fs/promises");
   const css = await readFile(new URL("../../styles.css", import.meta.url), "utf8");
-  for (const needle of [".tab-bg-garland", ".tab-bg-flow-row", ".tab-bg-motif", ".tab-bg-pattern",
-    'html[data-tab-pattern="grid"]', 'html[data-tab-pattern="clock"]', 'html[data-tab-pattern="folder"]',
-    ".tab-bg-paused", "@media print{.tab-bg-layer", "prefers-reduced-motion:reduce"])
-    assert.ok(css.includes(needle), needle);
-  // Headline rows clearly stronger than the old faint holiday phone rows.
-  assert.ok(css.includes(".tab-bg-band"), "visible related band every tap");
-  assert.ok(css.includes("portal-animated-background{background:transparent}"), "root not opaque over scene");
+  assert.ok(!css.includes("repeating-conic-gradient"), "no conic rays anywhere");
+  assert.ok(!/\.portal-page-content::after \{ background-image:/.test(css), "no per-section ::after scene");
+  assert.ok(!css.includes(".tab-bg-pattern{"), "no tab pattern layer");
+  assert.ok(!css.includes(".holiday-bg-flow-row{"), "no holiday headline layer");
+  assert.ok(css.includes("Force-clean (Ian 2026-12-27)"), "guard present");
+  assert.ok(css.includes('html body .portal-background-scene[data-active="true"]'), "guard beats active scene");
   const ts = await readFile(new URL("./tab-background.ts", import.meta.url), "utf8");
+  assert.ok(!ts.includes("ensureLayer"), "persistent layer builder deleted");
   assert.ok(ts.includes('"pointerdown"'), "instant on tap");
-  assert.ok(ts.includes("applyFromUrl"), "direct load shows tab scene");
-  assert.ok(!ts.includes("opacity: 0.55"), "no faint fade-in");
+  const portal = await readFile(new URL("../../routes/portal.tsx", import.meta.url), "utf8");
+  assert.ok(portal.includes('<Suspense fallback={null}><SettingsView'), "no Settings skeleton");
+  assert.ok(portal.includes("Settings keep-alive"), "real Settings pre-mounted");
 });
 
-test("colour never blocks letters: scenes behind opaque content", async () => {
+test("colour never blocks letters: clean paper content", async () => {
   const { readFile } = await import("node:fs/promises");
   const css = await readFile(new URL("../../styles.css", import.meta.url), "utf8");
-  for (const needle of [".tab-bg-layer{z-index:0}", ".holiday-bg{z-index:1}",
-    ".portal-page-content{position:relative;z-index:2}",
-    "rgba(255,253,248,.97)", ".text-muted{color:#4f463c}"])
-    assert.ok(css.includes(needle), needle);
-  // Contrast: ink #1c1915 and muted #4f463c on card #fffdf8 both > 7:1.
+  assert.ok(css.includes(".portal-animated-background,.portal-page-content{background:var(--paper,#fffdf8)!important"));
   const lum=(h:string)=>{const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:((v+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2]};
   for (const fg of ["#1c1915","#4f463c","#0e2a4a"])
     assert.ok((lum("#fffdf8")+.05)/(lum(fg)+.05) > 7, fg);
@@ -118,7 +115,7 @@ test("colour never blocks letters: scenes behind opaque content", async () => {
 test("service worker cannot pin phone to old bundle", async () => {
   const { readFile } = await import("node:fs/promises");
   const sw = await readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
-  assert.ok(sw.includes("v7-speed-20261227"), "cache version bumped");
+  assert.ok(sw.includes("v8-force-clean-20261227"), "cache version bumped");
   const reg = await readFile(new URL("../pwa-offline.ts", import.meta.url), "utf8");
   for (const n of ['updateViaCache: "none"', "registration.update()", "controllerchange"])
     assert.ok(reg.includes(n), n);
@@ -141,21 +138,21 @@ test("full-screen splash: opening/saving/downloading/printing related, distinct"
   const css = await (await import("node:fs/promises")).readFile(new URL("../../styles.css", import.meta.url), "utf8");
   for (const n of [".activity-splash{", ".activity-splash-ring", ".activity-splash-track", "pointer-events:none", "@media print{.activity-splash"]) assert.ok(css.includes(n), n);
   const sw = await (await import("node:fs/promises")).readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
-  assert.ok(sw.includes("v7-speed-20261227"), "SW bump so phone gets it");
+  assert.ok(sw.includes("v8-force-clean-20261227"), "SW bump so phone gets it");
 });
 
 test("moving objects restored, not a static photo (Ian 2026-12-27)", async () => {
   const { readFile } = await import("node:fs/promises");
   const ts = await readFile(new URL("./tab-background.ts", import.meta.url), "utf8");
-  for (const n of ["movingOrbitals", "portal-loading-aurora", "portal-loading-orbiting-objects", "portal-loading-comets", "tab-bg-orbitals"])
+  for (const n of ["portal-loading-aurora", "portal-loading-orbiting-objects", "portal-loading-comets"])
     assert.ok(ts.includes(n), n);
   const css = await readFile(new URL("../../styles.css", import.meta.url), "utf8");
   for (const n of ["@keyframes splash-orbital-orbit", "@keyframes splash-ribbon-drift", "@keyframes splash-aurora-flow",
     "@keyframes splash-star-drift", "@keyframes splash-comet-cross", ".activity-splash-paused",
-    ".tab-bg-paused .tab-bg-orbital", "prefers-reduced-motion:reduce"])
+    "prefers-reduced-motion:reduce"])
     assert.ok(css.includes(n), n);
   const sw = await readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
-  assert.ok(sw.includes("v7-speed-20261227"));
+  assert.ok(sw.includes("v8-force-clean-20261227"));
 });
 
 test("exact welcome motion + seconds control (Ian 2026-12-27)", async () => {
@@ -190,9 +187,8 @@ test("exact old/welcome colours, invented palette removed (Ian 2026-12-27)", asy
   assert.ok(css.includes("var(--portal-beam-a,#19c4e7)"), "old beam default");
   assert.ok(css.includes("var(--portal-user-glow-a,#20c9e8)"), "welcome glow");
   assert.ok(!css.includes("#04122e"), "no invented splash tint over welcome bg");
-  // Old per-section colours + 18 scenes still defined (pre-25-Dec).
-  assert.ok(css.includes('.portal-animated-background[data-portal-section="marks"]'));
-  assert.ok(css.includes('.portal-background-scene[data-background-scene="17"]'));
+  // Splash colours preserved; persistent scenes deleted (force-clean).
+  assert.ok(!css.includes('.portal-background-scene[data-background-scene="17"]'));
   const portal = await readFile(new URL("../../routes/portal.tsx", import.meta.url), "utf8");
   assert.ok(!/--tab-bg-[abc]/.test(portal), "skeleton uses old beam vars via CSS");
 });
