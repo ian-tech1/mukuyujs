@@ -2314,3 +2314,16 @@ html.activity-splash-active .portal-background-scene,html.activity-splash-active
    legacy layer markup if an old cached bundle still creates it. Splash only. */
 .portal-animated-background,.portal-page-content{background:var(--paper,#fffdf8)!important;background-image:none!important;animation:none!important}
 html body .portal-page-content::before,html body .portal-page-content::after,html body .tab-bg-layer,html body .holiday-bg,html body .holiday-background,html body .portal-background-scene,html body .portal-background-scene[data-active="true"],html body .portal-nature-scene,html body .portal-nature-scene[data-active="true"]{display:none!important;content:none!important;background:none!important;opacity:0!important}
+
+/* Full circular centre logo (Ian 2026-12-27): tab/save/download splash
+   logo must be a FULL round disc rotating inside the orbit ring exactly
+   like welcome SchoolLogo — never a square/clipped card. Plain CSS with
+   clip-path so it cannot depend on Tailwind class generation. */
+.activity-splash .portal-loading-orbit img.activity-splash-logo,
+.portal-loading .portal-loading-orbit > img{
+  display:block;box-sizing:border-box;aspect-ratio:1/1;
+  width:clamp(5.3rem,15.5vw,6.35rem)!important;
+  height:clamp(5.3rem,15.5vw,6.35rem)!important;
+  border-radius:50%!important;clip-path:circle(50% at 50% 50%);
+  background:#fff;object-fit:contain;padding:.125rem;overflow:hidden;
+}
