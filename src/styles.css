@@ -2805,3 +2805,9 @@ html[data-portal-motion="reduced"] .tab-bg-orbital,html[data-portal-motion="redu
 html[data-portal-motion="reduced"] .activity-splash .portal-loading-orbit,
 html[data-portal-motion="reduced"] .activity-splash .portal-loading-object{animation:none!important}
 @media print{.activity-splash{display:none!important}}
+
+html.activity-splash-active .portal-background-scene,html.activity-splash-active .tab-bg-layer *,html.activity-splash-active .holiday-background *,html.activity-splash-active .portal-nature-video{animation-play-state:paused!important}
+@media (max-width:640px){.activity-splash .portal-loading-object-opening-extra{display:none}.activity-splash .portal-loading-mote:nth-child(n+4){display:none}.activity-splash .portal-loading-comet:nth-child(3){display:none}}
+
+.tab-bg-layer,.holiday-background,.portal-background-scene,.portal-nature-scene{display:none!important}
+.portal-animated-background{background:var(--paper,#fffdf8)}
