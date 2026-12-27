@@ -147,3 +147,27 @@ test("all signed-in portal roles can receive music while anonymous callers canno
   assert.equal(canReadStaffMusic("student"), true);
   assert.equal(canReadStaffMusic(undefined), false);
 });
+
+import { expandFullPlayTracks, filterTracks, FULL_PLAY_TOP_TRACKS, isPreviewOnlyMusicUrl, MEDIA_VIDEOS, nextQueueIndex, TV_CHANNELS, tvLiveEmbedUrl, youtubeIdFromUrl } from "./media.ts";
+
+test("Top 100 full-play fix: Apple/Spotify previews detected, YouTube plays full", () => {
+  assert.equal(isPreviewOnlyMusicUrl(KENYA_DAILY_CHART_TRACK.url), true);
+  assert.equal(isPreviewOnlyMusicUrl("spotify:track:1234567890abcdef"), true);
+  assert.equal(isPreviewOnlyMusicUrl("https://open.spotify.com/track/1234567890abcdef"), true);
+  for (const track of FULL_PLAY_TOP_TRACKS) assert.equal(isPreviewOnlyMusicUrl(track.url), false, track.url);
+  const expanded = expandFullPlayTracks([KENYA_DAILY_CHART_TRACK]);
+  assert.deepEqual(expanded.map((t) => t.url), FULL_PLAY_TOP_TRACKS.map((t) => t.url));
+  assert.ok(expandFullPlayTracks([]).length >= 4);
+  assert.equal(filterTracks(FULL_PLAY_TOP_TRACKS, "bien").length, 1);
+  assert.equal(nextQueueIndex(0, 4, -1), 3);
+  assert.equal(nextQueueIndex(3, 4, 1), 0);
+});
+
+test("Videos and free TV embeds are official YouTube only", () => {
+  assert.ok(MEDIA_VIDEOS.length >= 4);
+  for (const v of MEDIA_VIDEOS) assert.match(v.youtubeId, /^[A-Za-z0-9_-]{6,}$/);
+  assert.deepEqual(TV_CHANNELS.map((c) => c.name), ["KTN News Kenya", "NTV Kenya", "KBC Channel 1", "Al Jazeera English"]);
+  for (const c of TV_CHANNELS) assert.ok(tvLiveEmbedUrl(c).startsWith("https://www.youtube-nocookie.com/embed/live_stream?channel=UC"));
+  assert.equal(youtubeIdFromUrl("https://youtu.be/abcdefghijk"), "abcdefghijk");
+  assert.equal(youtubeIdFromUrl("https://example.test/watch?v=abcdefghijk"), "");
+});

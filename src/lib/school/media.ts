@@ -1,0 +1,99 @@
+import { KENYA_TRENDING_TRACKS, type MusicTrack } from "./music.ts";
+
+// Why Top 100 stopped at 30 seconds: Apple Music / Spotify / Deezer / TIDAL
+// embeds only give a 30-second preview unless the listener has that paid
+// subscription signed in. YouTube official videos and direct audio play in
+// full, legally, inside the page. So full-play is the default everywhere.
+export function isPreviewOnlyMusicUrl(value: string): boolean {
+  const candidate = value.trim().toLowerCase();
+  if (candidate.startsWith("spotify:")) return true;
+  try {
+    const host = new URL(candidate).hostname.toLowerCase();
+    return ["music.apple.com", "embed.music.apple.com", "open.spotify.com", "deezer.com", "widget.deezer.com", "tidal.com", "embed.tidal.com"]
+      .some((domain) => host === domain || host.endsWith(`.${domain}`));
+  } catch {
+    return false;
+  }
+}
+
+export function isFullPlayMusicUrl(value: string): boolean {
+  return !isPreviewOnlyMusicUrl(value);
+}
+
+/** Kenya chart picks as official YouTube videos — each plays to the end. */
+export const FULL_PLAY_TOP_TRACKS: MusicTrack[] = KENYA_TRENDING_TRACKS.map((track) => ({
+  ...track,
+  genre: "Kenya Top — full play",
+}));
+
+/**
+ * Replace any preview-only chart entry (e.g. the old Apple Top 100 embed)
+ * with the full-play queue, drop duplicates, and fall back to the full-play
+ * queue when nothing is configured — so Music always works with one tap.
+ */
+export function expandFullPlayTracks(tracks: MusicTrack[]): MusicTrack[] {
+  const expanded: MusicTrack[] = [];
+  const seen = new Set<string>();
+  const push = (track: MusicTrack) => {
+    if (seen.has(track.url)) return;
+    seen.add(track.url);
+    expanded.push(track);
+  };
+  for (const track of tracks) {
+    if (/top 100/i.test(track.title) && isPreviewOnlyMusicUrl(track.url)) {
+      FULL_PLAY_TOP_TRACKS.forEach(push);
+    } else {
+      push(track);
+    }
+  }
+  return expanded.length ? expanded : [...FULL_PLAY_TOP_TRACKS];
+}
+
+export function filterTracks(tracks: MusicTrack[], query: string): MusicTrack[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return tracks;
+  return tracks.filter((track) => `${track.title} ${track.genre} ${track.credit || ""}`.toLowerCase().includes(q));
+}
+
+export type MediaVideo = { title: string; channel: string; youtubeId: string };
+export const MEDIA_VIDEOS: MediaVideo[] = FULL_PLAY_TOP_TRACKS.flatMap((track) => {
+  const id = youtubeIdFromUrl(track.url);
+  return id ? [{ title: track.title, channel: track.credit || "Official YouTube video", youtubeId: id }] : [];
+});
+
+export function youtubeIdFromUrl(value: string): string {
+  try {
+    const url = new URL(value.trim());
+    const host = url.hostname.toLowerCase();
+    if (host === "youtu.be" || host.endsWith(".youtu.be")) return url.pathname.split("/").filter(Boolean)[0] || "";
+    if (!host.endsWith("youtube.com") && !host.endsWith("youtube-nocookie.com")) return "";
+    const segments = url.pathname.split("/").filter(Boolean);
+    if (["embed", "shorts", "live", "v"].includes(segments[0] || "")) return segments[1] || "";
+    return url.searchParams.get("v") || "";
+  } catch {
+    return "";
+  }
+}
+
+export function youtubeEmbedUrl(videoId: string): string {
+  return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}?playsinline=1&rel=0`;
+}
+
+export type TvChannel = { name: string; note: string; youtubeChannelId: string };
+// Free official live streams only. Citizen TV Kenya went members-only on
+// YouTube in Nov 2026, so it is deliberately not listed as free.
+export const TV_CHANNELS: TvChannel[] = [
+  { name: "KTN News Kenya", note: "Kenya news · free live", youtubeChannelId: "UCKVsdeoHExltrWMuK0hOWmg" },
+  { name: "NTV Kenya", note: "Kenya news & shows · free live", youtubeChannelId: "UCqBJ47FjJcl61fmSbcadAVg" },
+  { name: "KBC Channel 1", note: "Kenya Broadcasting Corporation · free live", youtubeChannelId: "UCypNjM5hP1qcUqQZe57jNfg" },
+  { name: "Al Jazeera English", note: "World news · free live 24/7", youtubeChannelId: "UCNye-wNBqNL5ZzHSJj3l8Bg" },
+];
+
+export function tvLiveEmbedUrl(channel: TvChannel): string {
+  return `https://www.youtube-nocookie.com/embed/live_stream?channel=${encodeURIComponent(channel.youtubeChannelId)}&playsinline=1&rel=0`;
+}
+
+export function nextQueueIndex(current: number, count: number, direction: 1 | -1): number {
+  if (count <= 0) return 0;
+  return (current + direction + count) % count;
+}

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { btnGhost, inputClass } from "@/components/school/gate";
 import { btnDownload } from "@/components/school/download-button";
-import { formatPlaylistText, KENYA_DAILY_CHART_TRACK, KENYA_TRENDING_TRACKS, normalizeMusicOptions, parseMusicSetting, parsePlaylistText, resolveMusicSource, type MusicOptions, type MusicTrack } from "@/lib/school/music";
+import { formatPlaylistText, KENYA_TRENDING_TRACKS, normalizeMusicOptions, parseMusicSetting, parsePlaylistText, resolveMusicSource, type MusicOptions, type MusicTrack } from "@/lib/school/music";
 import { searchMusicCatalog, searchSpotifyCatalog } from "@/lib/school/api";
 import type { MusicCatalogProvider, MusicCatalogResult } from "@/lib/school/music-catalogs/types";
 import type { SpotifyCatalogTrack } from "@/lib/school/spotify";
@@ -278,9 +278,9 @@ export function MusicStudioCard({
         <div className="flex flex-wrap items-start justify-between gap-3"><div><h4 id="music-playlist-title" className="font-semibold text-navy">Playlist library</h4><p className="text-xs text-muted">Mix licensed direct streams and supported provider share links. Up to 30 tracks.</p></div><div className="flex flex-wrap gap-2"><label className={btnGhost + " cursor-pointer"}>Import playlist JSON<input className="sr-only" type="file" accept="application/json,.json" onChange={(event) => { void importPlaylist(event.target.files?.[0]); event.currentTarget.value = ""; }} /></label><button className={btnDownload.violet} type="button" onClick={exportPlaylist}>Export playlist JSON</button></div></div>
       <section className="space-y-3 rounded-xl border border-line bg-navy/5 p-3" aria-labelledby="music-catalog-title">
         <section className="space-y-3 rounded-xl border border-brass/40 bg-brass/10 p-3" aria-labelledby="kenya-chart-title">
-          <div><h5 id="kenya-chart-title" className="font-semibold text-navy">Kenya trending music</h5><p className="text-xs text-muted">Four current YouTube Kenya chart picks checked against the 2–3 November 2026 charts, plus Apple's daily Top 100. Official providers control playback and any account/region restrictions.</p></div>
+          <div><h5 id="kenya-chart-title" className="font-semibold text-navy">Kenya trending music</h5><p className="text-xs text-muted">Kenya chart picks as official YouTube videos — every song plays in FULL to the end. Apple/Spotify Top 100 embeds only preview 30 seconds without that paid subscription, so they are no longer offered.</p></div>
           <ul className="grid gap-1 sm:grid-cols-2">{KENYA_TRENDING_TRACKS.map((track) => <li key={track.url} className="rounded-md border border-line bg-card px-2 py-1.5 text-xs"><span className="mr-2 font-bold text-navy">#{track.chartRank}</span>{track.title}</li>)}</ul>
-          <div className="flex flex-wrap gap-2"><button className={btnGhost} type="button" disabled={nonEmptyLineCount >= 30} onClick={() => appendRecommendedTracks(KENYA_TRENDING_TRACKS)}>Add Kenya chart picks</button><button className={btnGhost} type="button" disabled={nonEmptyLineCount >= 30 || parsedTracks.some((track) => track.url === KENYA_DAILY_CHART_TRACK.url)} onClick={() => appendRecommendedTracks([KENYA_DAILY_CHART_TRACK])}>Add Apple daily Top 100</button><a className="self-center text-xs font-semibold text-navy underline" href="https://soundcharts.com/en/charts/youtube/kenya" target="_blank" rel="noreferrer">Open weekly chart ↗</a></div>
+          <div className="flex flex-wrap gap-2"><button className={btnGhost} type="button" disabled={nonEmptyLineCount >= 30} onClick={() => appendRecommendedTracks(KENYA_TRENDING_TRACKS)}>Add Kenya chart picks</button><button className={btnGhost} type="button" disabled={nonEmptyLineCount >= 30} onClick={() => appendRecommendedTracks(KENYA_TRENDING_TRACKS)}>Add Top 100 — full play ▶</button><a className="self-center text-xs font-semibold text-navy underline" href="https://soundcharts.com/en/charts/youtube/kenya" target="_blank" rel="noreferrer">Open weekly chart ↗</a></div>
         </section>
         <div>
             <h5 id="music-catalog-title" className="font-semibold text-navy">Find music to add</h5>

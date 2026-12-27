@@ -523,12 +523,12 @@ function PortalPage() {
   useEffect(() => {
     // Music dock chunk deferred to idle and only when enabled: it must not
     // compete with tab chunks on a slow phone connection.
-    if (!staffMusic.enabled) return;
+    // Music/Videos/TV dock for all roles (parents included), idle-loaded.
     const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
     if (idle) { const id = idle(() => setMusicReady(true), { timeout: 6000 }); return () => (window as Window & { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback?.(id); }
     const t = window.setTimeout(() => setMusicReady(true), 4000);
     return () => window.clearTimeout(t);
-  }, [staffMusic.enabled]);
+  }, []);
 
   useEffect(() => {
     const preferences = readDisplayPreferences();
@@ -952,7 +952,7 @@ function PortalPage() {
           </fieldset>
         </main>
       </div>
-      {ws.me.active && staffMusic.enabled && musicReady ? <div inert={open}><Suspense fallback={null}><StaffMusicDock url={staffMusic.enabled ? staffMusic.url : ""} options={staffMusic.options || {}} /></Suspense></div> : null}
+      {ws.me.active && musicReady ? <div inert={open}><Suspense fallback={null}><StaffMusicDock url={staffMusic.enabled ? staffMusic.url : ""} options={staffMusic.options || {}} /></Suspense></div> : null}
       {activityMessage ? <div inert={open} className="portal-loading portal-loading-action-feedback pointer-events-none fixed inset-0 z-[2147483000] grid min-h-[100svh] w-full place-items-center overflow-hidden px-4" data-activity-view={current} role="status" aria-live="polite" aria-atomic="true">
         <PortalLoadingBackdrop />
         <div className="portal-loading-center-shade" aria-hidden="true" />
