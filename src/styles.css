@@ -2784,3 +2784,25 @@ html[data-portal-motion="reduced"] .activity-splash-stars,html[data-portal-motio
 html[data-portal-motion="reduced"] .activity-splash-ring::before,html[data-portal-motion="reduced"] .activity-splash-motif,
 html[data-portal-motion="reduced"] .tab-bg-orbital,html[data-portal-motion="reduced"] .tab-bg-motif{animation:none!important}
 @media print{.activity-splash,.tab-bg-orbitals{display:none!important}}
+
+/* EXACT WELCOME MOTION on tabs (Ian 2026-12-27): splash reuses
+   .portal-loading/.portal-loading-opening/.portal-opening-link +
+   PortalLoadingBackdrop markup, so centre logo + orbital rings rotate
+   exactly as when the link opens. Only show/hide, related colours and
+   phone-light pausing are added here; no new animation is invented. */
+.activity-splash.portal-loading{position:fixed;inset:0;z-index:190;display:grid;place-items:center;overflow:hidden;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .28s ease,visibility .28s;padding:1.5rem}
+.activity-splash.portal-loading.activity-splash-show{opacity:1;visibility:visible}
+.activity-splash.portal-loading.activity-splash-hide{opacity:0;visibility:hidden}
+.activity-splash:not(.activity-splash-show) *,.activity-splash-paused *{animation-play-state:paused!important}
+.activity-splash .portal-loading-orbit img{width:clamp(5.3rem,15.5vw,6.35rem);height:clamp(5.3rem,15.5vw,6.35rem);border-radius:50%;object-fit:contain}
+.activity-splash .activity-splash-motif{font-size:1.6rem;line-height:1;margin-top:.4rem}
+@media (max-width:640px){
+/* Fewer objects on phones, rotation stays clearly visible. */
+.activity-splash .portal-loading-object-opening-extra{display:none!important}
+.activity-splash .portal-loading-object:nth-child(n+13){display:none!important}
+.activity-splash .portal-loading-motes{display:none!important}
+}
+@media (prefers-reduced-motion:reduce){.activity-splash.portal-loading{transition:none}}
+html[data-portal-motion="reduced"] .activity-splash .portal-loading-orbit,
+html[data-portal-motion="reduced"] .activity-splash .portal-loading-object{animation:none!important}
+@media print{.activity-splash{display:none!important}}

@@ -209,6 +209,32 @@ export function applyTabBackground(input: string) {
 // tab/action (own motif/colours/headline), never one copied screen.
 // Built once imperatively; pointer-events none so taps/content are
 // never blocked; min ~450ms, fades to content, caps so it never lingers.
+// Tab splash display duration (Ian 2026-12-27): super-admin Settings
+// seconds control, persisted school-wide in appearance JSON and mirrored
+// locally so the very first tap after load already uses it.
+export const TAB_SPLASH_SECONDS_KEY = "mukuyu.tabSplashSeconds";
+export const TAB_SPLASH_DEFAULT_SECONDS = 2;
+export function clampTabSplashSeconds(value: unknown): number {
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n)) return TAB_SPLASH_DEFAULT_SECONDS;
+  return Math.min(10, Math.max(0.5, Math.round(n * 2) / 2));
+}
+export function getTabSplashSeconds(): number {
+  try {
+    const local = window.localStorage.getItem(TAB_SPLASH_SECONDS_KEY);
+    if (local !== null) return clampTabSplashSeconds(local);
+  } catch { /* private mode */ }
+  try {
+    const raw = document.documentElement.dataset.schoolAppearance;
+    if (raw) return clampTabSplashSeconds(JSON.parse(raw)?.tabSplashSeconds);
+  } catch { /* not loaded yet */ }
+  return TAB_SPLASH_DEFAULT_SECONDS;
+}
+export function setTabSplashSeconds(value: number): number {
+  const seconds = clampTabSplashSeconds(value);
+  try { window.localStorage.setItem(TAB_SPLASH_SECONDS_KEY, String(seconds)); } catch { /* ignore */ }
+  return seconds;
+}
 let splash: HTMLDivElement | null = null;
 let splashTitle: HTMLElement | null = null;
 let splashSub: HTMLElement | null = null;
@@ -216,26 +242,65 @@ let splashMotif: HTMLElement | null = null;
 let splashShownAt = 0;
 let splashHideTimer = 0;
 let splashKind: ActivityKind = "opening";
+const WELCOME_ORBITALS: [string, string][] = [
+  ["one","diamond"],["two","diamond"],["three","diamond"],["four","diamond"],
+  ["five","ring"],["six","ring"],["seven","ring"],["eight","ring"],
+  ["nine","star"],["ten","star"],["eleven","hex"],["twelve","hex"],
+  ["thirteen","diamond"],["fourteen","ring"],["fifteen","star"],["sixteen","hex"],
+  ["seventeen","diamond"],["eighteen","ring"],["nineteen","star"],["twenty","hex"],
+  ["twenty-one","diamond"],["twenty-two","ring"],["twenty-three","star"],["twenty-four","hex"],
+  ["twenty-five","diamond"],["twenty-six","ring"],["twenty-seven","star"],["twenty-eight","hex"],
+  ["twenty-nine","diamond"],["thirty","ring"],["thirty-one","star"],["thirty-two","hex"],
+];
 function ensureSplash(): HTMLDivElement {
   if (splash && splash.isConnected) return splash;
   splash = document.createElement("div");
-  splash.className = "activity-splash";
+  // EXACT welcome/link-opening motion (Ian 2026-12-27): same classes as
+  // routes/index.tsx OpeningIntro + PortalLoadingBackdrop openingOrbitals,
+  // so centre logo (.portal-loading-orbit, logo inside) ROTATES and the
+  // orbital rings/atom/glints rotate identically — not a recreation.
+  // activity-splash only adds show/hide + related colours; pointer-events
+  // none, pre-mounted once, taps never blocked, no React re-render.
+  splash.className = "activity-splash portal-loading portal-loading-opening portal-opening-link";
   splash.setAttribute("role", "status");
   splash.setAttribute("aria-live", "polite");
+  const orbitals = WELCOME_ORBITALS.map(([name, shape], i) =>
+    `<span class="portal-loading-object portal-loading-object-${shape} portal-loading-object-${name}${i >= 20 ? " portal-loading-object-opening-extra" : ""}"></span>`).join("");
   splash.innerHTML =
-    '<div class="activity-splash-aurora"></div>' +
-    '<div class="activity-splash-ribbons"><span></span><span></span><span></span><span></span></div>' +
-    '<div class="activity-splash-atom"></div>' +
-    '<div class="activity-splash-stars"></div><div class="activity-splash-dust"></div>' +
-    '<div class="activity-splash-orbitals">' + movingOrbitals("activity-splash-orbital", 18) + '</div>' +
-    '<div class="activity-splash-comets"><span></span><span></span><span></span></div>' +
-    '<div class="activity-splash-card"><p class="activity-splash-mkj">MKJ</p>' +
-    '<p class="activity-splash-kicker">MUKUYU JUNIOR SCHOOL · LEARNING PORTAL</p>' +
-    '<span class="activity-splash-ring"><img src="/logo.png" alt="" /></span>' +
-    '<p class="activity-splash-motif"></p><h2 class="activity-splash-title"></h2>' +
-    '<p class="activity-splash-sub"></p>' +
-    '<div class="activity-splash-track"><span></span></div>' +
-    '<p class="activity-splash-foot">MUKUYU JUNIOR SCHOOL · LEARN WITH PURPOSE</p></div>';
+    '<div class="portal-loading-backdrop portal-opening-backdrop" aria-hidden="true">' +
+    '<div class="portal-loading-aurora"></div>' +
+    '<div class="portal-loading-ribbon-field">' +
+    '<span class="portal-loading-ribbon portal-loading-ribbon-one"></span>' +
+    '<span class="portal-loading-ribbon portal-loading-ribbon-two"></span>' +
+    '<span class="portal-loading-ribbon portal-loading-ribbon-three"></span>' +
+    '<span class="portal-loading-ribbon portal-loading-ribbon-four"></span>' +
+    '<span class="portal-loading-ribbon-orb portal-loading-ribbon-orb-one"></span>' +
+    '<span class="portal-loading-ribbon-orb portal-loading-ribbon-orb-two"></span></div>' +
+    '<div class="portal-loading-rays"></div><div class="portal-loading-atom"></div>' +
+    '<div class="portal-loading-orbit-glints"></div>' +
+    '<div class="portal-loading-stars"></div><div class="portal-loading-dust"></div>' +
+    '<div class="portal-loading-motes">' +
+    '<span class="portal-loading-mote portal-loading-mote-one"></span>' +
+    '<span class="portal-loading-mote portal-loading-mote-two"></span>' +
+    '<span class="portal-loading-mote portal-loading-mote-three"></span>' +
+    '<span class="portal-loading-mote portal-loading-mote-four"></span>' +
+    '<span class="portal-loading-mote portal-loading-mote-five"></span>' +
+    '<span class="portal-loading-mote portal-loading-mote-six"></span></div>' +
+    '<div class="portal-loading-comets">' +
+    '<span class="portal-loading-comet portal-loading-comet-one"></span>' +
+    '<span class="portal-loading-comet portal-loading-comet-two"></span>' +
+    '<span class="portal-loading-comet portal-loading-comet-three"></span></div>' +
+    `<div class="portal-loading-orbiting-objects">${orbitals}</div></div>` +
+    '<div class="portal-loading-center-shade" aria-hidden="true"></div>' +
+    '<div class="portal-loading-card activity-splash-card text-center">' +
+    '<p class="portal-loading-monogram activity-splash-mkj"><span>MKJ</span></p>' +
+    '<p class="portal-loading-kicker activity-splash-kicker">MUKUYU JUNIOR SCHOOL · LEARNING PORTAL</p>' +
+    '<span class="portal-loading-orbit" aria-hidden="true"><img src="/logo.png" alt="" /></span>' +
+    '<p class="activity-splash-motif"></p>' +
+    '<h2 class="portal-loading-title activity-splash-title"></h2>' +
+    '<p class="portal-loading-tagline activity-splash-sub"></p>' +
+    '<div class="portal-loading-track activity-splash-track" aria-hidden="true"><span></span></div>' +
+    '<p class="portal-loading-footnote activity-splash-foot">MUKUYU JUNIOR SCHOOL · LEARN WITH PURPOSE</p></div>';
   document.body.appendChild(splash);
   splashTitle = splash.querySelector(".activity-splash-title");
   splashSub = splash.querySelector(".activity-splash-sub");
@@ -263,14 +328,17 @@ export function showActivitySplash(label: string) {
   if (track) { track.style.animation = "none"; void track.offsetWidth; track.style.animation = ""; }
   const reduced = document.documentElement.dataset.portalMotion === "reduced" ||
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const cap = reduced ? 350 : kind === "downloading" ? 4000 : kind === "saving" ? 2500 : 1400;
+  // Tabs: display exactly the super-admin seconds (content loads behind,
+  // pointer-events none, so a longer display never slows the tab itself).
+  const cap = reduced ? 350 : kind === "opening" ? getTabSplashSeconds() * 1000
+    : kind === "downloading" ? 4000 : 2500;
   splashHideTimer = window.setTimeout(hideActivitySplash, cap);
 }
 export function hideActivitySplash() {
   if (!splash) return;
   const reduced = document.documentElement.dataset.portalMotion === "reduced" ||
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const min = reduced ? 150 : 450;
+  const min = reduced ? 150 : splashKind === "opening" ? getTabSplashSeconds() * 1000 : 450;
   const wait = Math.max(0, min - (Date.now() - splashShownAt));
   window.clearTimeout(splashHideTimer);
   splashHideTimer = window.setTimeout(() => {
@@ -305,7 +373,8 @@ export function installTabBackgroundResponse() {
     const { theme, matched } = matchTabBackground(label.slice(0, 80));
     const tabLike = matched || el.dataset.tabBg || view ||
       el.getAttribute("role") === "tab" || el.hasAttribute("aria-selected") ||
-      Boolean(el.closest("nav, [role='tablist']"));
+      el.hasAttribute("aria-current") ||
+      Boolean(el.closest("nav, [role='tablist'], [data-tab-list]"));
     if (tabLike) {
       applyTabBackground(theme.key);
       // Download splash is owned by DownloadActivityOverlay (same style,
@@ -354,6 +423,7 @@ export function installTabBackgroundResponse() {
     applyTabBackground(view);
   };
   applyFromUrl();
+  ensureSplash(); // pre-mounted: first tap paints splash, no DOM build cost
   document.addEventListener("pointerdown", onPointerDown, { capture: true, passive: true });
   document.addEventListener("click", onClick, { capture: true, passive: true });
   window.addEventListener("scroll", pause, { passive: true });

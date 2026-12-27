@@ -29,6 +29,7 @@ export type AppearancePalette = {
   autoTextContrast?: boolean;
   textColorCycle?: boolean;
   tabOpeningBackgrounds?: boolean;
+  tabSplashSeconds?: number;
 };
 
 export const DEFAULT_APPEARANCE: AppearancePalette = {
@@ -48,6 +49,7 @@ export const DEFAULT_APPEARANCE: AppearancePalette = {
   autoTextContrast: true,
   textColorCycle: true,
   tabOpeningBackgrounds: true,
+  tabSplashSeconds: 2,
 };
 
 export type Profile = {

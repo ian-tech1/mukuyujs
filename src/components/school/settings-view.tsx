@@ -9,6 +9,7 @@ import { DEFAULT_APPEARANCE, can, isAdmin } from "@/lib/school/model";
 import { DEFAULT_WELCOME_DISPLAY, hexToRgba, normalizeWelcomeDisplay, type WelcomeDisplayOptions } from "@/lib/school/welcome-display";
 import { applyPortalBackdropColors, DISPLAY_PALETTES, NATURE_BACKDROP_SCENE_LABELS, PORTAL_BACKDROP_THEMES } from "@/lib/school/display";
 import { addExam, addSubject, deleteSubject, addYear, changePassword, deleteStream, deleteExam, deleteYear, exportParentContacts, exportSchoolBackup, getWelcomePage, getSuperAdminAppIcon, listBackupSnapshots, restoreSchoolBackup, saveAppearance, saveBands, saveExams, saveProfile, saveSchoolName, saveReportOptions, saveStream, saveSubjects, saveTermAssessments, saveTermDate, saveWelcomePage, saveSuperAdminAppIcon, setActivePeriod, getMarkAuditHistory, saveMarkControl, saveRoleAccessPolicy, getParentLoginAudit, getPortalColorTypes, savePortalColorType, createDesktopSyncPairingCode, getDesktopSyncDevices, revokeDesktopSyncDevice, getDesktopLocalSyncChanges, applyDesktopRemoteSyncResponse, getDesktopLocalSyncConflicts, resolveDesktopLocalSyncConflict, getPwaInstallPopupSetting, savePwaInstallPopupSetting, saveTermDateOverrides, checkMinistryTermDates } from "@/lib/school/api";
+import { setTabSplashSeconds } from "@/lib/school/tab-background";
 import { DEFAULT_MUSIC_OPTIONS, formatPlaylistText, normalizeMusicOptions, parseMusicSetting, parsePlaylistText, type MusicOptions } from "@/lib/school/music";
 import { MusicStudioCard } from "@/components/school/music-studio";
 import { AdminAutomationCards } from "@/components/school/admin-automation-cards";
@@ -912,6 +913,22 @@ function AppearanceColorsCard({ flash }: Pick<Gate, "flash">) {
     }
   }
 
+  async function updateTabSplashSeconds(value: number) {
+    if (!loaded) return;
+    const seconds = Math.min(10, Math.max(0.5, Math.round(value * 2) / 2));
+    const previous = colors;
+    const next: AppearancePalette = { ...colors, tabSplashSeconds: seconds };
+    setColors(next);
+    setTabSplashSeconds(seconds); // instant on this device
+    try {
+      await saveAppearance({ data: { appearance: next } });
+      flash(`Tab background display time set to ${seconds} seconds school-wide.`);
+    } catch (error) {
+      setColors(previous);
+      flash(errText(error), true);
+    }
+  }
+
   async function saveColors() {
     if (!loaded) return;
     const previous = document.documentElement.dataset.schoolAppearance;
@@ -934,7 +951,7 @@ function AppearanceColorsCard({ flash }: Pick<Gate, "flash">) {
   async function choosePreset(preset: AppearancePalette) {
     if (!loaded) return;
     const previous = colors;
-    const next = { ...preset, autoTextContrast: colors.autoTextContrast ?? true, textColorCycle: colors.textColorCycle ?? true, tabOpeningBackgrounds: colors.tabOpeningBackgrounds !== false, backdropTheme: preset.backdropTheme ?? colors.backdropTheme ?? "auto-sections" };
+    const next = { ...preset, autoTextContrast: colors.autoTextContrast ?? true, textColorCycle: colors.textColorCycle ?? true, tabOpeningBackgrounds: colors.tabOpeningBackgrounds !== false, tabSplashSeconds: colors.tabSplashSeconds ?? 2, backdropTheme: preset.backdropTheme ?? colors.backdropTheme ?? "auto-sections" };
     setColors(next);
     applyAppearance(next);
     try {
@@ -1000,6 +1017,12 @@ function AppearanceColorsCard({ flash }: Pick<Gate, "flash">) {
       <p className="text-xs text-muted">All modes are school-wide and stay behind the large inner page only; cards and tables remain unchanged. The 15 nature scenes are: {NATURE_BACKDROP_SCENE_LABELS.join(" · ")}.</p>
     </div>
     <label className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm"><input className="mt-1" type="checkbox" checked={colors.tabOpeningBackgrounds !== false} disabled={!loaded || textSettingsSaving} onChange={(event) => void updateTabOpeningBackgrounds(event.target.checked)} /><span><span className="block font-semibold text-navy">Show loading backgrounds when opening every main portal tab</span><span className="block text-xs text-muted">Controls all tabs available to each role, including Overview, Learners, Enter marks, Analysis, Report cards, Notifications, Newsletters, Textbooks, Settings and My results. The setting is enabled by default and applies school-wide; reduced-motion preferences skip the transition.</span></span></label>
+    <div className="rounded-lg border border-cyan-200 bg-cyan-50 p-3 text-sm">
+      <label className="block font-semibold text-navy" htmlFor="tab-splash-seconds">Tab background display time: {colors.tabSplashSeconds ?? 2} seconds</label>
+      <input id="tab-splash-seconds" className="mt-2 w-full" type="range" min={0.5} max={10} step={0.5} value={colors.tabSplashSeconds ?? 2} disabled={!loaded} onChange={(event) => void updateTabSplashSeconds(Number(event.target.value))} />
+      <div className="mt-1 flex flex-wrap gap-2">{[0.5, 1, 2, 3, 5, 10].map((s) => <button key={s} type="button" disabled={!loaded} aria-pressed={(colors.tabSplashSeconds ?? 2) === s} onClick={() => void updateTabSplashSeconds(s)} className="rounded-full border border-cyan-300 bg-white px-3 py-1 text-xs font-bold text-navy disabled:opacity-60">{s}s</button>)}</div>
+      <span className="mt-1 block text-xs text-muted">How long the moving background shows when any tab is tapped (0.5–10 seconds, default 2). The tab loads behind it, so this never slows opening, saving or downloading. Applies school-wide.</span>
+    </div>
     <div className="space-y-3 rounded-lg border border-cyan-200 bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 p-4 text-white shadow-card">
       <div><h3 className="font-semibold text-white">Automatic text clarity &amp; colour motion</h3><p className="mt-1 text-sm text-slate-200">School-wide controls for page titles and their lead messages. The contrast guard adds a dark, soft backing and crisp outline so moving backgrounds cannot wash the words out.</p></div>
       <label className="flex items-start gap-3 rounded-md border border-white/15 bg-white/5 p-3 text-sm"><input className="mt-1" type="checkbox" checked={colors.autoTextContrast !== false} disabled={!loaded || textSettingsSaving} onChange={(event) => void updateTextOption("autoTextContrast", event.target.checked)} /><span><span className="block font-semibold">Protect page titles and lead messages</span><span className="block text-xs text-slate-300">Keeps text clear over the selected animated scene, without recolouring cards, tables, buttons, inputs, or report-card content.</span></span></label>

@@ -121,7 +121,7 @@ test("colour never blocks letters: scenes behind opaque content", async () => {
 test("service worker cannot pin phone to old bundle", async () => {
   const { readFile } = await import("node:fs/promises");
   const sw = await readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
-  assert.ok(sw.includes("v4-moving-restore-20261227"), "cache version bumped");
+  assert.ok(sw.includes("v5-exact-motion-20261227"), "cache version bumped");
   const reg = await readFile(new URL("../pwa-offline.ts", import.meta.url), "utf8");
   for (const n of ['updateViaCache: "none"', "registration.update()", "controllerchange"])
     assert.ok(reg.includes(n), n);
@@ -144,13 +144,13 @@ test("full-screen splash: opening/saving/downloading/printing related, distinct"
   const css = await (await import("node:fs/promises")).readFile(new URL("../../styles.css", import.meta.url), "utf8");
   for (const n of [".activity-splash{", ".activity-splash-ring", ".activity-splash-track", "pointer-events:none", "@media print{.activity-splash"]) assert.ok(css.includes(n), n);
   const sw = await (await import("node:fs/promises")).readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
-  assert.ok(sw.includes("v4-moving-restore-20261227"), "SW bump so phone gets it");
+  assert.ok(sw.includes("v5-exact-motion-20261227"), "SW bump so phone gets it");
 });
 
 test("moving objects restored, not a static photo (Ian 2026-12-27)", async () => {
   const { readFile } = await import("node:fs/promises");
   const ts = await readFile(new URL("./tab-background.ts", import.meta.url), "utf8");
-  for (const n of ["movingOrbitals", "activity-splash-aurora", "activity-splash-orbitals", "activity-splash-comets", "tab-bg-orbitals"])
+  for (const n of ["movingOrbitals", "portal-loading-aurora", "portal-loading-orbiting-objects", "portal-loading-comets", "tab-bg-orbitals"])
     assert.ok(ts.includes(n), n);
   const css = await readFile(new URL("../../styles.css", import.meta.url), "utf8");
   for (const n of ["@keyframes splash-orbital-orbit", "@keyframes splash-ribbon-drift", "@keyframes splash-aurora-flow",
@@ -158,5 +158,27 @@ test("moving objects restored, not a static photo (Ian 2026-12-27)", async () =>
     ".tab-bg-paused .tab-bg-orbital", "prefers-reduced-motion:reduce"])
     assert.ok(css.includes(n), n);
   const sw = await readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
-  assert.ok(sw.includes("v4-moving-restore-20261227"));
+  assert.ok(sw.includes("v5-exact-motion-20261227"));
+});
+
+test("exact welcome motion + seconds control (Ian 2026-12-27)", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { clampTabSplashSeconds, TAB_SPLASH_DEFAULT_SECONDS } = await import("./tab-background.ts");
+  assert.equal(TAB_SPLASH_DEFAULT_SECONDS, 2);
+  assert.equal(clampTabSplashSeconds(0), 0.5);
+  assert.equal(clampTabSplashSeconds(99), 10);
+  assert.equal(clampTabSplashSeconds(2.3), 2.5);
+  assert.equal(clampTabSplashSeconds("x"), 2);
+  const ts = await readFile(new URL("./tab-background.ts", import.meta.url), "utf8");
+  // Same classes/markup as welcome OpeningIntro: rotating centre logo + orbital rings.
+  for (const n of ["portal-loading portal-loading-opening portal-opening-link",
+    "portal-loading-backdrop portal-opening-backdrop", "portal-loading-orbit",
+    "portal-loading-atom", "portal-loading-orbit-glints", "portal-loading-orbiting-objects",
+    "portal-loading-object-opening-extra", "getTabSplashSeconds() * 1000",
+    "ensureSplash(); // pre-mounted"])
+    assert.ok(ts.includes(n), n);
+  const css = await readFile(new URL("../../styles.css", import.meta.url), "utf8");
+  for (const n of [".activity-splash.portal-loading", "portal-loading-mobile-orbit",
+    ".activity-splash .portal-loading-object-opening-extra{display:none"])
+    assert.ok(css.includes(n), n);
 });

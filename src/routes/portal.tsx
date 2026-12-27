@@ -67,7 +67,7 @@ import { normalizeWelcomeDisplay } from "@/lib/school/welcome-display";
 import { applyDisplayPreferences, applyPortalBackdropColors, DEFAULT_DISPLAY_PREFERENCES, DISPLAY_PALETTES, NATURE_BACKDROP_SCENES, NATURE_BACKDROP_SCENE_LABELS, readDisplayPreferences, saveDisplayPreferences, type LocalDisplayPreferences } from "@/lib/school/display";
 import { shouldNavigateFromPortalNavEvent } from "@/lib/school/portal-navigation";
 import { isNativeAndroidApp } from "@/lib/pwa-install";
-import { applyTabBackground, markTabContentReady, resolveTabBackground } from "@/lib/school/tab-background";
+import { applyTabBackground, markTabContentReady, resolveTabBackground, showActivitySplash } from "@/lib/school/tab-background";
 
 const LABELS: Record<string, string> = {
   home: "Overview",
@@ -777,6 +777,7 @@ function PortalPage() {
       // Re-tap still gets the auto-response (previously this early
       // return meant tapping the open tab showed no background at all).
       applyTabBackground(item);
+      showActivitySplash(item);
       if (open) closeNavigationDrawer();
       return;
     }
@@ -786,6 +787,7 @@ function PortalPage() {
     // on every switch — the main "tabs respond slowly" feel on phones.
     prefetchView(item);
     applyTabBackground(item); // instant related background, no re-render cost
+    showActivitySplash(item); // exact welcome motion, every main tab, pointerdown
     showInstantTabShell(item); // header/skeleton paints in the tap itself
     setTabOpeningView(item);
     setOpen(false); // drawer closes immediately, before chunk/data arrive
