@@ -104,6 +104,18 @@ export function resolveTabBackground(input: string): TabBackgroundTheme {
   return matchTabBackground(input).theme;
 }
 
+export type ActivityKind = "opening" | "saving" | "downloading" | "printing";
+export function activitySplashFor(label: string): { kind: ActivityKind; theme: TabBackgroundTheme; headline: string; sub: string } {
+  const theme = resolveTabBackground(label);
+  const clean = (label || "").replace(/\s+/g, " ").trim();
+  if (/\b(download|export|backup)\b/i.test(clean) && theme.key === "download")
+    return { kind: "downloading", theme, headline: "Preparing your download", sub: clean || "Your file is being prepared. The download will start shortly." };
+  if (/\bprint\b/i.test(clean) && theme.key === "print")
+    return { kind: "printing", theme, headline: "Preparing to print", sub: clean };
+  if (/^save\b|\bsaving\b/i.test(clean) || theme.key === "save")
+    return { kind: "saving", theme, headline: "Saving…", sub: clean && !/^save$/i.test(clean) ? clean : "Please wait while your changes are saved." };
+  return { kind: "opening", theme, headline: `Opening ${theme.headline}`, sub: `${theme.motif} ${theme.headline} · Mukuyu Junior School` };
+}
 let layer: HTMLDivElement | null = null;
 let flowRows: HTMLElement[] = [];
 let motifEl: HTMLElement | null = null;
@@ -176,6 +188,80 @@ export function applyTabBackground(input: string) {
   }
 }
 
+// Full-screen auto-response splash (Ian screenshot 2026-12-27): same
+// style family as the download/first-open splash — dark aurora/ribbons/
+// stars, MKJ, logo ring, big headline, progress bar — but RELATED per
+// tab/action (own motif/colours/headline), never one copied screen.
+// Built once imperatively; pointer-events none so taps/content are
+// never blocked; min ~450ms, fades to content, caps so it never lingers.
+let splash: HTMLDivElement | null = null;
+let splashTitle: HTMLElement | null = null;
+let splashSub: HTMLElement | null = null;
+let splashMotif: HTMLElement | null = null;
+let splashShownAt = 0;
+let splashHideTimer = 0;
+let splashKind: ActivityKind = "opening";
+function ensureSplash(): HTMLDivElement {
+  if (splash && splash.isConnected) return splash;
+  splash = document.createElement("div");
+  splash.className = "activity-splash";
+  splash.setAttribute("role", "status");
+  splash.setAttribute("aria-live", "polite");
+  splash.innerHTML =
+    '<div class="activity-splash-stars"></div><div class="activity-splash-ribbons"></div>' +
+    '<div class="activity-splash-card"><p class="activity-splash-mkj">MKJ</p>' +
+    '<p class="activity-splash-kicker">MUKUYU JUNIOR SCHOOL · LEARNING PORTAL</p>' +
+    '<span class="activity-splash-ring"><img src="/logo.png" alt="" /></span>' +
+    '<p class="activity-splash-motif"></p><h2 class="activity-splash-title"></h2>' +
+    '<p class="activity-splash-sub"></p>' +
+    '<div class="activity-splash-track"><span></span></div>' +
+    '<p class="activity-splash-foot">MUKUYU JUNIOR SCHOOL · LEARN WITH PURPOSE</p></div>';
+  document.body.appendChild(splash);
+  splashTitle = splash.querySelector(".activity-splash-title");
+  splashSub = splash.querySelector(".activity-splash-sub");
+  splashMotif = splash.querySelector(".activity-splash-motif");
+  return splash;
+}
+export function showActivitySplash(label: string) {
+  if (typeof document === "undefined") return;
+  const { kind, theme, headline, sub } = activitySplashFor(label);
+  splashKind = kind;
+  const el = ensureSplash();
+  el.dataset.kind = kind;
+  el.style.setProperty("--splash-a", theme.a);
+  el.style.setProperty("--splash-b", theme.b);
+  el.style.setProperty("--splash-c", theme.c);
+  if (splashTitle) splashTitle.textContent = headline;
+  if (splashSub) splashSub.textContent = sub;
+  if (splashMotif) splashMotif.textContent = theme.motif;
+  el.setAttribute("aria-label", headline);
+  splashShownAt = Date.now();
+  window.clearTimeout(splashHideTimer);
+  el.classList.remove("activity-splash-hide");
+  el.classList.add("activity-splash-show");
+  const track = el.querySelector<HTMLElement>(".activity-splash-track span");
+  if (track) { track.style.animation = "none"; void track.offsetWidth; track.style.animation = ""; }
+  const reduced = document.documentElement.dataset.portalMotion === "reduced" ||
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const cap = reduced ? 350 : kind === "downloading" ? 4000 : kind === "saving" ? 2500 : 1400;
+  splashHideTimer = window.setTimeout(hideActivitySplash, cap);
+}
+export function hideActivitySplash() {
+  if (!splash) return;
+  const reduced = document.documentElement.dataset.portalMotion === "reduced" ||
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const min = reduced ? 150 : 450;
+  const wait = Math.max(0, min - (Date.now() - splashShownAt));
+  window.clearTimeout(splashHideTimer);
+  splashHideTimer = window.setTimeout(() => {
+    splash?.classList.remove("activity-splash-show");
+    splash?.classList.add("activity-splash-hide");
+  }, wait);
+}
+// Portal calls this when the tapped tab commits: splash fades to the
+// real content (after the minimum), instead of a fixed long wait.
+export function markTabContentReady() { if (splashKind === "opening") hideActivitySplash(); }
+
 // One delegated listener covers ALL tab systems site-wide (drawer,
 // dashboard sub-tabs, parent dashboard, settings sections, calendar
 // Download/Print, analysis/report sub-tabs, download/save controls)
@@ -202,6 +288,10 @@ export function installTabBackgroundResponse() {
       Boolean(el.closest("nav, [role='tablist']"));
     if (tabLike) {
       applyTabBackground(theme.key);
+      // Download splash is owned by DownloadActivityOverlay (same style,
+      // real label); every other tab/save/print/opening gets this one.
+      const act = activitySplashFor(label.slice(0, 80));
+      if (act.kind !== "downloading") showActivitySplash(label.slice(0, 80));
     } else if (currentKey) {
       // Ordinary controls (edit/add/delete/…) still get the auto-response
       // pulse, but keep the current tab's related scene instead of

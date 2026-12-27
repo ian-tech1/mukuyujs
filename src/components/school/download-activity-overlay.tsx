@@ -13,7 +13,7 @@ export function DownloadActivityOverlay() {
   useEffect(() => {
     let dismissTimer = 0;
     let safetyTimer = 0;
-    let showTimer = 0;
+    const showTimer = 0;
     const dismiss = () => {
       window.clearTimeout(dismissTimer);
       window.clearTimeout(safetyTimer);
@@ -27,10 +27,10 @@ export function DownloadActivityOverlay() {
       window.clearTimeout(safetyTimer);
       setActivityView(document.documentElement.dataset.portalActivityView || "overview");
       labelRef.current = nextLabel.trim() || "Preparing your download";
-      // Only show if preparation actually takes a moment — instant
-      // downloads must not flash a full-screen overlay (felt slow).
+      // Instant full-screen response in the tap itself (Ian 2026-12-27);
+      // dismiss enforces the ~450ms minimum below.
       window.clearTimeout(showTimer);
-      showTimer = window.setTimeout(() => setLabel(labelRef.current), 350);
+      setLabel(labelRef.current);
       // Never linger: most downloads dispatch mukuyu-download-ready, and
       // even if one forgets, clear within 4s instead of 12s.
       safetyTimer = window.setTimeout(dismiss, 4000);
@@ -46,7 +46,7 @@ export function DownloadActivityOverlay() {
         if (!downloadLink.hasAttribute("download") && !DOWNLOAD_LABEL.test(linkLabel)) return;
         if (!labelRef.current) start(linkLabel || "Preparing your download");
         window.clearTimeout(safetyTimer);
-        dismissTimer = window.setTimeout(dismiss, 300);
+        dismissTimer = window.setTimeout(dismiss, 500);
         return;
       }
 
@@ -61,7 +61,7 @@ export function DownloadActivityOverlay() {
     const onDownloadReady = () => {
       if (labelRef.current) {
         window.clearTimeout(dismissTimer);
-        dismissTimer = window.setTimeout(dismiss, 250);
+        dismissTimer = window.setTimeout(dismiss, 500);
       }
     };
 
