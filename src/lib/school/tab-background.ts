@@ -224,7 +224,7 @@ function ensureSplash(): HTMLDivElement {
     '<div class="portal-loading-card activity-splash-card text-center">' +
     '<p class="portal-loading-monogram activity-splash-mkj"><span>MKJ</span></p>' +
     '<p class="portal-loading-kicker activity-splash-kicker">MUKUYU JUNIOR SCHOOL · LEARNING PORTAL</p>' +
-    '<span class="portal-loading-orbit" aria-hidden="true"><img src="/logo.png" alt="" /></span>' +
+    '<span class="portal-loading-orbit" aria-hidden="true"><img src="/logo.png" alt="" width="104" height="104" class="size-[6.5rem] rounded-full bg-white object-contain p-0.5" /></span>' +
     '<p class="activity-splash-motif"></p>' +
     '<h2 class="portal-loading-title activity-splash-title"></h2>' +
     '<p class="portal-loading-tagline activity-splash-sub"></p>' +
