@@ -51,6 +51,7 @@ type Message = {
 type SentMessage = Message & { recipientCount: number; readCount: number };
 type Receipt = { userId: string; fullName: string; role: string; readAt: string | null };
 
+const PAGE_SIZE = 25; // render cap per list; full data still fetched/cached, "Show more" reveals next page
 const roleLabel = (role: string) => role.replaceAll("_", " ");
 const stamp = (value: string) => new Date(value).toLocaleString();
 
@@ -95,6 +96,10 @@ export function CommunicationsView({
   const [parentMessageEmail, setParentMessageEmail] = useState(false);
   const [draftsLoaded, setDraftsLoaded] = useState(false);
   const [draftsPersisted, setDraftsPersisted] = useState(false);
+  const [inboxVisible, setInboxVisible] = useState(PAGE_SIZE);
+  const [sentVisible, setSentVisible] = useState(PAGE_SIZE);
+  const [receiptVisible, setReceiptVisible] = useState<Record<string, number>>({});
+  useEffect(() => { setInboxVisible(PAGE_SIZE); setSentVisible(PAGE_SIZE); setReceiptVisible({}); }, [section]);
 
   const isNewsletter = section === "newsletters";
   const kind = isNewsletter ? "newsletter" : "notification";
@@ -359,10 +364,11 @@ export function CommunicationsView({
     }
   }
 
-  const messageList = (rows: Message[], sentList = false) =>
+  const messageList = (rows: Message[], sentList: boolean, visible: number, onShowMore: () => void) =>
     rows.length ? (
+      <>
       <ul className="mt-3 space-y-3">
-        {rows.map((message) => {
+        {rows.slice(0, visible).map((message) => {
           const sentMessage = sentList ? (message as SentMessage) : null;
           return (
             <li
@@ -477,7 +483,7 @@ export function CommunicationsView({
               ) : null}
               {sentMessage && receiptOpen[message.id] ? (
                 <ul className="mt-3 divide-y divide-line rounded-lg border border-line bg-paper px-3">
-                  {(receipts[message.id] ?? []).map((receipt) => (
+                  {(receipts[message.id] ?? []).slice(0, receiptVisible[message.id] ?? PAGE_SIZE).map((receipt) => (
                     <li
                       key={receipt.userId}
                       className="flex flex-wrap justify-between gap-2 py-2 text-xs"
@@ -493,12 +499,22 @@ export function CommunicationsView({
                   {!receipts[message.id]?.length ? (
                     <li className="py-2 text-xs text-muted">No recipients available.</li>
                   ) : null}
+                  {(receipts[message.id]?.length ?? 0) > (receiptVisible[message.id] ?? PAGE_SIZE) ? (
+                    <li className="py-2"><button type="button" className="text-xs font-semibold text-info underline" onClick={() => setReceiptVisible((c) => ({ ...c, [message.id]: (c[message.id] ?? PAGE_SIZE) + PAGE_SIZE }))}>Show more recipients ({receiptVisible[message.id] ?? PAGE_SIZE} of {receipts[message.id]?.length})</button></li>
+                  ) : null}
                 </ul>
               ) : null}
             </li>
           );
         })}
       </ul>
+      {rows.length > visible ? (
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <button type="button" className={btnGhost} onClick={onShowMore}>Show more</button>
+          <span className="text-xs text-muted">Showing {Math.min(visible, rows.length)} of {rows.length}</span>
+        </div>
+      ) : null}
+      </>
     ) : (
       <p className="mt-3 rounded-xl border border-dashed border-line px-4 py-6 text-sm text-muted">
         Nothing here yet.
@@ -788,7 +804,7 @@ export function CommunicationsView({
             {inbox.filter((item) => !item.readAt).length} unread
           </span>
         </div>
-        {messageList(inbox)}
+        {messageList(inbox, false, inboxVisible, () => setInboxVisible((v) => v + PAGE_SIZE))}
       </section>
 
       {options?.canWrite || (!isNewsletter && parentCanMessage) ? <section className="rounded-2xl border border-line bg-card p-4 shadow-card">
@@ -800,7 +816,7 @@ export function CommunicationsView({
             Senders and the Super Admin can inspect recipient read receipts.
           </span>
         </div>
-        {messageList(sent, true)}
+        {messageList(sent, true, sentVisible, () => setSentVisible((v) => v + PAGE_SIZE))}
       </section> : null}
     </div>
   );

@@ -65,14 +65,12 @@ function TreeSvg({ mini = false }: { mini?: boolean }) {
   );
 }
 function MovingChristmasTree() {
+  // One tree only (the duplicate mini tree doubled the SVG/animation nodes).
   return (
-    <>
-      <div className="holiday-bg-tree holiday-bg-tree-mini" aria-hidden="true"><TreeSvg mini /></div>
-      <div className="holiday-bg-tree" aria-hidden="true">
-        <span className="holiday-bg-tree-bubble">🎄 Merry Christmas!</span>
-        <TreeSvg />
-      </div>
-    </>
+    <div className="holiday-bg-tree" aria-hidden="true">
+      <span className="holiday-bg-tree-bubble">🎄 Merry Christmas!</span>
+      <TreeSvg />
+    </div>
   );
 }
 const GLYPHS: Record<HolidayTheme["motif"], string[]> = {
@@ -81,15 +79,14 @@ const GLYPHS: Record<HolidayTheme["motif"], string[]> = {
   gifts: ["🎁", "✦", "•"], flag: ["🇰🇪", "✦", "•"], flowers: ["🌸", "💐", "•"], book: ["🍎", "📚", "•"],
 };
 // Large horizontal headline rows gently falling downwards, staggered so
-// some are always on screen. Phones show only the first 3 (CSS hides rest).
+// some are always on screen. Kept to 3 rows (was 5) + 6 particles (was 14)
+// + 8 garland lights (was 16) so the wishes stay but repaint cost drops.
 const FLOW_ROWS = [
   { x: "0vw", duration: 42, delay: -6, secondary: false },
   { x: "-14vw", duration: 52, delay: -24, secondary: true },
   { x: "12vw", duration: 47, delay: -36, secondary: false },
-  { x: "-8vw", duration: 58, delay: -14, secondary: true },
-  { x: "16vw", duration: 50, delay: -44, secondary: false },
 ];
-const PARTICLES = Array.from({ length: 14 }, (_, i) => ({
+const PARTICLES = Array.from({ length: 6 }, (_, i) => ({
   left: (i * 37.7) % 100, size: 10 + ((i * 13) % 16), delay: -((i * 1.7) % 14),
   duration: 9 + ((i * 7) % 9), drift: ((i * 29) % 60) - 30, opacity: 0.35 + ((i * 11) % 50) / 100,
 }));
@@ -110,22 +107,30 @@ export function HolidayBackground() {
   // toggle (no re-render), resumes shortly after interaction stops.
   useEffect(() => {
     let t = 0;
-    const onScroll = () => { rootRef.current?.classList.add("holiday-bg-paused"); window.clearTimeout(t); t = window.setTimeout(() => rootRef.current?.classList.remove("holiday-bg-paused"), 600); };
+    const stillPaused = () => document.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const onScroll = () => { rootRef.current?.classList.add("holiday-bg-paused"); window.clearTimeout(t); t = window.setTimeout(() => { if (!stillPaused()) rootRef.current?.classList.remove("holiday-bg-paused"); }, 1200); };
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("touchstart", onScroll, { passive: true });
     window.addEventListener("pointerdown", onScroll, { passive: true });
-    return () => { window.removeEventListener("scroll", onScroll); window.removeEventListener("touchstart", onScroll); window.removeEventListener("pointerdown", onScroll); window.clearTimeout(t); };
+    window.addEventListener("wheel", onScroll, { passive: true });
+    window.addEventListener("keydown", onScroll);
+    return () => { window.removeEventListener("scroll", onScroll); window.removeEventListener("touchstart", onScroll); window.removeEventListener("pointerdown", onScroll); window.removeEventListener("wheel", onScroll); window.removeEventListener("keydown", onScroll); window.clearTimeout(t); };
   }, []);
   useEffect(() => {
-    const onVis = () => setPaused(document.hidden);
+    const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const onVis = () => setPaused(document.hidden || reduced());
+    const onBlur = () => setPaused(true);
+    onVis();
     document.addEventListener("visibilitychange", onVis);
-    return () => document.removeEventListener("visibilitychange", onVis);
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("focus", onVis);
+    return () => { document.removeEventListener("visibilitychange", onVis); window.removeEventListener("blur", onBlur); window.removeEventListener("focus", onVis); };
   }, []);
   if (!theme) return null;
   const glyphs = GLYPHS[theme.motif];
   return (
     <div ref={rootRef} className={`holiday-bg${paused ? " holiday-bg-paused" : ""}`} aria-hidden="true" style={{ ["--holiday-a" as string]: theme.colors[0], ["--holiday-b" as string]: theme.colors[1] }}>
-      <div className="holiday-bg-garland">{Array.from({ length: 16 }, (_, i) => <span key={i} style={{ animationDelay: `${(i % 7) * 0.28}s` }} />)}</div>
+      <div className="holiday-bg-garland">{Array.from({ length: 8 }, (_, i) => <span key={i} style={{ animationDelay: `${(i % 7) * 0.28}s` }} />)}</div>
       <div className="holiday-bg-flow" aria-hidden="true">
         {FLOW_ROWS.map((row, i) => (
           <span key={i} className={`holiday-bg-flow-row${row.secondary ? " holiday-bg-flow-row-sub" : ""}`}

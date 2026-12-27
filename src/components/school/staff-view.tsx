@@ -6,7 +6,11 @@ import type { Role } from "@/lib/school/model";
 import { can, isAdmin } from "@/lib/school/model";
 import { addAssignment, approveStaffRoleChange, changeStaffRole, createStaff, deleteUser, listCredentials, listStaffRoleChangeRequests, requestStaffRoleChange, removeAssignment, resetPassword, saveDeputyDelegations, saveInitials, savePrivileges, setDeputy, setUserActive } from "@/lib/school/api";
 
+const PAGE_SIZE = 25;
 export function StaffView({ ws, refresh, flash }: Gate) {
+  const [staffVisible, setStaffVisible] = useState(PAGE_SIZE);
+  const [roleVisible, setRoleVisible] = useState(PAGE_SIZE);
+  const staffMembers = ws.staff.filter((member) => member.role !== "student" && member.role !== "parent");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -68,7 +72,7 @@ export function StaffView({ ws, refresh, flash }: Gate) {
       {(ws.me.role === "super_admin" || ws.me.isDeputy) ? (
         <CredentialsPanel flash={flash} />
       ) : null}
-      {(ws.me.role === "super_admin" || ws.me.isDeputy) ? <section className="rounded-md border border-line bg-card p-4"><h2 className="font-serif text-xl text-navy">Role-change approvals</h2><p className="mt-1 text-sm text-muted">Teacher-to-admin and admin-to-teacher changes require approval from both the super admin and one deputy super admin. The role changes only after both approvals.</p>{roleRequestsError ? <div className="mt-2 text-sm text-bad" role="alert"><p>Could not load role-change requests: {roleRequestsError}</p><button className={btnGhost + " mt-2"} type="button" onClick={() => void loadRoleRequests()}>Retry</button></div> : roleRequests?.length ? <ul className="mt-3 space-y-3">{roleRequests.map((request) => <li key={request.id} className="rounded border border-line p-3"><p className="font-semibold">{request.fullName} · {request.currentRole} → {request.requestedRole}</p><p className="text-xs text-muted">Requested by {request.requesterName} · {new Date(request.createdAt).toLocaleString()}</p><p className="mt-1 text-xs">Super admin: {request.superApproved ? "Approved" : "Pending"} · Deputy: {request.deputyApproved ? "Approved" : "Pending"}</p><button className={btnGhost + " mt-2"} type="button" disabled={(ws.me.role === "super_admin" && request.superApproved) || (ws.me.isDeputy && request.deputyApproved)} onClick={async () => { try { const result = await approveStaffRoleChange({ data: { requestId: request.id } }); flash(result.complete ? "Both approvals received; staff role changed." : "Approval recorded. Waiting for the other required approver."); await loadRoleRequests(); await refresh(); } catch (error) { flash(errText(error), true); } }}>Approve as {ws.me.role === "super_admin" ? "super admin" : "deputy"}</button></li>)}</ul> : roleRequests ? <p className="mt-2 text-sm text-muted">No pending role-change requests.</p> : null}</section> : null}
+      {(ws.me.role === "super_admin" || ws.me.isDeputy) ? <section className="rounded-md border border-line bg-card p-4"><h2 className="font-serif text-xl text-navy">Role-change approvals</h2><p className="mt-1 text-sm text-muted">Teacher-to-admin and admin-to-teacher changes require approval from both the super admin and one deputy super admin. The role changes only after both approvals.</p>{roleRequestsError ? <div className="mt-2 text-sm text-bad" role="alert"><p>Could not load role-change requests: {roleRequestsError}</p><button className={btnGhost + " mt-2"} type="button" onClick={() => void loadRoleRequests()}>Retry</button></div> : roleRequests?.length ? <><ul className="mt-3 space-y-3">{roleRequests.slice(0, roleVisible).map((request) => <li key={request.id} className="rounded border border-line p-3"><p className="font-semibold">{request.fullName} · {request.currentRole} → {request.requestedRole}</p><p className="text-xs text-muted">Requested by {request.requesterName} · {new Date(request.createdAt).toLocaleString()}</p><p className="mt-1 text-xs">Super admin: {request.superApproved ? "Approved" : "Pending"} · Deputy: {request.deputyApproved ? "Approved" : "Pending"}</p><button className={btnGhost + " mt-2"} type="button" disabled={(ws.me.role === "super_admin" && request.superApproved) || (ws.me.isDeputy && request.deputyApproved)} onClick={async () => { try { const result = await approveStaffRoleChange({ data: { requestId: request.id } }); flash(result.complete ? "Both approvals received; staff role changed." : "Approval recorded. Waiting for the other required approver."); await loadRoleRequests(); await refresh(); } catch (error) { flash(errText(error), true); } }}>Approve as {ws.me.role === "super_admin" ? "super admin" : "deputy"}</button></li>)}</ul>{roleRequests.length > roleVisible ? <div className="mt-3 flex flex-wrap items-center gap-3"><button type="button" className={btnGhost} onClick={() => setRoleVisible((v) => v + PAGE_SIZE)}>Show more</button><span className="text-xs text-muted">Showing {Math.min(roleVisible, roleRequests.length)} of {roleRequests.length} requests</span></div> : null}</> : roleRequests ? <p className="mt-2 text-sm text-muted">No pending role-change requests.</p> : null}</section> : null}
       {isAdmin(ws.me.role) ? (
         <form className="rounded-md border border-line bg-card p-4" onSubmit={async (event) => {
           event.preventDefault();
@@ -148,7 +152,7 @@ export function StaffView({ ws, refresh, flash }: Gate) {
         <button className={btnClass} type="submit">Create account</button>
       </form>
       <ul className="space-y-3">
-        {ws.staff.filter((member) => member.role !== "student" && member.role !== "parent").map((member) => (
+        {staffMembers.slice(0, staffVisible).map((member) => (
           <li key={member.id} className="rounded-md border border-line bg-card p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -217,6 +221,12 @@ export function StaffView({ ws, refresh, flash }: Gate) {
           </li>
         ))}
       </ul>
+      {staffMembers.length > staffVisible ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="button" className={btnGhost} onClick={() => setStaffVisible((v) => v + PAGE_SIZE)}>Show more staff</button>
+          <span className="text-xs text-muted">Showing {Math.min(staffVisible, staffMembers.length)} of {staffMembers.length} staff</span>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -335,12 +345,14 @@ function Assignments({ userId, ws, refresh, flash }: { userId: string } & Gate) 
 
 
 function CredentialsPanel({ flash }: { flash: Gate["flash"] }) {
+  const [visible, setVisible] = useState(PAGE_SIZE);
   const [rows, setRows] = useState<{ id: string; fullName: string; email: string; role: string; active: boolean }[] | null>(null);
   const [credential, setCredential] = useState<{ email: string; password: string } | null>(null);
   const [busyId, setBusyId] = useState("");
   async function load() {
     try {
       const data = await listCredentials();
+      setVisible(PAGE_SIZE);
       setRows(data);
       flash("Account credential list loaded.");
     } catch (error) { flash(errText(error), true); }
@@ -351,7 +363,7 @@ function CredentialsPanel({ flash }: { flash: Gate["flash"] }) {
       <p className="mt-1 text-sm text-muted">For security, the portal never displays saved passwords. Super Admin and deputies can reset parent accounts. When a parent reset email is successfully sent, the temporary password is not shown here; if delivery fails, it is shown once for secure hand-off.</p>
       <button className={btnGhost + " mt-3"} type="button" onClick={load}>Load accounts</button>
       {credential ? <div className="mt-3 rounded-lg border border-emerald-300 bg-white p-3"><p className="font-semibold">Temporary password issued for {credential.email}</p><code className="mt-2 block break-all font-mono">{credential.password}</code><button type="button" className={btnGhost + " mt-2"} onClick={async () => { await navigator.clipboard.writeText(credential.password); flash("Temporary password copied."); }}>Copy password</button><button type="button" className={btnGhost + " ml-2 mt-2"} onClick={() => setCredential(null)}>Hide</button></div> : null}
-      {rows ? <ul className="mt-3 space-y-2">{rows.map((row) => <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white bg-white/90 p-3 text-sm"><span><strong>{row.fullName}</strong><br />{row.email} · {row.role} · {row.active ? "Active" : "Disabled"}</span><button type="button" disabled={busyId === row.id} className={btnGhost} onClick={async () => { setBusyId(row.id); try { const result = await resetPassword({ data: { email: row.email } }); if (result.temporaryPassword) setCredential({ email: result.email, password: result.temporaryPassword }); else setCredential(null); flash(result.emailSent ? `Temporary password emailed to ${row.email}.` : `Password reset. ${result.emailNote || "Email delivery unavailable."}`); } catch (error) { flash(errText(error), true); } finally { setBusyId(""); } }}>{busyId === row.id ? "Resetting…" : "Issue new password"}</button></li>)}</ul> : null}
+      {rows ? <><ul className="mt-3 space-y-2">{rows.slice(0, visible).map((row) => <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white bg-white/90 p-3 text-sm"><span><strong>{row.fullName}</strong><br />{row.email} · {row.role} · {row.active ? "Active" : "Disabled"}</span><button type="button" disabled={busyId === row.id} className={btnGhost} onClick={async () => { setBusyId(row.id); try { const result = await resetPassword({ data: { email: row.email } }); if (result.temporaryPassword) setCredential({ email: result.email, password: result.temporaryPassword }); else setCredential(null); flash(result.emailSent ? `Temporary password emailed to ${row.email}.` : `Password reset. ${result.emailNote || "Email delivery unavailable."}`); } catch (error) { flash(errText(error), true); } finally { setBusyId(""); } }}>{busyId === row.id ? "Resetting…" : "Issue new password"}</button></li>)}</ul>{rows.length > visible ? <div className="mt-3 flex flex-wrap items-center gap-3"><button type="button" className={btnGhost} onClick={() => setVisible((v) => v + PAGE_SIZE)}>Show more accounts</button><span className="text-xs text-muted">Showing {Math.min(visible, rows.length)} of {rows.length} accounts</span></div> : null}</> : null}
     </section>
   );
 }
