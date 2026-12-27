@@ -2379,3 +2379,20 @@ html.activity-splash-active .holiday-bg *{animation-play-state:paused!important}
 }
 html[data-portal-motion="reduced"] .holiday-bg *{animation:none!important}
 @media print{.holiday-bg{display:none!important}}
+
+/* Settings scroll speed (Ian 2026-12-27): ~1741 controls mounted eagerly
+   + LazyCard rootMargin 1600px made scrolling jank. Cards now mount at
+   500px, off-screen wrappers skip rendering via content-visibility on
+   the WRAPPER only (never page root — that blanked dashboard), intrinsic
+   size prevents scroll jump. No skeleton, letters unchanged. */
+.settings-lazy-card{content-visibility:auto;contain-intrinsic-size:auto 420px}
+.settings-lazy-card:empty{min-height:1px;contain-intrinsic-size:auto 1px}
+/* Splash lighter on phones: keep full circular rotating logo + rings +
+   aurora/ribbons/stars (Ian exact motion), drop comets/dust/rays/motes
+   and orbitals beyond 8 — fewer animated layers while tab loads. */
+@media (max-width:640px){
+.activity-splash .portal-loading-comets,.activity-splash .portal-loading-dust,.activity-splash .portal-loading-rays,.activity-splash .portal-loading-motes{display:none!important}
+.activity-splash .portal-loading-object:nth-child(n+9){display:none!important}
+.activity-splash .portal-loading-ribbon:nth-child(n+3){display:none!important}
+.holiday-bg-particle:nth-of-type(n+4){display:none}
+}
