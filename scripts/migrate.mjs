@@ -11,20 +11,29 @@
  *
  * No DATABASE_URL (local / preview builds) -> skip; the PGLite fallback applies
  * the same files at startup instead (see src/lib/db.ts).
+ *
+ * Neon options (scripts/db-config.mjs): preview/development deployments never
+ * migrate, so a preview build can never change the production database;
+ * migrations prefer the direct/unpooled string (DATABASE_URL_UNPOOLED /
+ * DIRECT_URL) over the pooled runtime DATABASE_URL, and a session advisory
+ * lock serializes concurrent production deploys. Each file still applies in
+ * its own transaction with its `_migrations` row.
  */
 import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import pg from "pg";
 import { pendingMigrations } from "./migration-plan.mjs";
+import { migrationDatabaseUrl, migrationDecision } from "./db-config.mjs";
 
-const databaseUrl = process.env.DATABASE_URL;
-if (!databaseUrl) {
-  console.log(
-    "[migrate] DATABASE_URL not set — skipping (the PGLite fallback migrates itself).",
-  );
+const decision = migrationDecision(process.env);
+for (const warning of decision.warnings) console.warn(warning);
+if (!decision.run) {
+  console.log(`[migrate] ${decision.reason}`);
   process.exit(0);
 }
+const databaseUrl = migrationDatabaseUrl(process.env);
+console.log(`[migrate] ${decision.reason}; connection from ${decision.source}.`);
 
 const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "..", "migrations");
 
@@ -44,7 +53,13 @@ async function main() {
 
   const pool = new pg.Pool({ connectionString: databaseUrl, max: 1 });
   const client = await pool.connect();
+  let locked = false;
   try {
+    // Serialize concurrent deploys so two builds cannot apply the same
+    // migration at once. Session-level lock: needs a direct connection;
+    // through a transaction pooler it may not hold, hence the warning above.
+    await client.query("SELECT pg_advisory_lock(hashtext('mukuyu-migrations'))");
+    locked = true;
     await client.query(
       "CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())",
     );
@@ -75,6 +90,13 @@ async function main() {
     }
     console.log(count ? `[migrate] done — ${count} migration(s) applied.` : "[migrate] up to date.");
   } finally {
+    if (locked) {
+      try {
+        await client.query("SELECT pg_advisory_unlock(hashtext('mukuyu-migrations'))");
+      } catch {
+        // Connection already gone — the lock dies with the session.
+      }
+    }
     client.release();
     await pool.end();
   }

@@ -1,4 +1,5 @@
 import { pendingMigrations } from "../../scripts/migration-plan.mjs";
+import { runtimeDbDecision } from "../../scripts/db-config.mjs";
 import { stripDesktopPersonalDataSeeds } from "../../scripts/desktop-migration-sanitizer.mjs";
 
 /** Which database backend is active. PGLite in preview, Neon when published. */
@@ -24,7 +25,11 @@ const pgliteDataDir =
  * the app has a working database even with nothing configured — the live preview
  * included. Swap in Neon later by just setting `DATABASE_URL`; no code changes.
  */
-export const dbSource: DbSource = databaseUrl ? "neon" : "pglite";
+const runtimeDecision = runtimeDbDecision(
+  typeof process !== "undefined" ? process.env : {},
+);
+for (const warning of runtimeDecision.warnings) console.warn(warning);
+export const dbSource: DbSource = runtimeDecision.backend;
 
 /**
  * Minimal shared SQL surface, satisfied by both Neon and PGLite. Both the
@@ -102,7 +107,20 @@ function createNeonSql(): Promise<Sql> {
     types.setTypeParser(OID_INT8, Number);
     types.setTypeParser(OID_DATE, identity);
     types.setTypeParser(OID_INTERVAL, identity);
-    const pool = new Pool({ connectionString: databaseUrl });
+    // Bounded pool: serverless instances are many and short-lived, so each
+    // holds few connections and releases idle ones quickly. The pooled
+    // (-pooler) Neon endpoint multiplexes these onto the database.
+    const pool = new Pool({
+      connectionString: databaseUrl,
+      max: 5,
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 10_000,
+    });
+    pool.on("error", (err) => {
+      // Idle-client errors (e.g. Neon suspending compute) must not crash
+      // the process; the next query opens a fresh connection.
+      console.error("[db] idle pool client error:", err.message);
+    });
     const sql = toSql(async <T>(text: string, params: unknown[]) => {
       const res = await pool.query(text, params);
       return res.rows as T[];
@@ -216,6 +234,7 @@ async function createSql(): Promise<Sql> {
         "or a server route loader, never from client code.",
     );
   }
+  if (runtimeDecision.fatal) throw new Error(runtimeDecision.fatal);
   return dbSource === "neon" ? createNeonSql() : createPgliteSql();
 }
 
@@ -269,7 +288,7 @@ export function ensureDbReady(): Promise<void> {
 const globalBoot = globalThis as typeof globalThis & {
   __pgBootstrapPromise__?: Promise<void>;
 };
-if (typeof window === "undefined" && dbSource === "pglite") {
+if (typeof window === "undefined" && dbSource === "pglite" && !runtimeDecision.fatal) {
   globalBoot.__pgBootstrapPromise__ ??= ensureDbReady().catch((err) => {
     globalBoot.__pgBootstrapPromise__ = undefined;
     console.error("[db] PGLite bootstrap failed:", err);
