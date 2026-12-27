@@ -121,8 +121,28 @@ test("colour never blocks letters: scenes behind opaque content", async () => {
 test("service worker cannot pin phone to old bundle", async () => {
   const { readFile } = await import("node:fs/promises");
   const sw = await readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
-  assert.ok(sw.includes("v2-tab-bg-20261227"), "cache version bumped");
+  assert.ok(sw.includes("v3-fullscreen-response-20261227"), "cache version bumped");
   const reg = await readFile(new URL("../pwa-offline.ts", import.meta.url), "utf8");
   for (const n of ['updateViaCache: "none"', "registration.update()", "controllerchange"])
     assert.ok(reg.includes(n), n);
+});
+
+test("full-screen splash: opening/saving/downloading/printing related, distinct", async () => {
+  const { activitySplashFor } = await import("./tab-background.ts");
+  assert.equal(activitySplashFor("Enter marks").headline, "Opening Enter Marks");
+  assert.equal(activitySplashFor("Enter marks").kind, "opening");
+  assert.equal(activitySplashFor("Timetable").theme.motif, "🕐📅");
+  assert.equal(activitySplashFor("Save term dates").kind, "saving");
+  assert.match(activitySplashFor("Save changes").headline, /Saving/);
+  assert.equal(activitySplashFor("Download parent contacts (CSV)").kind, "downloading");
+  assert.equal(activitySplashFor("Download parent contacts (CSV)").headline, "Preparing your download");
+  assert.equal(activitySplashFor("Print tab").kind, "printing");
+  // Related, not same: different tabs, different colours/motifs.
+  assert.notEqual(activitySplashFor("Enter marks").theme.a, activitySplashFor("Calendar").theme.a);
+  const ts = await (await import("node:fs/promises")).readFile(new URL("./tab-background.ts", import.meta.url), "utf8");
+  for (const n of ["activity-splash", "MKJ", "markTabContentReady", "450"]) assert.ok(ts.includes(n), n);
+  const css = await (await import("node:fs/promises")).readFile(new URL("../../styles.css", import.meta.url), "utf8");
+  for (const n of [".activity-splash{", ".activity-splash-ring", ".activity-splash-track", "pointer-events:none", "@media print{.activity-splash"]) assert.ok(css.includes(n), n);
+  const sw = await (await import("node:fs/promises")).readFile(new URL("../../../public/service-worker.js", import.meta.url), "utf8");
+  assert.ok(sw.includes("v3-fullscreen-response-20261227"), "SW bump so phone gets it");
 });
