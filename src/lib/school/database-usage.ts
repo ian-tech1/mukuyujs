@@ -24,6 +24,25 @@ export type DatabaseTableUsage = {
   approxRows: number;
 };
 
+/** Live compute/activity estimate (Ian 2026-12-28: "can you show the
+ * compute too"). Honest limit: Neon bills compute in CU-hours in its own
+ * console — that figure is NOT readable from inside Postgres, so this is
+ * live activity measured from pg_stat_activity / pg_stat_database
+ * (connections by state, longest running query, cache-hit ratio,
+ * transactions since stats reset). The Neon console remains final for
+ * CU-hours used/remaining, exactly like branch history for storage. */
+export type DatabaseCompute = {
+  activeConnections: number;
+  idleConnections: number;
+  idleInTransaction: number;
+  longestQuerySeconds: number;
+  cacheHitPercent: number | null;
+  transactionsSinceReset: number;
+  tempBytesSinceReset: number;
+  deadlocksSinceReset: number;
+  statsResetAt: string | null;
+};
+
 export type DatabaseUsage = {
   backend: "neon" | "pglite";
   databaseBytes: number;
@@ -36,8 +55,25 @@ export type DatabaseUsage = {
   connections: number;
   maxConnections: number;
   tables: DatabaseTableUsage[];
+  compute: DatabaseCompute;
   checkedAt: string;
 };
+
+/** Cache-hit ratio from pg_stat_database block counters; null when the
+ * database has not read any blocks yet (avoids a fake 0%/100%). */
+export function cacheHitPercent(blksHit: number, blksRead: number): number | null {
+  const hit = Number.isFinite(blksHit) ? Math.max(0, blksHit) : 0;
+  const read = Number.isFinite(blksRead) ? Math.max(0, blksRead) : 0;
+  if (hit + read === 0) return null;
+  return (hit / (hit + read)) * 100;
+}
+
+export function formatSeconds(seconds: number): string {
+  const value = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
+  if (value < 60) return `${value}s`;
+  if (value < 3600) return `${Math.floor(value / 60)}m ${value % 60}s`;
+  return `${Math.floor(value / 3600)}h ${Math.floor((value % 3600) / 60)}m`;
+}
 
 export function formatBytes(bytes: number): string {
   const value = Number.isFinite(bytes) ? Math.max(0, bytes) : 0;
@@ -103,6 +139,8 @@ export type DatabaseCleanupPreviewItem = {
   rows: number;
   approxBytes: number;
   available: boolean;
+  /** Per-category preview failure reason; other categories still show. */
+  error?: string;
 };
 
 export type DatabaseCleanupPreview = {
