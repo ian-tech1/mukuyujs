@@ -171,6 +171,14 @@ let splashMotif: HTMLElement | null = null;
 let splashShownAt = 0;
 let splashHideTimer = 0;
 let splashKind: ActivityKind = "opening";
+let splashHeadline = "";
+/** Scroll-vs-tap guard (Ian 2026-12-28: Settings showed "Opening…" while
+ * he was only scrolling). A finger that moves, or a page that scrolls,
+ * between pointerdown and click is a scroll gesture, never a tap. */
+export const TAP_MOVE_THRESHOLD_PX = 12;
+export function isScrollGesture(startX: number, startY: number, x: number, y: number, scrollDelta = 0): boolean {
+  return Math.hypot(x - startX, y - startY) > TAP_MOVE_THRESHOLD_PX || Math.abs(scrollDelta) > 8;
+}
 const WELCOME_ORBITALS: [string, string][] = [
   ["one","diamond"],["two","diamond"],["three","diamond"],["four","diamond"],
   ["five","ring"],["six","ring"],["seven","ring"],["eight","ring"],
@@ -239,7 +247,11 @@ function ensureSplash(): HTMLDivElement {
 export function showActivitySplash(label: string) {
   if (typeof document === "undefined") return;
   const { kind, theme, headline, sub } = activitySplashFor(label);
+  // Main tabs already splash on pointerdown in portal.tsx; the delegated
+  // click that follows must not restart the same splash.
+  if (splash?.classList.contains("activity-splash-show") && headline === splashHeadline && Date.now() - splashShownAt < 900) return;
   splashKind = kind;
+  splashHeadline = headline;
   const el = ensureSplash();
   el.dataset.kind = kind;
   // No colour override: exact welcome .portal-loading colours show.
@@ -291,7 +303,7 @@ export function installTabBackgroundResponse() {
   const respond = (event: Event) => {
     const target = event.target as Element | null;
     const el = target?.closest?.("button, a, [role='tab'], summary, [data-tab-bg]") as HTMLElement | null;
-    if (!el || el.closest("input, textarea, select")) return;
+    if (!el || el.closest("input, textarea, select, [data-no-splash]")) return;
     if ((el as HTMLButtonElement).disabled) return;
     const aria = el.getAttribute("aria-label") || "";
     if (/hide holiday|sign out/i.test(aria) || /^sign out$/i.test((el.textContent || "").trim())) return;
@@ -323,20 +335,40 @@ export function installTabBackgroundResponse() {
     window.setTimeout(() => el.classList.remove("tab-bg-pressed"), 350);
   };
 
+  // Tap only, never scroll (Ian 2026-12-28): pointerdown merely RECORDS
+  // where the finger landed. The splash fires on click, and only if the
+  // finger stayed put and the page did not scroll in between — a scroll
+  // that starts on a Settings card header/button no longer reads as
+  // "Opening…". Main drawer tabs keep their instant pointerdown splash
+  // in portal.tsx (navigateToView); the dedupe in showActivitySplash
+  // stops this click handler restarting it.
+  let downX = 0, downY = 0, downScrollY = 0, scrolled = false;
   const onPointerDown = (event: Event) => {
-    if (splash?.classList.contains("activity-splash-show") && Date.now() - splashShownAt > 350) {
-      const t = (event.target as Element | null)?.closest?.("button, a, [role='tab'], summary, [data-tab-bg]");
-      if (!t) { splashShownAt = 0; hideActivitySplash(); }
-    }
+    const e = event as PointerEvent;
     lastPointerEl = (event.target as Element | null)?.closest?.("button, a, [role='tab'], summary, [data-tab-bg]") ?? null;
     lastPointerAt = Date.now();
-    respond(event);
+    downX = e.clientX ?? 0; downY = e.clientY ?? 0;
+    downScrollY = window.scrollY; scrolled = false;
   };
-  // Keyboard/programmatic activation has no pointerdown; click covers it
-  // without double-applying after a real tap.
+  const onPointerMove = (event: Event) => {
+    if (!lastPointerEl || scrolled) return;
+    const e = event as PointerEvent;
+    if (isScrollGesture(downX, downY, e.clientX ?? downX, e.clientY ?? downY, window.scrollY - downScrollY)) scrolled = true;
+  };
+  const onPointerCancel = () => { scrolled = true; };
   const onClick = (event: Event) => {
+    const e = event as MouseEvent;
     const el = (event.target as Element | null)?.closest?.("button, a, [role='tab'], summary, [data-tab-bg]");
-    if (el && el === lastPointerEl && Date.now() - lastPointerAt < 700) return;
+    // Tap-to-dismiss the splash: a real tap (not a scroll) outside controls.
+    if (!el) {
+      if (!scrolled && splash?.classList.contains("activity-splash-show") && Date.now() - splashShownAt > 350) {
+        splashShownAt = 0; hideActivitySplash();
+      }
+      return;
+    }
+    if (el === lastPointerEl && Date.now() - lastPointerAt < 1500) {
+      if (scrolled || isScrollGesture(downX, downY, e.clientX ?? downX, e.clientY ?? downY, window.scrollY - downScrollY)) return;
+    }
     respond(event);
   };
   // Pause the flowing headline while scrolling (phone paint) and when
@@ -358,12 +390,16 @@ export function installTabBackgroundResponse() {
   applyFromUrl();
   ensureSplash(); // pre-mounted: first tap paints splash, no DOM build cost
   document.addEventListener("pointerdown", onPointerDown, { capture: true, passive: true });
+  document.addEventListener("pointermove", onPointerMove, { capture: true, passive: true });
+  document.addEventListener("pointercancel", onPointerCancel, { capture: true, passive: true });
   document.addEventListener("click", onClick, { capture: true, passive: true });
   window.addEventListener("scroll", pause, { passive: true });
   window.addEventListener("popstate", applyFromUrl);
   document.addEventListener("visibilitychange", onVisibility);
   return () => {
     document.removeEventListener("pointerdown", onPointerDown, { capture: true });
+    document.removeEventListener("pointermove", onPointerMove, { capture: true });
+    document.removeEventListener("pointercancel", onPointerCancel, { capture: true });
     document.removeEventListener("click", onClick, { capture: true });
     window.removeEventListener("scroll", pause);
     window.removeEventListener("popstate", applyFromUrl);
