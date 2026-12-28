@@ -15,6 +15,7 @@ import { MusicStudioCard } from "@/components/school/music-studio";
 import { AdminAutomationCards } from "@/components/school/admin-automation-cards";
 import { HolidayWishesCard } from "@/components/school/holiday-wishes-card";
 import { NativeSyncAdminCard } from "@/components/school/native-sync-admin-card";
+import { DatabaseUsageCard } from "@/components/school/database-usage-card";
 import { DEFAULT_ADMISSION_NUMBER_SETTINGS, formatAdmissionNumberExample, type AdmissionNumberSettings } from "@/lib/school/admission-number";
 import { getAdmissionNumberSettings, saveAdmissionNumberSettings } from "@/lib/school/api";
 import { MAX_GZIPPED_BACKUP_BYTES, MAX_WEB_BACKUP_JSON_BYTES } from "@/lib/school/backup-format";
@@ -24,26 +25,63 @@ import { DEFAULT_REPORT_CARD_COLORS, defaultReportLevelColors, reportCardColors,
 import { DEFAULT_REPORT_BACKUP_DOMAIN, DEFAULT_REPORT_PRIMARY_DOMAIN } from "@/lib/school/report-link";
 import { mergedTermYears, reportTermDates, type TermDateOverrides, type TermPeriod, type TermYear } from "@/lib/school/term-dates";
 
-/** Progressive mount for heavy Settings cards (Ian 2026-12-27: Settings hung
- * phones with ~1741 controls). Collapsible cards render only a summary row
- * until tapped open, so their controls and API loads do not exist at all
- * before then; once opened they stay mounted (closing only hides them, so
- * unsaved edits are not lost). Non-collapsible cards (ones that can render
- * null, e.g. desktop-sync) keep the old mount-when-near-viewport behaviour. */
+/** Every Settings section is OPEN by default (Ian 2026-12-28: "This all
+ * should be opened by default not hidden as they are, then users can decide
+ * to hide or not"). Heavy card contents still mount staggered (60ms apart)
+ * so ~1741 controls do not hang the phone in one frame; the section itself
+ * is visibly open from the first paint and fills in immediately. Once
+ * mounted, closing only hides a card, so unsaved edits are not lost.
+ * Non-collapsible cards keep mount-when-near-viewport behaviour. */
 /** Unlock-all / Hide-all (Ian 2026-12-28: "you have hidden everything —
  * add a button that can unlock every tab or hide every tab"). The super
  * admin buttons in SettingsView broadcast this event; every collapsible
  * card opens (mounting staggered so 26 heavy cards do not hang the phone
  * in one frame) or closes (staying mounted, so unsaved edits survive). */
 export const SETTINGS_SECTIONS_EVENT = "mukuyu:settings-sections";
+/** Selective hide (Ian 2026-12-28: "allow one to hide something selected
+ * will not hide other especially in settings"). Each section has its own
+ * 🙈 Hide button that hides ONLY that section (others stay as they are),
+ * remembered on this device; the header shows how many are hidden and can
+ * bring them all back. Unlock all / Hide all still work on top of this. */
+export const SETTINGS_HIDDEN_EVENT = "mukuyu:settings-hidden";
+const HIDDEN_STORAGE_KEY = "mukuyu-settings-hidden-sections";
+function readHiddenSections(): string[] {
+  try { const raw = window.localStorage.getItem(HIDDEN_STORAGE_KEY); const list = raw ? JSON.parse(raw) : []; return Array.isArray(list) ? list.filter((x) => typeof x === "string") : []; } catch { return []; }
+}
+function writeHiddenSections(list: string[]) {
+  try { window.localStorage.setItem(HIDDEN_STORAGE_KEY, JSON.stringify(list)); } catch { /* private mode */ }
+  window.dispatchEvent(new CustomEvent(SETTINGS_HIDDEN_EVENT, { detail: { hidden: list } }));
+}
 let lazyCardSeq = 0;
 function LazyCard({ label, collapsible = true, children }: { label: string; delayMs?: number; collapsible?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
   const [mounted, setMounted] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  useEffect(() => {
+    if (!collapsible) return;
+    setHidden(readHiddenSections().includes(label));
+    const onHidden = (event: Event) => {
+      const list = (event as CustomEvent<{ hidden?: string[] }>).detail?.hidden ?? [];
+      setHidden(list.includes(label));
+    };
+    window.addEventListener(SETTINGS_HIDDEN_EVENT, onHidden);
+    return () => window.removeEventListener(SETTINGS_HIDDEN_EVENT, onHidden);
+  }, [collapsible, label]);
+  const setSectionHidden = (hide: boolean) => {
+    const list = readHiddenSections().filter((x) => x !== label);
+    if (hide) list.push(label);
+    writeHiddenSections(list);
+  };
   const seqRef = useRef(-1);
   if (seqRef.current < 0) seqRef.current = lazyCardSeq++;
+  // Open by default: mount contents automatically, staggered by position.
+  useEffect(() => {
+    if (!collapsible || mounted || hidden) return;
+    const timer = window.setTimeout(() => setMounted(true), (seqRef.current % 26) * 60);
+    return () => window.clearTimeout(timer);
+  }, [collapsible, mounted, hidden]);
   useEffect(() => {
     if (!collapsible) return;
     let timer = 0;
@@ -71,11 +109,22 @@ function LazyCard({ label, collapsible = true, children }: { label: string; dela
     // content-visibility:auto on the wrapper only (never page root).
     return <div ref={ref} className="settings-lazy-card" data-settings-lazy={label}>{near ? children : null}</div>;
   }
+  if (hidden) {
+    return (
+      <div className="settings-lazy-card flex items-center justify-between gap-3 rounded-xl border border-dashed border-line bg-paper px-4 py-2" data-settings-lazy={label} data-settings-hidden="true">
+        <span className="text-sm text-muted">🙈 {label} — hidden</span>
+        <button type="button" data-no-splash="true" onClick={() => setSectionHidden(false)} className="shrink-0 text-sm font-semibold text-navy underline">👁 Show this section</button>
+      </div>
+    );
+  }
   return (
     <details className="settings-lazy-card" data-settings-lazy={label} open={open} onToggle={(event) => { const next = event.currentTarget.open; setOpen(next); if (next) setMounted(true); }}>
       <summary className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-line bg-card px-4 py-3 shadow-card">
         <span className="font-serif text-lg text-navy">{label}</span>
-        <span className="shrink-0 text-xs font-semibold text-muted">{open ? "Tap to close" : "Tap to open — loads only when opened"}</span>
+        <span className="flex shrink-0 items-center gap-3">
+          <span className="text-xs font-semibold text-muted">{open ? (mounted ? "Tap to close" : "Opening…") : "Tap to open"}</span>
+          <button type="button" data-no-splash="true" aria-label={`Hide only the ${label} section`} title="Hide only this section — others stay" onClick={(event) => { event.preventDefault(); event.stopPropagation(); setSectionHidden(true); }} className="rounded-lg border border-line bg-paper px-2 py-1 text-xs font-semibold text-navy">🙈 Hide</button>
+        </span>
       </summary>
       {mounted ? <div className="mt-3">{children}</div> : null}
     </details>
@@ -86,7 +135,14 @@ export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChang
   const canDownloadParentDetails = canActorAccess(ws.roleAccess, ws.me, "parentDetails", "download");
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupMsg, setBackupMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [allUnlocked, setAllUnlocked] = useState(false);
+  const [allUnlocked, setAllUnlocked] = useState(true);
+  const [hiddenCount, setHiddenCount] = useState(0);
+  useEffect(() => {
+    setHiddenCount(readHiddenSections().length);
+    const onHidden = (event: Event) => setHiddenCount(((event as CustomEvent<{ hidden?: string[] }>).detail?.hidden ?? []).length);
+    window.addEventListener(SETTINGS_HIDDEN_EVENT, onHidden);
+    return () => window.removeEventListener(SETTINGS_HIDDEN_EVENT, onHidden);
+  }, []);
   const rootRef = useRef<HTMLDivElement>(null);
   const setAllSections = (unlock: boolean) => {
     setAllUnlocked(unlock);
@@ -102,12 +158,15 @@ export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChang
         <h1 className="font-serif text-3xl text-navy">Settings</h1>
         <p className="text-sm text-muted">Marks and learner records are stored by academic year and term and are not automatically deleted by this app. For protection against hosting or database failure, download and securely store periodic backups as well.</p>
         <p className="text-sm text-muted">{can(ws.me, "settings") ? "School identity, the printed report, streams, subjects, exams and the grading scale." : "Change the password for this account."}</p>
-        <p className="text-sm text-muted">Sections below stay closed until you tap them, so Settings opens fast on phones. Nothing has been removed — holiday wishes, music and logos are inside their sections.{ws.me.role === "super_admin" ? " Use Unlock all tabs to open everything at once." : ""}</p>
-        {ws.me.role === "super_admin" ? <div className="mt-3 flex flex-wrap gap-2">
+        <p className="text-sm text-muted">Every section below is open by default — nothing is hidden. Hide only the sections you do not want with each section's 🙈 Hide button, or hide them all at once.</p>
+        <div className="mt-3 flex flex-wrap gap-2">
           <button type="button" data-no-splash="true" disabled={allUnlocked} onClick={() => setAllSections(true)} className={btnClass + " disabled:opacity-50"}>🔓 Unlock all tabs</button>
           <button type="button" data-no-splash="true" disabled={!allUnlocked} onClick={() => setAllSections(false)} className={btnGhost + " disabled:opacity-50"}>🙈 Hide all tabs</button>
-        </div> : null}
+          {hiddenCount > 0 ? <button type="button" data-no-splash="true" onClick={() => { writeHiddenSections([]); flash("Hidden Settings sections are back — use 🙈 Hide on any section to hide only that one."); }} className={btnGhost}>👁 Show hidden sections ({hiddenCount})</button> : null}
+        </div>
+        <p className="mt-2 text-xs text-muted">Tip: every section has its own 🙈 Hide button — it hides only that section, the others stay. Hidden sections are remembered on this device.</p>
       </header>
+      {ws.me.role === "super_admin" ? <DatabaseUsageCard /> : null}
       <PasswordCard flash={flash} />
       <LazyCard label="Desktop sync client" collapsible={false}><DesktopSyncClientCard flash={flash} /></LazyCard>
       {isAdmin(ws.me.role) ? <section className="rounded-xl border border-sky-200 bg-gradient-to-r from-sky-50 to-indigo-50 p-4">
