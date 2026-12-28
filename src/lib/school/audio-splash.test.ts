@@ -18,7 +18,9 @@ test("splash background first: two frames, opaque, scroll guard", () => {
   assert.ok(tb.includes("paintActivitySplash"));
   assert.ok(tb.includes("requestAnimationFrame(() => requestAnimationFrame"));
   assert.ok(tb.includes("activity-splash-instant"));
-  assert.ok(tb.includes("> 12") && tb.includes("downScrollY"), "scroll guard");
+  assert.ok(tb.includes("isScrollGesture") && tb.includes("TAP_MOVE_THRESHOLD_PX = 12") && tb.includes("downScrollY"), "scroll guard preserved");
+  assert.ok(!tb.includes("--splash-a"), "no invented colours");
+  assert.ok(!portal.includes("TabSkeleton"), "no skeleton");
   assert.ok(css.includes(".activity-splash-instant{transition:none!important;opacity:1!important"));
   const paint = portal.indexOf("paintActivitySplash(item)");
   const nav = portal.indexOf('void navigate({ to: "/portal"', paint);
