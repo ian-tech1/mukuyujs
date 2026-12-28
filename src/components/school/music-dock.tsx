@@ -362,8 +362,7 @@ export function StaffMusicDock({ url, options: rawOptions }: { url: string; opti
           {retryPending ? <p role="status" className="mt-1 text-xs text-muted">Retrying this source…</p> : null}
           {saved.autoSearch && autoLoading ? <p role="status" className="mt-1 text-xs text-muted">Loading public {saved.genre === "Mixed" ? "music" : saved.genre.toLowerCase()} from the online library…</p> : null}
           {saved.autoSearch && autoError ? <p role="status" className="mt-1 text-xs text-bad">{autoError}</p> : null}
-        </div>
-        </div> : null}
+                </div> : null}
         {chooser === "music" && hasMultipleTracks && !radioMode ? <div className="flex flex-wrap items-center gap-1">
           <button type="button" className="rounded-full border border-line px-3 py-2 text-xs font-semibold" onClick={() => move(-1)} aria-label="Previous song">⏮</button>
           <button type="button" className={`rounded-full border px-3 py-2 text-xs font-semibold ${shuffle ? "border-navy bg-navy text-white" : "border-line"}`} onClick={() => setShuffle(!shuffle)} aria-pressed={shuffle}>Shuffle</button>
