@@ -6,6 +6,7 @@ import { searchAutomaticMusic } from "@/lib/school/api";
 import type { MusicCatalogResult } from "@/lib/school/music-catalogs/types";
 import { MediaPanel } from "@/components/school/media-panel";
 import { expandFullPlayTracks, filterTracks, isPreviewOnlyMusicUrl } from "@/lib/school/media";
+import { stopYoutubePlayback } from "@/components/school/youtube-player";
 
 function playlistKey(tracks: MusicTrack[]) {
   const value = tracks.map((track) => track.url).join("\u001f");
@@ -248,6 +249,7 @@ export function StaffMusicDock({ url, options: rawOptions }: { url: string; opti
   }
 
   function chooseRadio(station: RadioStation) {
+    stopYoutubePlayback(); // radio and YouTube never play together
     clearRetryTimer();
     setRadioStation(station);
     setRadioMode(true);
@@ -259,6 +261,7 @@ export function StaffMusicDock({ url, options: rawOptions }: { url: string; opti
   }
 
   function chooseTrack(trackIndex: number) {
+    stopYoutubePlayback();
     clearRetryTimer();
     setRadioMode(false);
     setChooser("music");
@@ -327,9 +330,9 @@ export function StaffMusicDock({ url, options: rawOptions }: { url: string; opti
       <div className={`flex flex-wrap items-center ${compact ? "gap-2 px-2 py-2" : "gap-3 px-3 py-3"}`}>
         <div className="flex w-full rounded-xl border border-line bg-paper p-1" role="tablist" aria-label="Choose music, videos, TV or radio">
           <button type="button" role="tab" aria-selected={chooser === "music"} className={`flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-bold ${chooser === "music" ? "bg-navy text-white shadow-sm" : "text-navy hover:bg-card"}`} onClick={() => { setChooser("music"); if (radioMode) setRadioMode(false); }}><ListMusic size={15} aria-hidden="true" /> Music</button>
-          <button type="button" role="tab" aria-selected={chooser === "videos"} className={`flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-bold ${chooser === "videos" ? "bg-navy text-white shadow-sm" : "text-navy hover:bg-card"}`} onClick={() => setChooser("videos")}>🎬 Videos</button>
-          <button type="button" role="tab" aria-selected={chooser === "tv"} className={`flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-bold ${chooser === "tv" ? "bg-navy text-white shadow-sm" : "text-navy hover:bg-card"}`} onClick={() => setChooser("tv")}>📺 TV</button>
-          <button type="button" role="tab" aria-selected={chooser === "radio"} className={`flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-bold ${chooser === "radio" ? "bg-navy text-white shadow-sm" : "text-navy hover:bg-card"}`} onClick={() => { setChooser("radio"); setRadioOpen(true); if (!radioStations.length) void loadRadioStations(); }}><Radio size={15} aria-hidden="true" /> Live radio</button>
+          <button type="button" role="tab" aria-selected={chooser === "videos"} className={`flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-bold ${chooser === "videos" ? "bg-navy text-white shadow-sm" : "text-navy hover:bg-card"}`} onClick={() => { stopYoutubePlayback(); setChooser("videos"); }}>🎬 Videos</button>
+          <button type="button" role="tab" aria-selected={chooser === "tv"} className={`flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-bold ${chooser === "tv" ? "bg-navy text-white shadow-sm" : "text-navy hover:bg-card"}`} onClick={() => { stopYoutubePlayback(); setChooser("tv"); }}>📺 TV</button>
+          <button type="button" role="tab" aria-selected={chooser === "radio"} className={`flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-bold ${chooser === "radio" ? "bg-navy text-white shadow-sm" : "text-navy hover:bg-card"}`} onClick={() => { stopYoutubePlayback(); setChooser("radio"); setRadioOpen(true); if (!radioStations.length) void loadRadioStations(); }}><Radio size={15} aria-hidden="true" /> Live radio</button>
         </div>
         {(chooser === "music" || chooser === "videos" || chooser === "tv") ? <div className="w-full"><MediaPanel tracks={tracks} tab={chooser} onTabChange={(next) => setChooser(next)} compact /></div> : null}
         {chooser === "music" && tracks.length > 1 ? <label className="flex w-full items-center gap-2 rounded-xl border border-line bg-paper px-3 py-2 text-xs font-semibold text-navy"><ListMusic size={15} aria-hidden="true" /><span className="shrink-0">Choose track</span><select className="min-w-0 flex-1 bg-transparent text-right text-xs font-semibold" value={currentIndex} onChange={(event) => chooseTrack(Number(event.target.value))} aria-label="Choose music track">{tracks.map((track, trackIndex) => <option key={`${track.url}-${trackIndex}`} value={trackIndex}>{trackIndex + 1}. {track.title}</option>)}</select></label> : null}
@@ -362,7 +365,7 @@ export function StaffMusicDock({ url, options: rawOptions }: { url: string; opti
           {retryPending ? <p role="status" className="mt-1 text-xs text-muted">Retrying this source…</p> : null}
           {saved.autoSearch && autoLoading ? <p role="status" className="mt-1 text-xs text-muted">Loading public {saved.genre === "Mixed" ? "music" : saved.genre.toLowerCase()} from the online library…</p> : null}
           {saved.autoSearch && autoError ? <p role="status" className="mt-1 text-xs text-bad">{autoError}</p> : null}
-                </div> : null}
+        </div> : null}
         {chooser === "music" && hasMultipleTracks && !radioMode ? <div className="flex flex-wrap items-center gap-1">
           <button type="button" className="rounded-full border border-line px-3 py-2 text-xs font-semibold" onClick={() => move(-1)} aria-label="Previous song">⏮</button>
           <button type="button" className={`rounded-full border px-3 py-2 text-xs font-semibold ${shuffle ? "border-navy bg-navy text-white" : "border-line"}`} onClick={() => setShuffle(!shuffle)} aria-pressed={shuffle}>Shuffle</button>

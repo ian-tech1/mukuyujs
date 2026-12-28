@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { btnGhost } from "@/components/school/gate";
 import { errText } from "@/components/school/error-text";
-import { DATABASE_CLEANUP_CATEGORIES, formatBytes, usageSummary, type DatabaseCleanupCategoryId, type DatabaseCleanupPreview, type DatabaseUsage } from "@/lib/school/database-usage";
+import { DATABASE_CLEANUP_CATEGORIES, formatBytes, formatSeconds, usageSummary, type DatabaseCleanupCategoryId, type DatabaseCleanupPreview, type DatabaseUsage } from "@/lib/school/database-usage";
 import { previewDatabaseCleanup, runDatabaseCleanup } from "@/lib/school/database-cleanup-server";
 import { getDatabaseUsage } from "@/lib/school/database-usage-server";
 
@@ -152,6 +152,45 @@ export function DatabaseUsageCard() {
             Connections: {usage.connections} of {usage.maxConnections}.
           </p>
 
+          <div className="mt-5 border-t border-line pt-4">
+            <h3 className="font-serif text-lg text-navy">⚙️ Compute / activity</h3>
+            <p className="mt-1 text-sm text-muted">
+              Storage (above, in MB) and compute are different limits: storage is how much data is
+              saved; compute is the processing power used while the database works, billed by Neon
+              in CU-hours. CU-hours used/remaining only exist in the Neon console — they cannot be
+              read from inside the database — so this is the live activity estimate, and the Neon
+              console stays final for compute.
+            </p>
+            <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-lg bg-paper px-3 py-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted">Active now</p>
+                <p className="text-lg font-bold text-navy">{usage.compute.activeConnections} <span className="text-sm font-semibold text-muted">of {usage.connections} connections</span></p>
+              </div>
+              <div className="rounded-lg bg-paper px-3 py-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted">Idle / in transaction</p>
+                <p className="text-lg font-bold text-navy">{usage.compute.idleConnections} / {usage.compute.idleInTransaction}</p>
+              </div>
+              <div className="rounded-lg bg-paper px-3 py-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted">Longest query</p>
+                <p className="text-lg font-bold text-navy">{formatSeconds(usage.compute.longestQuerySeconds)}</p>
+              </div>
+              <div className="rounded-lg bg-paper px-3 py-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted">Cache hit</p>
+                <p className="text-lg font-bold text-navy">{usage.compute.cacheHitPercent === null ? "—" : `${usage.compute.cacheHitPercent.toFixed(1)}%`}</p>
+              </div>
+            </div>
+            <p className="mt-2 text-sm text-muted">
+              {usage.compute.transactionsSinceReset.toLocaleString("en-KE")} transactions ·{" "}
+              {formatBytes(usage.compute.tempBytesSinceReset)} temporary files ·{" "}
+              {usage.compute.deadlocksSinceReset} deadlocks
+              {usage.compute.statsResetAt
+                ? ` since stats reset ${new Date(usage.compute.statsResetAt).toLocaleString("en-KE", { timeZone: "Africa/Nairobi" })} EAT`
+                : " since stats reset"}
+              . High active connections or a long-running query is what burns compute fastest;
+              idle connections cost little, and Neon scales compute to zero when nobody is using it.
+            </p>
+          </div>
+
           {usage.tables.length > 0 ? (
             <div className="mt-4 overflow-x-auto">
               <table className="w-full min-w-[26rem] text-left text-sm">
@@ -191,7 +230,7 @@ export function DatabaseUsageCard() {
                       <span className="min-w-0 flex-1">
                         <span className="font-semibold text-navy">{item.label}</span>{" "}
                         <span className={item.caution === "safe" ? "text-xs font-bold text-emerald-700" : "text-xs font-bold text-amber-700"}>{item.caution === "safe" ? "SAFE" : "CAREFUL"}</span>
-                        <span className="block text-sm text-muted">{item.available ? `${item.rows.toLocaleString("en-KE")} row(s) · about ${formatBytes(item.approxBytes)}` : "Not available in this database"} — {item.detail}</span>
+                        <span className="block text-sm text-muted">{item.available ? `${item.rows.toLocaleString("en-KE")} row(s) · about ${formatBytes(item.approxBytes)}` : item.error ? `Could not preview this one: ${item.error}` : "Not available in this database"} — {item.detail}</span>
                         {category.retentionDays ? (
                           <span className="mt-1 flex items-center gap-2 text-sm text-muted">Older than
                             <select data-no-splash="true" aria-label={`Retention for ${item.label}`} className="rounded border border-line bg-card px-2 py-1" value={days[item.id] ?? category.defaultDays} onChange={(e) => { const v = Number(e.target.value); setDays((prev) => ({ ...prev, [item.id]: v })); }}>
