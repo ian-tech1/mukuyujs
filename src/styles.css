@@ -2396,3 +2396,7 @@ html[data-portal-motion="reduced"] .holiday-bg *{animation:none!important}
 .activity-splash .portal-loading-ribbon:nth-child(n+3){display:none!important}
 .holiday-bg-particle:nth-of-type(n+4){display:none}
 }
+
+/* Splash background-first (Ian 2026-12-28): INSTANT fully opaque show,
+   no .28s fade-in with page visible behind. Fade-out kept. */
+.activity-splash-instant{transition:none!important;opacity:1!important;visibility:visible!important;background-color:#04122e}

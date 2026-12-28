@@ -65,6 +65,39 @@ export function stopYoutubePlayback(): void {
 }
 
 const DEAD_KEY = "mukuyu-yt-dead-v1";
+export const AUDIO_ONLY_KEY = "mukuyu-yt-audio-only-v1";
+// Shared audio-only store (Ian 2026-12-28 live gap: toggle not found).
+// Player AND dock render the same toggle from this one store, persisted
+// per device, so it is visible before/without playback.
+let audioOnlyValue = false;
+try { audioOnlyValue = localStorage.getItem(AUDIO_ONLY_KEY) === "1"; } catch { /* private mode */ }
+const audioOnlyListeners = new Set<(v: boolean) => void>();
+export function getAudioOnly(): boolean { return audioOnlyValue; }
+export function setAudioOnly(v: boolean): void {
+  audioOnlyValue = v;
+  try { localStorage.setItem(AUDIO_ONLY_KEY, v ? "1" : "0"); } catch { /* optional */ }
+  audioOnlyListeners.forEach((fn) => fn(v));
+}
+export function useAudioOnly(): [boolean, (v: boolean) => void] {
+  const [v, setV] = useState(audioOnlyValue);
+  useEffect(() => {
+    setV(audioOnlyValue);
+    audioOnlyListeners.add(setV);
+    return () => { audioOnlyListeners.delete(setV); };
+  }, []);
+  return [v, setAudioOnly];
+}
+/** Always-visible toggle for dock + player. Play stays reachable. */
+export function AudioOnlyToggle({ className = "" }: { className?: string }) {
+  const [audioOnly, set] = useAudioOnly();
+  return <button type="button" aria-pressed={audioOnly} data-audio-only-toggle
+    aria-label={audioOnly ? "Show video" : "Audio only: hide video, keep music playing"}
+    title="Audio only hides the video picture; YouTube still streams it"
+    className={`min-h-11 rounded-full px-4 text-xs font-bold ${audioOnly ? "bg-navy text-white" : "border border-line text-navy"} ${className}`}
+    onClick={() => set(!audioOnly)}>
+    {audioOnly ? "🎬 Show video" : "🎧 Audio only"}
+  </button>;
+}
 const VOLUME_KEY = "mukuyu-yt-volume-v1";
 
 function loadDead(): Set<string> {
@@ -81,7 +114,8 @@ export function YoutubePlayerHost() {
   const [active, setActive] = useState(false);
   const [label, setLabel] = useState("");
   const [playing, setPlaying] = useState(false);
-  const [audioOnly, setAudioOnly] = useState(false);
+  const [audioOnly] = useAudioOnly();
+  const [isTv, setIsTv] = useState(false);
   const [volume, setVolume] = useState(80);
   const stateRef = useRef({ queue: [] as YoutubeSong[], index: 0, playlist: false,
     tv: false, onUnavailable: undefined as ((n: string) => void) | undefined,
@@ -147,11 +181,11 @@ export function YoutubePlayerHost() {
   async function run(cmd: Command) {
     if (cmd.kind === "stop") {
       playerRef.current?.stopVideo();
-      stateRef.current.tv = false;
+      stateRef.current.tv = false; setIsTv(false);
       setActive(false); setPlaying(false);
       return;
     }
-    if (cmd.kind === "tv") setAudioOnly(false); // TV is picture: no audio-only
+    setIsTv(cmd.kind === "tv"); // TV is picture: cover never hides TV (preference kept for music)
     setActive(true);
     setLabel(cmd.label);
     const s = stateRef.current;
@@ -235,33 +269,31 @@ export function YoutubePlayerHost() {
     className={`${active ? "" : "hidden "}fixed bottom-3 left-3 z-50 w-[min(24rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-line bg-card shadow-2xl`}>
     <div className="relative aspect-video w-full bg-black">
       <div ref={mountRef} className="h-full w-full [&>iframe]:h-full [&>iframe]:w-full" />
-      {audioOnly ? <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-navy px-4 text-center text-white">
+      {audioOnly && !isTv ? <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-navy px-4 text-center text-white">
         <p className="text-sm font-bold">🎧 Audio only</p>
         <p className="line-clamp-2 text-xs">{label}</p>
         <button type="button" className="min-h-11 rounded-full bg-white px-5 text-sm font-bold text-navy"
           onClick={() => (playing ? playerRef.current?.pauseVideo() : playerRef.current?.playVideo())}>
           {playing ? "⏸ Pause" : "▶ Play"}
         </button>
-        <p className="text-[11px] opacity-80">Video hidden; YouTube still streams it — tap Show video for the picture.</p>
+        <p className="text-[11px] opacity-80">Video hidden; YouTube still streams it (not true audio-only data saving) — tap 🎬 Show video for the picture.</p>
       </div> : null}
     </div>
     <div className="flex items-center gap-1 px-2 py-2">
-      <button type="button" aria-label={stateRef.current.tv ? "Previous channel (P)" : "Previous song (P)"} className="min-h-11 rounded-full border border-line px-3 text-sm font-bold" onClick={() => step(-1)}>⏮</button>
+      <button type="button" aria-label={isTv ? "Previous channel (P)" : "Previous song (P)"} className="min-h-11 rounded-full border border-line px-3 text-sm font-bold" onClick={() => step(-1)}>⏮</button>
       <button type="button" aria-label={playing ? "Pause (K)" : "Play (K)"}
         className="min-h-11 flex-1 rounded-full bg-navy px-3 text-sm font-bold text-white"
         onClick={() => (playing ? playerRef.current?.pauseVideo() : playerRef.current?.playVideo())}>
         {playing ? "⏸ Pause" : "▶ Play"}
       </button>
-      <button type="button" aria-label={stateRef.current.tv ? "Next channel (N)" : "Next song (N)"} className="min-h-11 rounded-full border border-line px-3 text-sm font-bold" onClick={() => step(1)}>⏭</button>
-{stateRef.current.tv ? <span className="px-2 text-xs font-bold text-bad">● LIVE</span> :
-      <button type="button" className="min-h-11 rounded-full border border-line px-3 text-xs font-bold"
-        onClick={() => setAudioOnly(!audioOnly)}>{audioOnly ? "🎬 Video" : "🎧 Audio"}</button>}
+      <button type="button" aria-label={isTv ? "Next channel (N)" : "Next song (N)"} className="min-h-11 rounded-full border border-line px-3 text-sm font-bold" onClick={() => step(1)}>⏭</button>
+{isTv ? <span className="px-2 text-xs font-bold text-bad">● LIVE</span> : <AudioOnlyToggle />}
       <button type="button" aria-label="Stop and close player" className="min-h-11 rounded-full border border-line px-3 text-sm font-bold"
-        onClick={() => { playerRef.current?.stopVideo(); setActive(false); setPlaying(false); }}>✕</button>
+        onClick={() => { playerRef.current?.stopVideo(); setActive(false); setPlaying(false); setIsTv(false); }}>✕</button>
     </div>
     <div className="flex items-center gap-2 px-3 pb-2">
       <p className="min-w-0 flex-1 truncate text-xs font-semibold text-navy">
-{stateRef.current.tv ? `📺 ${current?.channel || label} · LIVE` :
+{isTv ? `📺 ${current?.channel || label} · LIVE` :
           <>{label}{current?.durationSeconds ? ` · ${formatDuration(current.durationSeconds)}` : ""} · plays in full</>}
       </p>
       <label className="flex shrink-0 items-center gap-1 text-[11px] text-muted">Vol

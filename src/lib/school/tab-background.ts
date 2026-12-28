@@ -244,6 +244,14 @@ function ensureSplash(): HTMLDivElement {
   splashMotif = splash.querySelector(".activity-splash-motif");
   return splash;
 }
+/** Paint splash, resolve after TWO frames: related background fully
+ *  on screen BEFORE page switches (Ian: background first, then opens). */
+export function paintActivitySplash(label: string): Promise<void> {
+  showActivitySplash(label);
+  if (typeof window === "undefined") return Promise.resolve();
+  return new Promise((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+}
 export function showActivitySplash(label: string) {
   if (typeof document === "undefined") return;
   const { kind, theme, headline, sub } = activitySplashFor(label);
@@ -263,7 +271,8 @@ export function showActivitySplash(label: string) {
   document.documentElement.classList.add("activity-splash-active");
   window.clearTimeout(splashHideTimer);
   el.classList.remove("activity-splash-hide");
-  el.classList.add("activity-splash-show");
+  el.classList.add("activity-splash-show", "activity-splash-instant");
+  void el.offsetWidth; // commit opaque splash before any view switch
   const track = el.querySelector<HTMLElement>(".activity-splash-track span");
   if (track) { track.style.animation = "none"; void track.offsetWidth; track.style.animation = ""; }
   const reduced = document.documentElement.dataset.portalMotion === "reduced" ||
@@ -282,7 +291,7 @@ export function hideActivitySplash() {
   const wait = Math.max(0, min - (Date.now() - splashShownAt));
   window.clearTimeout(splashHideTimer);
   splashHideTimer = window.setTimeout(() => {
-    splash?.classList.remove("activity-splash-show");
+    splash?.classList.remove("activity-splash-show", "activity-splash-instant");
     splash?.classList.add("activity-splash-hide");
     document.documentElement.classList.remove("activity-splash-active");
   }, wait);
@@ -359,6 +368,7 @@ export function installTabBackgroundResponse() {
   const onClick = (event: Event) => {
     const e = event as MouseEvent;
     const el = (event.target as Element | null)?.closest?.("button, a, [role='tab'], summary, [data-tab-bg]");
+    if (el?.closest("[data-main-tab]")) return; // navigateToView splashed on pointerdown
     // Tap-to-dismiss the splash: a real tap (not a scroll) outside controls.
     if (!el) {
       if (!scrolled && splash?.classList.contains("activity-splash-show") && Date.now() - splashShownAt > 350) {

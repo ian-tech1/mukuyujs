@@ -6,7 +6,7 @@ import { searchAutomaticMusic } from "@/lib/school/api";
 import type { MusicCatalogResult } from "@/lib/school/music-catalogs/types";
 import { MediaPanel } from "@/components/school/media-panel";
 import { expandFullPlayTracks, filterTracks, isPreviewOnlyMusicUrl } from "@/lib/school/media";
-import { stopYoutubePlayback } from "@/components/school/youtube-player";
+import { AudioOnlyToggle, stopYoutubePlayback } from "@/components/school/youtube-player";
 
 function playlistKey(tracks: MusicTrack[]) {
   const value = tracks.map((track) => track.url).join("\u001f");
@@ -334,6 +334,7 @@ export function StaffMusicDock({ url, options: rawOptions }: { url: string; opti
           <button type="button" role="tab" aria-selected={chooser === "tv"} className={`flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-bold ${chooser === "tv" ? "bg-navy text-white shadow-sm" : "text-navy hover:bg-card"}`} onClick={() => { stopYoutubePlayback(); setChooser("tv"); }}>📺 TV</button>
           <button type="button" role="tab" aria-selected={chooser === "radio"} className={`flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-bold ${chooser === "radio" ? "bg-navy text-white shadow-sm" : "text-navy hover:bg-card"}`} onClick={() => { stopYoutubePlayback(); setChooser("radio"); setRadioOpen(true); if (!radioStations.length) void loadRadioStations(); }}><Radio size={15} aria-hidden="true" /> Live radio</button>
         </div>
+        {(chooser === "music" || chooser === "videos") ? <div className="flex w-full flex-wrap items-center gap-2 rounded-xl border border-line bg-paper px-3 py-2"><AudioOnlyToggle /><p className="min-w-0 flex-1 text-[11px] text-muted">🎧 Audio only hides the video, music keeps playing in full. YouTube still streams the video, so data use is similar. Saved on this device.</p></div> : null}
         {(chooser === "music" || chooser === "videos" || chooser === "tv") ? <div className="w-full"><MediaPanel tracks={tracks} tab={chooser} onTabChange={(next) => setChooser(next)} compact /></div> : null}
         {chooser === "music" && tracks.length > 1 ? <label className="flex w-full items-center gap-2 rounded-xl border border-line bg-paper px-3 py-2 text-xs font-semibold text-navy"><ListMusic size={15} aria-hidden="true" /><span className="shrink-0">Choose track</span><select className="min-w-0 flex-1 bg-transparent text-right text-xs font-semibold" value={currentIndex} onChange={(event) => chooseTrack(Number(event.target.value))} aria-label="Choose music track">{tracks.map((track, trackIndex) => <option key={`${track.url}-${trackIndex}`} value={trackIndex}>{trackIndex + 1}. {track.title}</option>)}</select></label> : null}
         {(chooser === "music" || chooser === "radio") ? <div className="min-w-0 flex-1 basis-full">

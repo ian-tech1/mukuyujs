@@ -68,7 +68,7 @@ import { normalizeWelcomeDisplay } from "@/lib/school/welcome-display";
 import { applyDisplayPreferences, applyPortalBackdropColors, DEFAULT_DISPLAY_PREFERENCES, DISPLAY_PALETTES, NATURE_BACKDROP_SCENES, NATURE_BACKDROP_SCENE_LABELS, readDisplayPreferences, saveDisplayPreferences, type LocalDisplayPreferences } from "@/lib/school/display";
 import { shouldNavigateFromPortalNavEvent } from "@/lib/school/portal-navigation";
 import { isNativeAndroidApp } from "@/lib/pwa-install";
-import { applyTabBackground, markTabContentReady, resolveTabBackground, showActivitySplash } from "@/lib/school/tab-background";
+import { applyTabBackground, markTabContentReady, paintActivitySplash, resolveTabBackground, showActivitySplash } from "@/lib/school/tab-background";
 
 const LABELS: Record<string, string> = {
   home: "Overview",
@@ -759,21 +759,27 @@ function PortalPage() {
     // progress bar shows. The old full-screen tab-opening overlay covered
     // the new tab for 300ms, blocked taps, and cost a heavy blurred paint
     // on every switch — the main "tabs respond slowly" feel on phones.
-    prefetchView(item);
+    prefetchView(item); // chunk loads behind splash, no page switch yet
     applyTabBackground(item); // instant related background, no re-render cost
-    showActivitySplash(item); // exact welcome motion, every main tab, pointerdown
-    showInstantTabShell(item); // header/skeleton paints in the tap itself
     document.documentElement.dataset.portalTabOpening = item;
-    setOpen(false); // drawer closes immediately, before chunk/data arrive
+    setOpen(false); // drawer closes immediately so splash owns the screen
     setDisplaySettingsOpen(false);
-    window.scrollTo(0, 0);
-    setVisitedViews((prev) => {
-      // Keep-alive every visited tab: returning shows real content instantly.
-      return prev.includes(item) ? prev : [...prev, item];
+    // BACKGROUND FIRST, then page opens (Ian 2026-12-28): paint opaque
+    // related splash two frames BEFORE switching view, so old/new page
+    // is never visible behind/before it. Splash stays Settings seconds.
+    const token = activityTokenRef.current;
+    void paintActivitySplash(item).then(() => {
+      if (activityTokenRef.current !== token) return; // newer tap won
+      showInstantTabShell(item);
+      window.scrollTo(0, 0);
+      setVisitedViews((prev) => {
+        // Keep-alive every visited tab (uncapped): returning is instant.
+        return prev.includes(item) ? prev : [...prev, item];
+      });
+      setPendingView(item);
+      previousViewRef.current = item;
+      void navigate({ to: "/portal", search: { view: item } });
     });
-    setPendingView(item);
-    previousViewRef.current = item;
-    void navigate({ to: "/portal", search: { view: item } });
     if (tabOpeningTimerRef.current !== null) window.clearTimeout(tabOpeningTimerRef.current);
     tabOpeningTimerRef.current = window.setTimeout(() => {
       delete document.documentElement.dataset.portalTabOpening;
@@ -814,7 +820,7 @@ function PortalPage() {
               type="button"
               className={`portal-nav-item flex h-14 w-full touch-manipulation items-center rounded-xl px-4 text-left text-xl font-bold active:scale-[.99] ${current === item ? "portal-nav-item-active text-paper" : "text-paper/90"}`}
               aria-current={current === item ? "page" : undefined}
-              data-tab-bg={item}
+              data-tab-bg={item} data-main-tab
               onPointerDown={(event) => {
                 // Navigate on pointerdown, not click: waiting for click +
                 // router + lazy chunk left the drawer open over a blank
@@ -864,10 +870,10 @@ function PortalPage() {
             <p className="truncate text-base text-muted">{ws.profile.termName} {ws.profile.academicYear}</p>
             <NetworkStatusIndicator />
             {isAndroidApp === false ? <Suspense fallback={null}><OfflineCachePanel workspace={ws} disabled={offlineOnly || !networkOnline} credentialReady={offlineCredentialOwnerId === ws.me.id} onCredential={(ownerId, passphrase) => { offlineCredentialRef.current = { ownerId, passphrase }; setOfflineCredentialOwnerId(ownerId); }} onLock={() => { offlineCredentialRef.current = null; setOfflineCredentialOwnerId(null); }} /></Suspense> : null}
-            {views.includes("notifications") ? <button type="button" className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-line bg-card px-3 text-xs font-semibold text-navy shadow-sm" data-tab-bg="notifications" onPointerDown={() => navigateToView("notifications")} onClick={() => navigateToView("notifications")} aria-label={`${communicationCounts.notifications} unread notifications`}>
+            {views.includes("notifications") ? <button type="button" className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-line bg-card px-3 text-xs font-semibold text-navy shadow-sm" data-tab-bg="notifications" data-main-tab onPointerDown={() => navigateToView("notifications")} onClick={() => navigateToView("notifications")} aria-label={`${communicationCounts.notifications} unread notifications`}>
               <Bell size={16} aria-hidden="true" /><span className="hidden sm:inline">Notifications</span><span className="rounded-full bg-brass-soft px-2 py-0.5 text-[11px] font-bold text-navy">{communicationCounts.notifications > 99 ? "99+" : communicationCounts.notifications}</span>
             </button> : null}
-            {views.includes("newsletters") ? <button type="button" className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-line bg-card px-3 text-xs font-semibold text-navy shadow-sm" data-tab-bg="newsletters" onPointerDown={() => navigateToView("newsletters")} onClick={() => navigateToView("newsletters")} aria-label={`${communicationCounts.newsletters} unread newsletters`}>
+            {views.includes("newsletters") ? <button type="button" className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-line bg-card px-3 text-xs font-semibold text-navy shadow-sm" data-tab-bg="newsletters" data-main-tab onPointerDown={() => navigateToView("newsletters")} onClick={() => navigateToView("newsletters")} aria-label={`${communicationCounts.newsletters} unread newsletters`}>
               <Newspaper size={16} aria-hidden="true" /><span className="hidden sm:inline">Newsletters</span><span className="rounded-full bg-brass-soft px-2 py-0.5 text-[11px] font-bold text-navy">{communicationCounts.newsletters > 99 ? "99+" : communicationCounts.newsletters}</span>
             </button> : null}
           </div>
