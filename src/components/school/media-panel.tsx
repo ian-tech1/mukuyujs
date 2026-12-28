@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { FULL_PLAY_TOP_TRACKS, MEDIA_VIDEOS, MUSIC_CATEGORIES, TV_CHANNELS, filterTracks, nextQueueIndex, playlistEmbedUrl, tvLiveEmbedUrl, youtubeEmbedUrl, youtubeIdFromUrl } from "@/lib/school/media";
+import { FULL_PLAY_TOP_TRACKS, MEDIA_VIDEOS, MUSIC_CATEGORIES, TV_CHANNELS, categoryEmbedUrl, filterCategories, filterTracks, nextQueueIndex, playlistEmbedUrl, tvLiveEmbedUrl, youtubeEmbedUrl, youtubeIdFromUrl } from "@/lib/school/media";
 import type { MusicTrack } from "@/lib/school/music";
 
 type MediaTab = "music" | "videos" | "tv";
@@ -10,9 +10,13 @@ type MediaTab = "music" | "videos" | "tv";
  * end — no 30-second previews), free official TV live streams, and every
  * player loads only after a tap so phones stay fast and data-light.
  */
-export function MediaPanel({ tracks, initialTab = "music", compact = false }: { tracks?: MusicTrack[]; initialTab?: MediaTab; compact?: boolean }) {
+export function MediaPanel({ tracks, initialTab = "music", tab: controlledTab, onTabChange, compact = false }: { tracks?: MusicTrack[]; initialTab?: MediaTab; tab?: MediaTab; onTabChange?: (tab: MediaTab) => void; compact?: boolean }) {
   const queue = tracks?.length ? tracks : FULL_PLAY_TOP_TRACKS;
-  const [tab, setTab] = useState<MediaTab>(initialTab);
+  const [innerTab, setInnerTab] = useState<MediaTab>(initialTab);
+  const tab = controlledTab ?? innerTab;
+  // Songs-under-TV fix: switching tab stops every player, so music never
+  // keeps showing/playing under TV (and TV audio never overlaps music).
+  function setTab(next: MediaTab) { setPlayingId(""); setPlaylist(""); setPlayingLabel(""); setAudioOnly(false); setInnerTab(next); onTabChange?.(next); }
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const [playingId, setPlayingId] = useState("");
@@ -21,6 +25,7 @@ export function MediaPanel({ tracks, initialTab = "music", compact = false }: { 
   const [pasteError, setPasteError] = useState("");
   const [audioOnly, setAudioOnly] = useState(false);
   const [playlist, setPlaylist] = useState("");
+  const [categoryQuery, setCategoryQuery] = useState("");
   const shown = useMemo(() => filterTracks(queue, query), [queue, query]);
   const current = queue[Math.min(index, queue.length - 1)];
 
@@ -53,13 +58,13 @@ export function MediaPanel({ tracks, initialTab = "music", compact = false }: { 
       {tabBtn("music", "🎵 Music")}{tabBtn("videos", "🎬 Videos")}{tabBtn("tv", "📺 TV")}
     </div>
 
-    {(playingId && !playingId.startsWith("live:")) || playlist ? <div className="mt-3">
+    {tab !== "tv" && ((playingId && !playingId.startsWith("live:")) || playlist) ? <div className="mt-3">
       <p className="mb-1 truncate text-xs font-semibold text-muted">▶ {playingLabel} · plays in full</p>
       <button type="button" className="mb-2 min-h-11 rounded-full border border-line px-4 text-sm font-bold" onClick={() => setAudioOnly(!audioOnly)}>
         {audioOnly ? "🎬 Show video" : "🎧 Audio only (no video)"}
       </button>
       <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-black">
-        <iframe key={playlist || playingId} className="h-full w-full" src={playlist ? playlistEmbedUrl(playlist) : youtubeEmbedUrl(playingId)} title={playingLabel}
+        <iframe key={playlist || playingId} className="h-full w-full" src={playlist.startsWith("cat:") ? categoryEmbedUrl(MUSIC_CATEGORIES.find((c) => `cat:${c.name}` === playlist) || MUSIC_CATEGORIES[0]!) : playlist ? playlistEmbedUrl(playlist) : youtubeEmbedUrl(playingId)} title={playingLabel}
           loading="lazy" referrerPolicy="strict-origin-when-cross-origin"
           allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen />
         {audioOnly ? <div className="absolute inset-0 flex items-center justify-center bg-navy text-center text-white"><p className="px-4 text-sm font-bold">🎧 Audio only<br/><span className="text-xs font-normal">Music keeps playing — video hidden to save data. Tap Show video for controls.</span></p></div> : null}
@@ -67,9 +72,12 @@ export function MediaPanel({ tracks, initialTab = "music", compact = false }: { 
     </div> : null}
 
     {tab === "music" ? <div className="mt-3">
-      <div className="mb-3 grid gap-2 sm:grid-cols-2">
-        {MUSIC_CATEGORIES.map((cat) => <button key={cat.playlistId} type="button" className="min-h-11 rounded-xl border border-line bg-card px-3 py-2 text-left"
-          onClick={() => { setPlaylist(cat.playlistId); setPlayingId(""); setPlayingLabel(cat.name); }}>
+      <label className="mb-2 block text-xs font-semibold text-navy">Search categories
+        <input className="mt-1 w-full rounded-lg border border-line px-3 py-2 text-sm" value={categoryQuery} onChange={(e) => setCategoryQuery(e.target.value)} placeholder="Bongo, Reggae, Wakadinali, Gospel…" />
+      </label>
+      <div className="mb-3 grid max-h-72 gap-2 overflow-y-auto sm:grid-cols-2">
+        {filterCategories(MUSIC_CATEGORIES, categoryQuery).map((cat) => <button key={cat.name} type="button" className="min-h-11 rounded-xl border border-line bg-card px-3 py-2 text-left"
+          onClick={() => { setPlaylist(`cat:${cat.name}`); setPlayingId(""); setPlayingLabel(cat.name); }}>
           <span className="block text-sm font-bold text-navy">{cat.name}</span>
           <span className="block text-xs text-muted">{cat.note} · uncountable, auto-updating</span>
         </button>)}
@@ -116,7 +124,7 @@ export function MediaPanel({ tracks, initialTab = "music", compact = false }: { 
     </div> : null}
 
     {tab === "tv" ? <div className="mt-3">
-      <p className="text-xs text-muted">Free live TV inside the website. Tap a channel — it plays here, no new site. (Citizen TV live is now paid members-only on YouTube, so it is not listed.)</p>
+      <p className="text-xs text-muted">Free live TV inside the website. Tap a channel — it plays here, no new site. (Citizen TV live is now paid members-only on YouTube, so it is not listed. Some Kenyan channels only allow viewers in Kenya — if a channel says unavailable, tap Open live on YouTube.)</p>
       <div className="mt-2 grid gap-2 sm:grid-cols-2">
         {TV_CHANNELS.map((channel) => <button key={channel.youtubeChannelId} type="button"
           className="min-h-11 rounded-xl border border-line bg-card px-3 py-2 text-left"
@@ -125,6 +133,7 @@ export function MediaPanel({ tracks, initialTab = "music", compact = false }: { 
           <span className="block text-xs text-muted">{channel.note}</span>
         </button>)}
       </div>
+      {playingId.startsWith("live:") ? <p className="mt-2 text-xs"><a className="font-bold text-navy underline" target="_blank" rel="noreferrer" href={(TV_CHANNELS.find((c) => `live:${c.youtubeChannelId}` === playingId) || TV_CHANNELS[0]!).liveUrl}>▶ Open live on YouTube if unavailable here</a></p> : null}
       {playingId.startsWith("live:") ? <div className="mt-3 aspect-video w-full overflow-hidden rounded-xl bg-black">
         <iframe key={playingId} className="h-full w-full" title={playingLabel} loading="lazy"
           src={tvLiveEmbedUrl(TV_CHANNELS.find((c) => `live:${c.youtubeChannelId}` === playingId) || TV_CHANNELS[0]!)}
