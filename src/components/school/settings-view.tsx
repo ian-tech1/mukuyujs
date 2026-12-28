@@ -30,11 +30,33 @@ import { mergedTermYears, reportTermDates, type TermDateOverrides, type TermPeri
  * before then; once opened they stay mounted (closing only hides them, so
  * unsaved edits are not lost). Non-collapsible cards (ones that can render
  * null, e.g. desktop-sync) keep the old mount-when-near-viewport behaviour. */
+/** Unlock-all / Hide-all (Ian 2026-12-28: "you have hidden everything —
+ * add a button that can unlock every tab or hide every tab"). The super
+ * admin buttons in SettingsView broadcast this event; every collapsible
+ * card opens (mounting staggered so 26 heavy cards do not hang the phone
+ * in one frame) or closes (staying mounted, so unsaved edits survive). */
+export const SETTINGS_SECTIONS_EVENT = "mukuyu:settings-sections";
+let lazyCardSeq = 0;
 function LazyCard({ label, collapsible = true, children }: { label: string; delayMs?: number; collapsible?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const seqRef = useRef(-1);
+  if (seqRef.current < 0) seqRef.current = lazyCardSeq++;
+  useEffect(() => {
+    if (!collapsible) return;
+    let timer = 0;
+    const onSections = (event: Event) => {
+      const unlock = Boolean((event as CustomEvent<{ open?: boolean }>).detail?.open);
+      window.clearTimeout(timer);
+      if (!unlock) { setOpen(false); return; }
+      setOpen(true);
+      timer = window.setTimeout(() => setMounted(true), (seqRef.current % 26) * 60);
+    };
+    window.addEventListener(SETTINGS_SECTIONS_EVENT, onSections);
+    return () => { window.removeEventListener(SETTINGS_SECTIONS_EVENT, onSections); window.clearTimeout(timer); };
+  }, [collapsible]);
   useEffect(() => {
     if (collapsible || near) return;
     const el = ref.current;
@@ -64,13 +86,27 @@ export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChang
   const canDownloadParentDetails = canActorAccess(ws.roleAccess, ws.me, "parentDetails", "download");
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupMsg, setBackupMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [allUnlocked, setAllUnlocked] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const setAllSections = (unlock: boolean) => {
+    setAllUnlocked(unlock);
+    window.dispatchEvent(new CustomEvent(SETTINGS_SECTIONS_EVENT, { detail: { open: unlock } }));
+    // Nested <details> inside cards (role blocks, term periods, mark
+    // history) follow too; their onToggle handlers sync React state.
+    rootRef.current?.querySelectorAll("details").forEach((d) => { d.open = unlock; });
+    flash(unlock ? "All Settings tabs unlocked — every section is open below." : "All Settings tabs hidden — tap any section to open it.");
+  };
   return (
-    <div className="max-w-4xl space-y-6">
+    <div ref={rootRef} className="max-w-4xl space-y-6">
       <header>
         <h1 className="font-serif text-3xl text-navy">Settings</h1>
         <p className="text-sm text-muted">Marks and learner records are stored by academic year and term and are not automatically deleted by this app. For protection against hosting or database failure, download and securely store periodic backups as well.</p>
         <p className="text-sm text-muted">{can(ws.me, "settings") ? "School identity, the printed report, streams, subjects, exams and the grading scale." : "Change the password for this account."}</p>
-        <p className="text-sm text-muted">Sections below stay closed until you tap them, so Settings opens fast on phones. Nothing has been removed — holiday wishes, music and logos are inside their sections.</p>
+        <p className="text-sm text-muted">Sections below stay closed until you tap them, so Settings opens fast on phones. Nothing has been removed — holiday wishes, music and logos are inside their sections.{ws.me.role === "super_admin" ? " Use Unlock all tabs to open everything at once." : ""}</p>
+        {ws.me.role === "super_admin" ? <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" data-no-splash="true" disabled={allUnlocked} onClick={() => setAllSections(true)} className={btnClass + " disabled:opacity-50"}>🔓 Unlock all tabs</button>
+          <button type="button" data-no-splash="true" disabled={!allUnlocked} onClick={() => setAllSections(false)} className={btnGhost + " disabled:opacity-50"}>🙈 Hide all tabs</button>
+        </div> : null}
       </header>
       <PasswordCard flash={flash} />
       <LazyCard label="Desktop sync client" collapsible={false}><DesktopSyncClientCard flash={flash} /></LazyCard>
