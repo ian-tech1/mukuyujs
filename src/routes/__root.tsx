@@ -2,8 +2,8 @@ import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-r
 import { useEffect, useState } from "react";
 import { AuthProvider } from "@/lib/auth/provider";
 import { PreviewHostBridge } from "@/components/preview-host-bridge";
-import { DownloadActivityOverlay } from "@/components/school/download-activity-overlay";
 import { HolidayBackground } from "@/components/school/holiday-background";
+import { DownloadActivityOverlay } from "@/components/school/download-activity-overlay";
 import { getWelcomePage } from "@/lib/school/api";
 import { maybeSendDueHolidayWishes } from "@/lib/school/holiday-wishes-server";
 import { PORTAL_BACKDROP_THEME_IDS, type AppearancePalette } from "@/lib/school/model";
@@ -11,6 +11,8 @@ import { applyDisplayPreferences, applyPortalBackdropColors, readDisplayPreferen
 import { installTabBackgroundResponse } from "@/lib/school/tab-background";
 import { initializePwaInstallCapture } from "@/lib/pwa-install";
 import { registerOfflineServiceWorker } from "@/lib/pwa-offline";
+import { installChunkReloadGuard } from "@/lib/chunk-reload";
+import { YoutubePlayerHost } from "@/components/school/youtube-player";
 import appCss from "../styles.css?url";
 
 export const Route = createRootRoute({
@@ -48,6 +50,7 @@ export const Route = createRootRoute({
         </AuthProvider>
         <DeferredHolidayBackground />
         <DownloadActivityOverlay />
+        <YoutubePlayerHost />
         <Scripts />
       </body>
     </html>
@@ -81,15 +84,13 @@ function DeferredHolidayBackground() {
     const t = window.setTimeout(() => setReady(true), 1200);
     return () => window.clearTimeout(t);
   }, []);
-  // Ian 2026-12-27: auto wishes display restored (exact holiday headline/
-  // motif moving, Settings backgroundEnabled toggle inside component).
-  // No rays/skeleton: pointer-events-none overlay, phone-light CSS.
   return ready ? <HolidayBackground /> : null;
 }
 
 function AppearanceBootstrap() {
   useEffect(() => {
     const uninstallTabBg = installTabBackgroundResponse();
+    const uninstallChunkGuard = installChunkReloadGuard();
     initializePwaInstallCapture();
     void registerOfflineServiceWorker();
     const apply = (colors: Record<string, unknown>) => {
@@ -115,7 +116,7 @@ function AppearanceBootstrap() {
         // Invalid or unavailable browser storage should not prevent the portal from loading.
       }
     }).finally(() => applyDisplayPreferences(readDisplayPreferences()));
-    return uninstallTabBg;
+    return () => { uninstallTabBg(); uninstallChunkGuard(); };
   }, []);
   return null;
 }

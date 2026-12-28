@@ -5,7 +5,7 @@ export async function registerOfflineServiceWorker(): Promise<boolean> {
     // updateViaCache:"none" + explicit update(): phones must never stay
     // pinned to an old bundle (Ian 2026-12-27 "NOT FIXED" — tab background
     // merged but his Chrome/PWA kept serving the previous build).
-    const registration = await navigator.serviceWorker.register("/service-worker.js?v=18-settings-default-open-20261228", {
+    const registration = await navigator.serviceWorker.register("/service-worker.js?v=22-youtube-advanced-20261228", {
       scope: "/", updateViaCache: "none",
     });
     const activateWaiting = () => registration.waiting?.postMessage({ type: "SKIP_WAITING" });
@@ -24,8 +24,8 @@ export async function registerOfflineServiceWorker(): Promise<boolean> {
     navigator.serviceWorker.addEventListener("controllerchange", () => {
       if (reloading) return;
       try {
-        if (sessionStorage.getItem("mukuyu-sw-reloaded-v18-settings-default-open-20261228")) return;
-        sessionStorage.setItem("mukuyu-sw-reloaded-v18-settings-default-open-20261228", "1");
+        if (sessionStorage.getItem("mukuyu-sw-reloaded-v22-youtube-advanced-20261228")) return;
+        sessionStorage.setItem("mukuyu-sw-reloaded-v22-youtube-advanced-20261228", "1");
       } catch { /* private mode: still reload once via flag */ }
       reloading = true;
       window.location.reload();

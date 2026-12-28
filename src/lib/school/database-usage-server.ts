@@ -3,6 +3,7 @@ import { dbSource, getSql } from "@/lib/db";
 import { requireActor } from "@/lib/school/api";
 import { isTrueSuper } from "@/lib/school/actor";
 import {
+  cacheHitPercent,
   parseStorageLimit,
   usageSummary,
   type DatabaseTableUsage,
@@ -64,6 +65,42 @@ export const getDatabaseUsage = createServerFn({ method: "GET" }).handler(
        order by pg_total_relation_size(c.oid) desc
        limit 15`;
 
+    // Compute/activity estimate. Neon CU-hours live only in the Neon
+    // console; from inside Postgres we can honestly show live load:
+    // connections by state, longest running query (duration only, never
+    // query text), cache-hit ratio and counters since stats reset.
+    const [compute] = await sql<{
+      active_connections: number;
+      idle_connections: number;
+      idle_in_transaction: number;
+      longest_query_seconds: number;
+      blks_hit: number;
+      blks_read: number;
+      transactions: number;
+      temp_bytes: number;
+      deadlocks: number;
+      stats_reset: string | null;
+    }>`
+      select
+        (select count(*)::int from pg_stat_activity
+          where datname = current_database() and state = 'active') as active_connections,
+        (select count(*)::int from pg_stat_activity
+          where datname = current_database() and state = 'idle') as idle_connections,
+        (select count(*)::int from pg_stat_activity
+          where datname = current_database() and state like 'idle in transaction%') as idle_in_transaction,
+        (select coalesce(max(extract(epoch from (now() - query_start))), 0)::bigint
+           from pg_stat_activity
+          where datname = current_database() and state = 'active'
+            and pid <> pg_backend_pid()) as longest_query_seconds,
+        coalesce(d.blks_hit, 0)::bigint as blks_hit,
+        coalesce(d.blks_read, 0)::bigint as blks_read,
+        coalesce(d.xact_commit + d.xact_rollback, 0)::bigint as transactions,
+        coalesce(d.temp_bytes, 0)::bigint as temp_bytes,
+        coalesce(d.deadlocks, 0)::bigint as deadlocks,
+        d.stats_reset::text as stats_reset
+        from pg_stat_database d
+       where d.datname = current_database()`;
+
     const { limitBytes, limitSource } = parseStorageLimit(
       typeof process !== "undefined" ? process.env : {},
     );
@@ -93,6 +130,20 @@ export const getDatabaseUsage = createServerFn({ method: "GET" }).handler(
       connections: Number(counts?.connections ?? 0),
       maxConnections: Number(counts?.max_connections ?? 0),
       tables: tableRows,
+      compute: {
+        activeConnections: Number(compute?.active_connections ?? 0),
+        idleConnections: Number(compute?.idle_connections ?? 0),
+        idleInTransaction: Number(compute?.idle_in_transaction ?? 0),
+        longestQuerySeconds: Number(compute?.longest_query_seconds ?? 0),
+        cacheHitPercent: cacheHitPercent(
+          Number(compute?.blks_hit ?? 0),
+          Number(compute?.blks_read ?? 0),
+        ),
+        transactionsSinceReset: Number(compute?.transactions ?? 0),
+        tempBytesSinceReset: Number(compute?.temp_bytes ?? 0),
+        deadlocksSinceReset: Number(compute?.deadlocks ?? 0),
+        statsResetAt: compute?.stats_reset ?? null,
+      },
       checkedAt: new Date().toISOString(),
     };
   },

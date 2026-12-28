@@ -57,7 +57,11 @@ const PARTS: Record<DatabaseCleanupCategoryId, Part[]> = {
   ],
   excess_snapshots: [
     // Keep newest per kind; $1 is unused (fixed keep-counts in the SQL).
-    { table: "office_backups", columns: ["id", "kind", "created_at"], where: "(kind = 'scheduled' and id not in (select id from office_backups where kind = 'scheduled' order by created_at desc limit 10)) or (kind in ('manual','pre-restore','pre-delete') and id not in (select id from office_backups b2 where b2.kind = office_backups.kind order by b2.created_at desc limit 5))", usesDays: false },
+    // Outer table is aliased `t` in both preview and delete queries, so the
+    // correlated reference must be t.kind — office_backups.kind raised
+    // 'invalid reference to FROM-clause entry for table "office_backups"'
+    // in preview (Ian's screenshot 2026-12-28).
+    { table: "office_backups", columns: ["id", "kind", "created_at"], where: "(t.kind = 'scheduled' and t.id not in (select id from office_backups where kind = 'scheduled' order by created_at desc limit 10)) or (t.kind in ('manual','pre-restore','pre-delete') and t.id not in (select id from office_backups b2 where b2.kind = t.kind order by b2.created_at desc limit 5))", usesDays: false },
   ],
   old_audit_logs: [
     { table: "school_audit_log", columns: ["created_at"], where: "created_at < now() - ($1 || ' days')::interval", usesDays: true },
@@ -90,16 +94,24 @@ async function previewItem(sql: Sql, selection: DatabaseCleanupSelection, column
   const parts = usableParts(selection.id, columns);
   let rows = 0;
   let approxBytes = 0;
+  let error = "";
   for (const part of parts) {
     const params = part.usesDays ? [String(selection.days)] : [];
-    const [row] = await sql.query<{ rows: number; bytes: number }>(
-      `select count(*)::int as rows, coalesce(sum(pg_column_size(t)), 0)::bigint as bytes from ${part.table} t where ${part.where}`,
-      params,
-    );
-    rows += Number(row?.rows ?? 0);
-    approxBytes += Number(row?.bytes ?? 0);
+    try {
+      const [row] = await sql.query<{ rows: number; bytes: number }>(
+        `select count(*)::int as rows, coalesce(sum(pg_column_size(t)), 0)::bigint as bytes from ${part.table} t where ${part.where}`,
+        params,
+      );
+      rows += Number(row?.rows ?? 0);
+      approxBytes += Number(row?.bytes ?? 0);
+    } catch (err) {
+      // One broken category must not kill the whole preview (that is how
+      // the office_backups alias bug hid every other count). Surface the
+      // reason on that item only; it stays unselectable in the UI.
+      error = err instanceof Error ? err.message : String(err);
+    }
   }
-  return { rows, approxBytes, available: parts.length > 0 };
+  return { rows, approxBytes, available: parts.length > 0 && !error, error };
 }
 
 async function requireSuper() {
@@ -132,6 +144,7 @@ export const previewDatabaseCleanup = createServerFn({ method: "POST" })
         rows: result.rows,
         approxBytes: result.approxBytes,
         available: result.available,
+        ...(result.error ? { error: result.error } : {}),
       });
     }
     return {
@@ -173,7 +186,7 @@ export const runDatabaseCleanup = createServerFn({ method: "POST" })
         for (const part of usableParts(selection.id, columns)) {
           const params = part.usesDays ? [String(selection.days)] : [];
           const [row] = await tx.query<{ rows: number }>(
-            `with d as (delete from ${part.table} where ${part.where} returning 1) select count(*)::int as rows from d`,
+            `with d as (delete from ${part.table} t where ${part.where} returning 1) select count(*)::int as rows from d`,
             params,
           );
           rows += Number(row?.rows ?? 0);
