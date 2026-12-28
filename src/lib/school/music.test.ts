@@ -166,7 +166,7 @@ test("Top 100 full-play fix: Apple/Spotify previews detected, YouTube plays full
 test("Videos and free TV embeds are official YouTube only", () => {
   assert.ok(MEDIA_VIDEOS.length >= 4);
   for (const v of MEDIA_VIDEOS) assert.match(v.youtubeId, /^[A-Za-z0-9_-]{6,}$/);
-  assert.deepEqual(TV_CHANNELS.map((c) => c.name), ["KTN News Kenya", "NTV Kenya", "KBC Channel 1", "Hope TV Kenya", "Al Jazeera English"]);
+  assert.equal(TV_CHANNELS.length, 21); for (const required of ["KTN News Kenya", "NTV Kenya", "KBC Channel 1", "Hope TV Kenya", "Al Jazeera English"]) assert.ok(TV_CHANNELS.some((c) => c.name === required), "missing required channel: " + required);
   for (const c of TV_CHANNELS) assert.ok(tvLiveEmbedUrl(c).startsWith("https://www.youtube.com/embed/live_stream?channel=UC"));
   assert.equal(youtubeIdFromUrl("https://youtu.be/abcdefghijk"), "abcdefghijk");
   assert.equal(youtubeIdFromUrl("https://example.test/watch?v=abcdefghijk"), "");
