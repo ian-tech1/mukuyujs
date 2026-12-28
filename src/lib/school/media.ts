@@ -79,18 +79,58 @@ export function youtubeEmbedUrl(videoId: string): string {
   return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}?playsinline=1&rel=0`;
 }
 
-export type TvChannel = { name: string; note: string; youtubeChannelId: string; liveUrl: string };
-// Free official live streams only. Citizen TV Kenya went members-only on
-// YouTube in Nov 2026, so it is deliberately not listed as free.
+export type TvGroup = "Kenya News" | "Kenya Vernacular" | "Faith" | "International";
+export type TvChannel = {
+  name: string; note: string; group: TvGroup;
+  /** Verified channel ID (public sources 2026-12-28) — never invented.
+   *  Absent only for TV47, whose exact ID case could not be verified:
+   *  it uses its verified @tv47kenya live link/embed fallback instead. */
+  youtubeChannelId?: string;
+  liveUrl: string;
+  /** "detect" = server API live-detection (100 units/channel/refresh);
+   *  "embed" = live_stream embed/link only, zero quota. Tiering keeps
+   *  8 detected x 100 + 1 = 801 units/refresh, 6h cache ~= 3,204/day. */
+  tier: "detect" | "embed";
+  /** Honest restriction label, e.g. members-only live. */
+  restriction?: string;
+};
+// Channel IDs verified from public sources 2026-12-28 (vidIQ/SPEAKRJ/
+// Streamwrld/broadcaster pages in docs). Citizen/Inooro/Ramogi live went
+// members-only (KSh350/mo) Nov 2026 — listed honestly, never as free.
+// GBS/Family/Elevate/Look UP/Athiani: no verified ID+live evidence found,
+// deliberately excluded rather than guessed.
 export const TV_CHANNELS: TvChannel[] = [
-  { name: "KTN News Kenya", note: "Kenya news · free live", youtubeChannelId: "UCKVsdeoHExltrWMuK0hOWmg", liveUrl: "https://www.youtube.com/@ktnnews_kenya/live" },
-  { name: "NTV Kenya", note: "Kenya news & shows · free live", youtubeChannelId: "UCqBJ47FjJcl61fmSbcadAVg", liveUrl: "https://www.youtube.com/@ntvkenya/live" },
-  { name: "KBC Channel 1", note: "Kenya Broadcasting Corporation · free live", youtubeChannelId: "UCypNjM5hP1qcUqQZe57jNfg", liveUrl: "https://www.youtube.com/@KBCChannel1/live" },
-  { name: "Hope TV Kenya", note: "Faith & inspiration · free live", youtubeChannelId: "UClJq8G6FjEeXyMH6UgimnLw", liveUrl: "https://www.youtube.com/@hopetv_ke/live" },
-  { name: "Al Jazeera English", note: "World news · free live 24/7", youtubeChannelId: "UCNye-wNBqNL5ZzHSJj3l8Bg", liveUrl: "https://www.youtube.com/@aljazeeraenglish/live" },
+  { name: "KTN News Kenya", note: "Kenya news · free live", group: "Kenya News", tier: "detect", youtubeChannelId: "UCKVsdeoHExltrWMuK0hOWmg", liveUrl: "https://www.youtube.com/@ktnnews_kenya/live" },
+  { name: "NTV Kenya", note: "Kenya news & shows · free live", group: "Kenya News", tier: "detect", youtubeChannelId: "UCqBJ47FjJcl61fmSbcadAVg", liveUrl: "https://www.youtube.com/@ntvkenya/live" },
+  { name: "KBC Channel 1", note: "Kenya Broadcasting Corporation · free live", group: "Kenya News", tier: "detect", youtubeChannelId: "UCypNjM5hP1qcUqQZe57jNfg", liveUrl: "https://www.youtube.com/@KBCChannel1/live" },
+  { name: "K24 TV", note: "Kenya news & entertainment · free live", group: "Kenya News", tier: "detect", youtubeChannelId: "UCt3SE-Mvs3WwP7UW-PiFdqQ", liveUrl: "https://www.youtube.com/@K24tv/live" },
+  { name: "TV47 Kenya", note: "Home of Untold Stories · free live", group: "Kenya News", tier: "embed", liveUrl: "https://www.youtube.com/@tv47kenya/live" },
+  { name: "Switch TV Kenya", note: "Youth, talk, sports · Kenya", group: "Kenya News", tier: "embed", youtubeChannelId: "UCUhrpGr_luwUzVaxiW5Jkhw", liveUrl: "https://www.youtube.com/@switchtvkenya/live" },
+  { name: "Ebru TV Kenya", note: "Entertainment, news & lifestyle", group: "Kenya News", tier: "embed", youtubeChannelId: "UCdYjYt4YGhEbCGMv1fbv0pg", liveUrl: "https://www.youtube.com/@ebrutvkenya/live" },
+  { name: "Citizen TV Kenya", note: "Kenya news · live is members-only", group: "Kenya News", tier: "embed", youtubeChannelId: "UChBQgieUidXV1CmDxSdRm3g", liveUrl: "https://www.youtube.com/@kenyacitizentv/live", restriction: "Members-only live (KSh350/month on YouTube) — free on free-to-air TV" },
+  { name: "Kameme TV", note: "Kikuyu · news & entertainment", group: "Kenya Vernacular", tier: "detect", youtubeChannelId: "UCd9nkc2XA77NMxBvQz35I2Q", liveUrl: "https://www.youtube.com/@KamemeTv/live" },
+  { name: "Kass TV", note: "Kalenjin · Rift Valley news", group: "Kenya Vernacular", tier: "detect", youtubeChannelId: "UC45o8sYJCfkY79LBNDHUHPg", liveUrl: "https://www.youtube.com/channel/UC45o8sYJCfkY79LBNDHUHPg/live" },
+  { name: "Mutongoi TV", note: "Kamba · news & current affairs, free", group: "Kenya Vernacular", tier: "detect", youtubeChannelId: "UC6WdGeTbFycaB3li8ANQ35w", liveUrl: "https://www.youtube.com/@mutongoitvfmofficial9972/live" },
+  { name: "Inooro TV", note: "Kikuyu · live is members-only", group: "Kenya Vernacular", tier: "embed", youtubeChannelId: "UCZlNMLTVNxzwB0axilK-rDw", liveUrl: "https://www.youtube.com/@inoorotvkenya/live", restriction: "Members-only live (KSh350/month bundle) — free on free-to-air TV" },
+  { name: "Ramogi TV", note: "Dholuo · live is members-only", group: "Kenya Vernacular", tier: "embed", youtubeChannelId: "UCE0YXdRyT9WC96KZfn7C9mQ", liveUrl: "https://www.youtube.com/channel/UCE0YXdRyT9WC96KZfn7C9mQ/live", restriction: "Members-only live (KSh350/month bundle) — free on free-to-air TV" },
+  { name: "Hope TV Kenya", note: "Faith & inspiration · free live", group: "Faith", tier: "detect", youtubeChannelId: "UClJq8G6FjEeXyMH6UgimnLw", liveUrl: "https://www.youtube.com/@hopetv_ke/live" },
+  { name: "Al Jazeera English", note: "World news · free live 24/7", group: "International", tier: "embed", youtubeChannelId: "UCNye-wNBqNL5ZzHSJj3l8Bg", liveUrl: "https://www.youtube.com/@aljazeeraenglish/live" },
+  { name: "DW News", note: "Germany · English world news live", group: "International", tier: "embed", youtubeChannelId: "UCknLrEdhRCp1aegoMintz8Q", liveUrl: "https://www.youtube.com/@dwnews/live" },
+  { name: "France 24 English", note: "France · English world news live", group: "International", tier: "embed", youtubeChannelId: "UCQfwfsi5VrQ8yKZ-UWmAEFg", liveUrl: "https://www.youtube.com/@FRANCE24English/live" },
+  { name: "Sky News", note: "UK rolling news live · may geo-restrict", group: "International", tier: "embed", youtubeChannelId: "UCoMdktPbSTixAyNGwb-UYkQ", liveUrl: "https://www.youtube.com/@SkyNews/live" },
+  { name: "TRT World", note: "Türkiye · English world news live", group: "International", tier: "embed", youtubeChannelId: "UC7fWeaHhqgM4Ry-RMpM2YYw", liveUrl: "https://www.youtube.com/@trtworld/live" },
+  { name: "WION", note: "India · English world news live", group: "International", tier: "embed", youtubeChannelId: "UC_gUM8rL-Lrg6O3adPW9K1g", liveUrl: "https://www.youtube.com/@WION/live" },
+  { name: "Euronews English", note: "Europe · English news live", group: "International", tier: "embed", youtubeChannelId: "UCSrZ3UV4jOidv8ppoVuvW9Q", liveUrl: "https://www.youtube.com/@euronews/live" },
 ];
+export const TV_GROUPS: TvGroup[] = ["Kenya News", "Kenya Vernacular", "Faith", "International"];
+export function filterTvChannels(channels: TvChannel[], query: string): TvChannel[] {
+  const q = query.trim().toLowerCase();
+  return q ? channels.filter((c) => `${c.name} ${c.note} ${c.group}`.toLowerCase().includes(q)) : channels;
+}
 
 export function tvLiveEmbedUrl(channel: TvChannel): string {
+  // No verified ID (TV47): caller uses liveUrl link instead of guessing.
+  if (!channel.youtubeChannelId) return "";
   return `https://www.youtube.com/embed/live_stream?channel=${encodeURIComponent(channel.youtubeChannelId)}&autoplay=1&playsinline=1&rel=0`;
 }
 
