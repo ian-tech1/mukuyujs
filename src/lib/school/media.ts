@@ -90,10 +90,23 @@ export const TV_CHANNELS: TvChannel[] = [
 ];
 
 export function tvLiveEmbedUrl(channel: TvChannel): string {
-  return `https://www.youtube-nocookie.com/embed/live_stream?channel=${encodeURIComponent(channel.youtubeChannelId)}&playsinline=1&rel=0`;
+  return `https://www.youtube.com/embed/live_stream?channel=${encodeURIComponent(channel.youtubeChannelId)}&autoplay=1&playsinline=1&rel=0`;
 }
 
 export function nextQueueIndex(current: number, count: number, direction: 1 | -1): number {
   if (count <= 0) return 0;
   return (current + direction + count) % count;
+}
+
+/** Uncountable categories: live YouTube playlists (hundreds of full songs,
+ * auto-updating) instead of a fixed 4-song list. */
+export type MusicCategory = { name: string; note: string; playlistId: string };
+export const MUSIC_CATEGORIES: MusicCategory[] = [
+  { name: "🇰🇪 Kenya Gospel", note: "Latest Kenyan gospel · hundreds of full songs", playlistId: "PLLKmO69CbTYj7hWFVHFMMObY7fACyXERV" },
+  { name: "🙏 Worship & Praise", note: "Swahili + English worship", playlistId: "PLXUZrMZ8UPI0" },
+  { name: "⛪ SDA Choir", note: "Kenyan SDA songs", playlistId: "PLZ6afNou8CGtkDZwFSobI6qrUENRYuZWj" },
+  { name: "🎤 Gospel Mixes", note: "Non-stop gospel mixes", playlistId: "PLna7GQDB9V3Pt4MeN8VnuTaV-UkqHoONL" },
+];
+export function playlistEmbedUrl(playlistId: string): string {
+  return `https://www.youtube.com/embed/videoseries?list=${encodeURIComponent(playlistId)}&playsinline=1&rel=0`;
 }
