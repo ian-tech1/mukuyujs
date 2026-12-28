@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { FULL_PLAY_TOP_TRACKS, MEDIA_VIDEOS, TV_CHANNELS, filterTracks, nextQueueIndex, tvLiveEmbedUrl, youtubeEmbedUrl, youtubeIdFromUrl } from "@/lib/school/media";
+import { FULL_PLAY_TOP_TRACKS, MEDIA_VIDEOS, MUSIC_CATEGORIES, TV_CHANNELS, filterTracks, nextQueueIndex, playlistEmbedUrl, tvLiveEmbedUrl, youtubeEmbedUrl, youtubeIdFromUrl } from "@/lib/school/media";
 import type { MusicTrack } from "@/lib/school/music";
 
 type MediaTab = "music" | "videos" | "tv";
@@ -19,13 +19,15 @@ export function MediaPanel({ tracks, initialTab = "music", compact = false }: { 
   const [playingLabel, setPlayingLabel] = useState("");
   const [paste, setPaste] = useState("");
   const [pasteError, setPasteError] = useState("");
+  const [audioOnly, setAudioOnly] = useState(false);
+  const [playlist, setPlaylist] = useState("");
   const shown = useMemo(() => filterTracks(queue, query), [queue, query]);
   const current = queue[Math.min(index, queue.length - 1)];
 
   function playTrack(track: MusicTrack) {
     const id = youtubeIdFromUrl(track.url);
     setIndex(Math.max(0, queue.indexOf(track)));
-    if (id) { setPlayingId(id); setPlayingLabel(track.title); }
+    setPlaylist(""); if (id) { setPlayingId(id); setPlayingLabel(track.title); }
     else { setPlayingId(""); setPlayingLabel(track.title); }
   }
   function step(direction: 1 | -1) {
@@ -51,16 +53,27 @@ export function MediaPanel({ tracks, initialTab = "music", compact = false }: { 
       {tabBtn("music", "🎵 Music")}{tabBtn("videos", "🎬 Videos")}{tabBtn("tv", "📺 TV")}
     </div>
 
-    {playingId && !playingId.startsWith("live:") ? <div className="mt-3">
+    {(playingId && !playingId.startsWith("live:")) || playlist ? <div className="mt-3">
       <p className="mb-1 truncate text-xs font-semibold text-muted">▶ {playingLabel} · plays in full</p>
-      <div className="aspect-video w-full overflow-hidden rounded-xl bg-black">
-        <iframe key={playingId} className="h-full w-full" src={youtubeEmbedUrl(playingId)} title={playingLabel}
+      <button type="button" className="mb-2 min-h-11 rounded-full border border-line px-4 text-sm font-bold" onClick={() => setAudioOnly(!audioOnly)}>
+        {audioOnly ? "🎬 Show video" : "🎧 Audio only (no video)"}
+      </button>
+      <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-black">
+        <iframe key={playlist || playingId} className="h-full w-full" src={playlist ? playlistEmbedUrl(playlist) : youtubeEmbedUrl(playingId)} title={playingLabel}
           loading="lazy" referrerPolicy="strict-origin-when-cross-origin"
           allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen />
+        {audioOnly ? <div className="absolute inset-0 flex items-center justify-center bg-navy text-center text-white"><p className="px-4 text-sm font-bold">🎧 Audio only<br/><span className="text-xs font-normal">Music keeps playing — video hidden to save data. Tap Show video for controls.</span></p></div> : null}
       </div>
     </div> : null}
 
     {tab === "music" ? <div className="mt-3">
+      <div className="mb-3 grid gap-2 sm:grid-cols-2">
+        {MUSIC_CATEGORIES.map((cat) => <button key={cat.playlistId} type="button" className="min-h-11 rounded-xl border border-line bg-card px-3 py-2 text-left"
+          onClick={() => { setPlaylist(cat.playlistId); setPlayingId(""); setPlayingLabel(cat.name); }}>
+          <span className="block text-sm font-bold text-navy">{cat.name}</span>
+          <span className="block text-xs text-muted">{cat.note} · uncountable, auto-updating</span>
+        </button>)}
+      </div>
       <p className="text-xs text-muted">Kenya Top songs — <strong>full songs, not 30-second previews</strong>. Tap a song, use ⏮ ⏭ for previous / next.</p>
       <div className="mt-2 flex items-center gap-2">
         <button type="button" className="min-h-11 rounded-full border border-line px-4 text-sm font-bold" onClick={() => step(-1)} aria-label="Previous song">⏮ Prev</button>
