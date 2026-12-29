@@ -23,8 +23,8 @@ test("settings viewport mount, holiday contain, phone blur, SW bump", () => {
   const settings = read("../../components/school/settings-view.tsx");
   const css = read("../../styles.css");
   const sw = read("../../../public/service-worker.js");
-  assert.ok(settings.includes('rootMargin: "400px 0px"'));
+  assert.ok(settings.includes('rootMargin: "900px 0px"'));
   assert.ok(css.includes(".holiday-bg{contain:layout paint style}"));
   assert.ok(css.includes("backdrop-filter:none"), "phone blur reduced");
-  assert.ok(sw.includes("v25-speed2-20261229"));
+  assert.ok(sw.includes("v26-settings-speed2-20261229"));
 });
