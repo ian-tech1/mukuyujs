@@ -85,7 +85,7 @@ function LazyCard({ label, collapsible = true, children }: { label: string; dela
     if (!el || typeof IntersectionObserver === "undefined") { setMounted(true); return; }
     const io = new IntersectionObserver((entries) => {
       if (entries.some((e) => e.isIntersecting)) { setMounted(true); io.disconnect(); }
-    }, { rootMargin: "900px 0px" });
+    }, { rootMargin: "300px 0px" }); // speed3: 900px mounted 3-4 heavy sections ahead in bursts during scroll
     io.observe(el);
     return () => io.disconnect();
   }, [collapsible, mounted, hidden]);
@@ -133,7 +133,7 @@ function LazyCard({ label, collapsible = true, children }: { label: string; dela
           <button type="button" data-no-splash="true" aria-label={`Hide only the ${label} section`} title="Hide only this section — others stay" onClick={(event) => { event.preventDefault(); event.stopPropagation(); setSectionHidden(true); }} className="rounded-lg border border-line bg-paper px-2 py-1 text-xs font-semibold text-navy">🙈 Hide</button>
         </span>
       </summary>
-      {mounted ? <div className="mt-3">{children}</div> : open ? <div className="mt-3" aria-hidden="true" style={{ minHeight: 420, contentVisibility: "auto", containIntrinsicSize: "auto 420px" }} /> : null}
+      {mounted ? <div className="mt-3" style={{ contentVisibility: "auto", containIntrinsicSize: "auto 500px" }}>{children}</div> : open ? <div className="mt-3" aria-hidden="true" style={{ minHeight: 420, contentVisibility: "auto", containIntrinsicSize: "auto 420px" }} /> : null}
     </details>
   );
 }

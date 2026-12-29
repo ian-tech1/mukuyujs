@@ -8,12 +8,12 @@ test("holiday pauses on touchmove scroll",()=>{assert.match(hol,/touchmove/);ass
 import {trimKeepAlive} from "./keep-alive.ts";
 test("dirty views pinned, oldest clean evicted, cap4 clean",()=>{
  assert.deepEqual(trimKeepAlive(["a","b","c","d"],"e",new Set()),["b","c","d","e"]);
- assert.deepEqual(trimKeepAlive(["a","b","c","d"],"e",new Set(["a"])),["a","b","c","d","e"]);
- assert.deepEqual(trimKeepAlive(["a","b","c","d","e"],"f",new Set(["a","c"])),["a","b","c","d","e","f"]);
- assert.deepEqual(trimKeepAlive(["a","b","c","d","e"],"f",new Set(["a"])),["a","c","d","e","f"]);
+ assert.deepEqual(trimKeepAlive(["a","b","c","d"],"e",new Set(["a"])),["a","c","d","e"]); // hard total cap 4
+ assert.deepEqual(trimKeepAlive(["a","b","c","d","e"],"f",new Set(["a","c"])),["a","c","e","f"]); // pinned bounded, total capped
+ assert.deepEqual(trimKeepAlive(["a","b","c","d","e"],"f",new Set(["a"])),["a","d","e","f"]);
 });
 test("portal wires dirty detection per view container",()=>{
- assert.match(portal,/trimKeepAlive\(prev, item, dirtyViewsRef\.current, 4\)/);
+ assert.match(portal,/trimKeepAlive\(prev, item, dirtyViewsRef\.current, 4, 2\)/);
  assert.equal((portal.match(/onInputCapture/g)||[]).length,19);
  assert.equal((portal.match(/onChangeCapture/g)||[]).length,19);
 });

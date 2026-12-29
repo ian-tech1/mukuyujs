@@ -2413,3 +2413,13 @@ html[data-portal-motion="reduced"] .holiday-bg *{animation:none!important}
 .welcome-login-panel>form,.welcome-highlights,.welcome-display-switch,.welcome-features-overlay{backdrop-filter:none;-webkit-backdrop-filter:none}
 .settings-lazy-card{contain:layout style}
 }
+
+/* Speed3 (2026-12-29): Settings still slower on Ian phone. Mounted Settings
+   sections skip off-screen layout/paint; holiday overlay cheaper on phones.
+   Splash, colours, motion and features unchanged. */
+.settings-lazy-card{contain:layout style paint}
+@media (max-width:640px){
+.holiday-bg-garland span:nth-child(n+5){display:none}
+.holiday-bg-flow-row{will-change:auto}
+.settings-lazy-card{box-shadow:none}
+}
