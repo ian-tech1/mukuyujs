@@ -108,13 +108,14 @@ export function HolidayBackground() {
   useEffect(() => {
     let t = 0;
     const stillPaused = () => document.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const onScroll = () => { rootRef.current?.classList.add("holiday-bg-paused"); window.clearTimeout(t); t = window.setTimeout(() => { if (!stillPaused()) rootRef.current?.classList.remove("holiday-bg-paused"); }, 1200); };
+    const onScroll = () => { rootRef.current?.classList.add("holiday-bg-paused"); window.clearTimeout(t); t = window.setTimeout(() => { if (!stillPaused()) rootRef.current?.classList.remove("holiday-bg-paused"); }, 2000); }; // longer phone scroll pause, visual unchanged
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("touchstart", onScroll, { passive: true });
+    window.addEventListener("touchmove", onScroll, { passive: true });
     window.addEventListener("pointerdown", onScroll, { passive: true });
     window.addEventListener("wheel", onScroll, { passive: true });
     window.addEventListener("keydown", onScroll);
-    return () => { window.removeEventListener("scroll", onScroll); window.removeEventListener("touchstart", onScroll); window.removeEventListener("pointerdown", onScroll); window.removeEventListener("wheel", onScroll); window.removeEventListener("keydown", onScroll); window.clearTimeout(t); };
+    return () => { window.removeEventListener("scroll", onScroll); window.removeEventListener("touchstart", onScroll); window.removeEventListener("touchmove", onScroll); window.removeEventListener("pointerdown", onScroll); window.removeEventListener("wheel", onScroll); window.removeEventListener("keydown", onScroll); window.clearTimeout(t); };
   }, []);
   useEffect(() => {
     const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
