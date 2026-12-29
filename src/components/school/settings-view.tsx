@@ -91,7 +91,7 @@ function LazyCard({ label, collapsible = true, children }: { label: string; dela
   }, [collapsible, mounted, hidden]);
   useEffect(() => {
     if (!collapsible) return;
-    let timer = 0;
+    const timer = 0;
     const onSections = (event: Event) => {
       const unlock = Boolean((event as CustomEvent<{ open?: boolean }>).detail?.open);
       window.clearTimeout(timer);
