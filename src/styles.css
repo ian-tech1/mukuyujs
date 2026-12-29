@@ -2400,3 +2400,16 @@ html[data-portal-motion="reduced"] .holiday-bg *{animation:none!important}
 /* Splash background-first (Ian 2026-12-28): INSTANT fully opaque show,
    no .28s fade-in with page visible behind. Fade-out kept. */
 .activity-splash-instant{transition:none!important;opacity:1!important;visibility:visible!important;background-color:#04122e}
+
+/* Speed only (2026-12-29): holiday overlay paint containment + phone
+   blur reduction. Same look/colours/motion, cheaper scroll paint. */
+.holiday-bg{contain:layout paint style}
+.holiday-bg-flow,.holiday-bg-garland{contain:layout paint}
+@media (max-width:640px){
+.portal-loading::before,.portal-loading::after{filter:blur(18px)}
+.portal-loading-aurora,.portal-loading-opening .portal-loading-aurora{filter:blur(8px) saturate(1.2)}
+.welcome-shell::before,.welcome-shell::after,.welcome-hero::after{filter:blur(12px)!important}
+.welcome-ribbon-orb{filter:blur(8px)!important}
+.welcome-login-panel>form,.welcome-highlights,.welcome-display-switch,.welcome-features-overlay{backdrop-filter:none;-webkit-backdrop-filter:none}
+.settings-lazy-card{contain:layout style}
+}

@@ -24,8 +24,8 @@ export async function registerOfflineServiceWorker(): Promise<boolean> {
     navigator.serviceWorker.addEventListener("controllerchange", () => {
       if (reloading) return;
       try {
-        if (sessionStorage.getItem("mukuyu-sw-reloaded-v23-audio-splash-20261228")) return;
-        sessionStorage.setItem("mukuyu-sw-reloaded-v23-audio-splash-20261228", "1");
+        if (sessionStorage.getItem("mukuyu-sw-reloaded-v24-speed-20261229")) return;
+        sessionStorage.setItem("mukuyu-sw-reloaded-v24-speed-20261229", "1");
       } catch { /* private mode: still reload once via flag */ }
       reloading = true;
       window.location.reload();

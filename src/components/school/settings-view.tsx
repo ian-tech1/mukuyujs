@@ -54,7 +54,7 @@ function writeHiddenSections(list: string[]) {
 }
 let lazyCardSeq = 0;
 function LazyCard({ label, collapsible = true, children }: { label: string; delayMs?: number; collapsible?: boolean; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLElement>(null);
   const [near, setNear] = useState(false);
   const [open, setOpen] = useState(true);
   const [mounted, setMounted] = useState(false);
@@ -76,11 +76,18 @@ function LazyCard({ label, collapsible = true, children }: { label: string; dela
   };
   const seqRef = useRef(-1);
   if (seqRef.current < 0) seqRef.current = lazyCardSeq++;
-  // Open by default: mount contents automatically, staggered by position.
+  // Open by default, but heavy contents mount when near viewport
+  // (2026-12-29 speed): all 26 cards mounting staggered taxed scrolling.
+  // Section stays visibly open; contents fill in before it scrolls in.
   useEffect(() => {
     if (!collapsible || mounted || hidden) return;
-    const timer = window.setTimeout(() => setMounted(true), (seqRef.current % 26) * 60);
-    return () => window.clearTimeout(timer);
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") { setMounted(true); return; }
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) { setMounted(true); io.disconnect(); }
+    }, { rootMargin: "400px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
   }, [collapsible, mounted, hidden]);
   useEffect(() => {
     if (!collapsible) return;
@@ -101,13 +108,13 @@ function LazyCard({ label, collapsible = true, children }: { label: string; dela
     if (!el || typeof IntersectionObserver === "undefined") { setNear(true); return; }
     const io = new IntersectionObserver((entries) => {
       if (entries.some((e) => e.isIntersecting)) { setNear(true); io.disconnect(); }
-    }, { rootMargin: "500px 0px" });
+    }, { rootMargin: "300px 0px" });
     io.observe(el);
     return () => io.disconnect();
   }, [collapsible, near]);
   if (!collapsible) {
     // content-visibility:auto on the wrapper only (never page root).
-    return <div ref={ref} className="settings-lazy-card" data-settings-lazy={label}>{near ? children : null}</div>;
+    return <div ref={(el) => { ref.current = el; }} className="settings-lazy-card" data-settings-lazy={label}>{near ? children : null}</div>;
   }
   if (hidden) {
     return (
@@ -118,11 +125,11 @@ function LazyCard({ label, collapsible = true, children }: { label: string; dela
     );
   }
   return (
-    <details className="settings-lazy-card" data-settings-lazy={label} open={open} onToggle={(event) => { const next = event.currentTarget.open; setOpen(next); if (next) setMounted(true); }}>
+    <details ref={(el) => { ref.current = el; }} className="settings-lazy-card" data-settings-lazy={label} open={open} onToggle={(event) => { const next = event.currentTarget.open; setOpen(next); if (next) setMounted(true); }}>
       <summary className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-line bg-card px-4 py-3 shadow-card">
         <span className="font-serif text-lg text-navy">{label}</span>
         <span className="flex shrink-0 items-center gap-3">
-          <span className="text-xs font-semibold text-muted">{open ? (mounted ? "Tap to close" : "Opening…") : "Tap to open"}</span>
+          <span className="text-xs font-semibold text-muted">{open ? "Tap to close" : "Tap to open"}</span>
           <button type="button" data-no-splash="true" aria-label={`Hide only the ${label} section`} title="Hide only this section — others stay" onClick={(event) => { event.preventDefault(); event.stopPropagation(); setSectionHidden(true); }} className="rounded-lg border border-line bg-paper px-2 py-1 text-xs font-semibold text-navy">🙈 Hide</button>
         </span>
       </summary>
