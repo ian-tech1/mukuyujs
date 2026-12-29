@@ -85,7 +85,7 @@ function LazyCard({ label, collapsible = true, children }: { label: string; dela
     if (!el || typeof IntersectionObserver === "undefined") { setMounted(true); return; }
     const io = new IntersectionObserver((entries) => {
       if (entries.some((e) => e.isIntersecting)) { setMounted(true); io.disconnect(); }
-    }, { rootMargin: "400px 0px" });
+    }, { rootMargin: "900px 0px" });
     io.observe(el);
     return () => io.disconnect();
   }, [collapsible, mounted, hidden]);
@@ -97,7 +97,7 @@ function LazyCard({ label, collapsible = true, children }: { label: string; dela
       window.clearTimeout(timer);
       if (!unlock) { setOpen(false); return; }
       setOpen(true);
-      timer = window.setTimeout(() => setMounted(true), (seqRef.current % 26) * 60);
+      // Unlock opens every section visually; contents mount near viewport only.
     };
     window.addEventListener(SETTINGS_SECTIONS_EVENT, onSections);
     return () => { window.removeEventListener(SETTINGS_SECTIONS_EVENT, onSections); window.clearTimeout(timer); };
@@ -114,7 +114,7 @@ function LazyCard({ label, collapsible = true, children }: { label: string; dela
   }, [collapsible, near]);
   if (!collapsible) {
     // content-visibility:auto on the wrapper only (never page root).
-    return <div ref={(el) => { ref.current = el; }} className="settings-lazy-card" data-settings-lazy={label}>{near ? children : null}</div>;
+    return <div ref={(el) => { ref.current = el; }} className="settings-lazy-card" data-settings-lazy={label} style={near ? undefined : { minHeight: 320, contentVisibility: "auto", containIntrinsicSize: "auto 320px" }}>{near ? children : null}</div>;
   }
   if (hidden) {
     return (
@@ -133,9 +133,24 @@ function LazyCard({ label, collapsible = true, children }: { label: string; dela
           <button type="button" data-no-splash="true" aria-label={`Hide only the ${label} section`} title="Hide only this section — others stay" onClick={(event) => { event.preventDefault(); event.stopPropagation(); setSectionHidden(true); }} className="rounded-lg border border-line bg-paper px-2 py-1 text-xs font-semibold text-navy">🙈 Hide</button>
         </span>
       </summary>
-      {mounted ? <div className="mt-3">{children}</div> : null}
+      {mounted ? <div className="mt-3">{children}</div> : open ? <div className="mt-3" aria-hidden="true" style={{ minHeight: 420, contentVisibility: "auto", containIntrinsicSize: "auto 420px" }} /> : null}
     </details>
   );
+}
+
+function DeferredDatabaseUsage() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    let idle = 0;
+    const start = () => { idle = window.setTimeout(() => setShow(true), 600); };
+    if (!el || typeof IntersectionObserver === "undefined") { start(); return () => window.clearTimeout(idle); }
+    const io = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) { start(); io.disconnect(); } }, { rootMargin: "200px 0px" });
+    io.observe(el);
+    return () => { io.disconnect(); window.clearTimeout(idle); };
+  }, []);
+  return <div ref={ref} style={show ? undefined : { minHeight: 320, contentVisibility: "auto", containIntrinsicSize: "auto 320px" }}>{show ? <DatabaseUsageCard /> : null}</div>;
 }
 
 export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChange }: Gate) {
@@ -173,7 +188,7 @@ export function SettingsView({ ws, refresh, flash, beginActivity, onWelcomeChang
         </div>
         <p className="mt-2 text-xs text-muted">Tip: every section has its own 🙈 Hide button — it hides only that section, the others stay. Hidden sections are remembered on this device.</p>
       </header>
-      {ws.me.role === "super_admin" ? <DatabaseUsageCard /> : null}
+      {ws.me.role === "super_admin" ? <DeferredDatabaseUsage /> : null}
       <PasswordCard flash={flash} />
       <LazyCard label="Desktop sync client" collapsible={false}><DesktopSyncClientCard flash={flash} /></LazyCard>
       {isAdmin(ws.me.role) ? <section className="rounded-xl border border-sky-200 bg-gradient-to-r from-sky-50 to-indigo-50 p-4">
