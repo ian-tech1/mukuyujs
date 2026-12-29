@@ -4,7 +4,8 @@ import { Bell, Menu, Newspaper, Palette, SlidersHorizontal, X } from "lucide-rea
 import { SchoolLogo } from "@/components/school/logo";
 import { PortalLoadingBackdrop } from "@/components/school/portal-loading-backdrop";
 import { InstallAppPrompt } from "@/components/school/install-app-prompt";
-import { trimKeepAlive } from "@/lib/school/keep-alive";
+import { isEditableView, trimKeepAlive } from "@/lib/school/keep-alive";
+import { captureDraft, clearDraft, restoreDraft, scheduleDraftCapture } from "@/lib/school/draft";
 const DashboardView = lazy(() => import("@/components/school/dashboard-view").then((m) => ({ default: m.DashboardView })));
 const MemoDashboardView = memo(DashboardView);
 const AnalysisView = lazy(() => import("@/components/school/analysis-view").then((m) => ({ default: m.AnalysisView })));
@@ -249,8 +250,21 @@ function PortalPage() {
   const [visitedViews, setVisitedViews] = useState<string[]>([view]);
   // Dirty guard: views with unsaved inputs are pinned, never evicted.
   const dirtyViewsRef = useRef<Set<string>>(new Set());
-  const markViewDirty = (name: string) => { dirtyViewsRef.current.add(name); };
-  const clearViewDirty = (name: string) => { dirtyViewsRef.current.delete(name); };
+  const gateRef = useRef<{ ws: unknown; gate: unknown }>({ ws: null, gate: null });
+  const viewContainersRef = useRef<Map<string, HTMLElement>>(new Map());
+  const restoredViewsRef = useRef<Set<string>>(new Set());
+  // Only editable views pin/draft. Search/filter inputs in analysis,
+  // reports, mail etc. previously pinned those tabs mounted forever.
+  const markViewDirty = (name: string) => {
+    if (!isEditableView(name)) return;
+    dirtyViewsRef.current.add(name);
+    const uid = ws?.me.id;
+    if (uid && (name === "marks" || name === "settings")) scheduleDraftCapture(viewContainersRef.current.get(name) ?? null, uid, name);
+  };
+  const clearViewDirty = (name: string) => {
+    dirtyViewsRef.current.delete(name);
+    if (ws?.me.id) clearDraft(ws.me.id, name);
+  };
   const [staffMusic, setStaffMusic] = useState<{ enabled: boolean; url: string; options?: Partial<MusicOptions> }>({ enabled: false, url: "" });
   const [display, setDisplay] = useState<LocalDisplayPreferences>(DEFAULT_DISPLAY_PREFERENCES);
   const [dashboardPanelColorsEnabled, setDashboardPanelColorsEnabled] = useState(true);
@@ -531,7 +545,7 @@ function PortalPage() {
 
   useEffect(() => {
     if (!wsMeId || connectionIsSlow()) return;
-    const warm = () => { ["marks","learners","analysis","reports","calendar","settings"].forEach((item, i) => window.setTimeout(() => prefetchView(item), i * 150)); }; // core tabs only; rest on drawer/tap intent
+    const warm = () => { ["marks","learners","analysis"].forEach((item, i) => window.setTimeout(() => prefetchView(item), i * 250)); }; // speed3: parsing 6 chunks on idle taxed phone CPU; rest on tap intent
     const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
     if (ric) { const id = ric(warm, { timeout: 1200 }); return () => (window as Window & { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback?.(id); }
     const t = window.setTimeout(warm, 600);
@@ -597,7 +611,7 @@ function PortalPage() {
     if (!open || !ws) return;
     // Drawer open = intent: warm every visible tab chunk staggered so the
     // tap that follows is already downloaded even on slow phone data.
-    const timers = connectionIsSlow() ? [] : visibleViews(ws.me, ws.roleAccess).map((item, i) => window.setTimeout(() => prefetchView(item), i * 60));
+    const timers = connectionIsSlow() ? [] : ["marks","learners","analysis","reports","calendar","settings"].filter((item) => visibleViews(ws.me, ws.roleAccess).includes(item)).map((item, i) => window.setTimeout(() => prefetchView(item), i * 120)); // speed3: drawer-open prefetching ALL tabs competed with the tap/scroll
     return () => timers.forEach((t) => window.clearTimeout(t));
   }, [open, ws]);
 
@@ -790,12 +804,11 @@ function PortalPage() {
       if (activityTokenRef.current !== token) return; // newer tap won
       showInstantTabShell(item);
       window.scrollTo(0, 0);
-      setVisitedViews((prev) => {
-        // Keep-alive LRU cap 4 (2026-12-29): uncapped mounted tabs made
-        // scrolling/taps slower as DOM grew. Recent 4 stay instant;
-        // older tabs remount from prefetched chunk + cached workspace.
-        return trimKeepAlive(prev, item, dirtyViewsRef.current, 4);
-      });
+      // Persist drafts before any dirty view is evicted by the hard cap.
+      if (ws?.me.id) for (const name of dirtyViewsRef.current) {
+        if (name === "marks" || name === "settings") captureDraft(viewContainersRef.current.get(name) ?? null, ws.me.id, name);
+      }
+      setVisitedViews((prev) => trimKeepAlive(prev, item, dirtyViewsRef.current, 4, 2));
       setPendingView(item);
       previousViewRef.current = item;
       void navigate({ to: "/portal", search: { view: item } });
@@ -807,9 +820,14 @@ function PortalPage() {
     }, 600);
   }
 
-  // Plain object (not useMemo): this line sits after early returns, and
-  // a hook there changes hook count when the workspace loads (#310).
-  const gate = { ws, refresh, flash, beginActivity, onWelcomeChange: (settings: { enabled: boolean; url: string }) => setStaffMusic({ ...settings, options: parseMusicSetting(settings.url || "").options }) };
+  // Stable gate identity (speed3): a fresh object every render defeated
+  // memo() on every mounted tab, so drawer/notice/count state changes
+  // re-rendered ALL keep-alive views incl. Settings' ~1741 controls.
+  // Ref-keyed (not useMemo): this line sits after early returns (#310).
+  if (gateRef.current.ws !== ws) {
+    gateRef.current = { ws, gate: { ws, refresh, flash, beginActivity, onWelcomeChange: (settings: { enabled: boolean; url: string }) => setStaffMusic({ ...settings, options: parseMusicSetting(settings.url || "").options }) } };
+  }
+  const gate = gateRef.current.gate as { ws: typeof ws; refresh: typeof refresh; flash: typeof flash; beginActivity: typeof beginActivity; onWelcomeChange: (settings: { enabled: boolean; url: string }) => void };
 
   return (
     <div className="portal-animated-background min-h-screen w-full min-w-0 max-w-none overflow-x-clip bg-paper" data-portal-section={current} data-tab-opening-backgrounds={tabOpeningBackgroundsEnabled && tabOpeningSettingsLoaded ? "on" : "off"}>
@@ -959,7 +977,7 @@ function PortalPage() {
             {visitedViews.includes("home") || current === "home" ? <div key="home" data-view="home" onInputCapture={() => markViewDirty("home")} onChangeCapture={() => markViewDirty("home")} onSubmitCapture={() => clearViewDirty("home")} hidden={current !== "home"} aria-hidden={current !== "home"} style={{ display: current === "home" ? undefined : "none" }}><Suspense fallback={null}><MemoDashboardView {...gate} unreadNotificationCount={communicationCounts.notifications} unreadNewsletterCount={communicationCounts.newsletters} onOpenView={navigateToView} /></Suspense></div> : null}
             {visitedViews.includes("calendar") || current === "calendar" ? <div key="calendar" data-view="calendar" onInputCapture={() => markViewDirty("calendar")} onChangeCapture={() => markViewDirty("calendar")} onSubmitCapture={() => clearViewDirty("calendar")} hidden={current !== "calendar"} aria-hidden={current !== "calendar"} style={{ display: current === "calendar" ? undefined : "none" }}><Suspense fallback={null}><div className="space-y-4"><MemoHolidayCalendar schoolName={ws.profile.name} motto={ws.profile.motto} termDateOverrides={ws.termDateOverrides} /></div></Suspense></div> : null}
             {visitedViews.includes("learners") || current === "learners" ? <div key="learners" data-view="learners" onInputCapture={() => markViewDirty("learners")} onChangeCapture={() => markViewDirty("learners")} onSubmitCapture={() => clearViewDirty("learners")} hidden={current !== "learners"} aria-hidden={current !== "learners"} style={{ display: current === "learners" ? undefined : "none" }}><Suspense fallback={null}><MemoLearnersView {...gate} /></Suspense></div> : null}
-            {visitedViews.includes("marks") || current === "marks" ? <div key="marks" data-view="marks" onInputCapture={() => markViewDirty("marks")} onChangeCapture={() => markViewDirty("marks")} onSubmitCapture={() => clearViewDirty("marks")} hidden={current !== "marks"} aria-hidden={current !== "marks"} style={{ display: current === "marks" ? undefined : "none" }}><Suspense fallback={null}><MemoMarksView {...gate} /></Suspense></div> : null}
+            {visitedViews.includes("marks") || current === "marks" ? <div key="marks" data-view="marks" ref={(el: HTMLDivElement | null) => { if (el) { viewContainersRef.current.set("marks", el); if (!restoredViewsRef.current.has("marks")) { restoredViewsRef.current.add("marks"); const uid = ws.me.id; window.setTimeout(() => restoreDraft(el, uid, "marks"), 350); } } else { viewContainersRef.current.delete("marks"); restoredViewsRef.current.delete("marks"); } }} onInputCapture={() => markViewDirty("marks")} onChangeCapture={() => markViewDirty("marks")} onSubmitCapture={() => clearViewDirty("marks")} hidden={current !== "marks"} aria-hidden={current !== "marks"} style={{ display: current === "marks" ? undefined : "none" }}><Suspense fallback={null}><MemoMarksView {...gate} /></Suspense></div> : null}
             {visitedViews.includes("analysis") || current === "analysis" ? <div key="analysis" data-view="analysis" onInputCapture={() => markViewDirty("analysis")} onChangeCapture={() => markViewDirty("analysis")} onSubmitCapture={() => clearViewDirty("analysis")} hidden={current !== "analysis"} aria-hidden={current !== "analysis"} style={{ display: current === "analysis" ? undefined : "none" }}><Suspense fallback={null}><MemoAnalysisView {...gate} /></Suspense></div> : null}
             {visitedViews.includes("reports") || current === "reports" ? <div key="reports" data-view="reports" onInputCapture={() => markViewDirty("reports")} onChangeCapture={() => markViewDirty("reports")} onSubmitCapture={() => clearViewDirty("reports")} hidden={current !== "reports"} aria-hidden={current !== "reports"} style={{ display: current === "reports" ? undefined : "none" }}><Suspense fallback={null}><MemoReportsView {...gate} /></Suspense></div> : null}
             {visitedViews.includes("marklists") || current === "marklists" ? <div key="marklists" data-view="marklists" onInputCapture={() => markViewDirty("marklists")} onChangeCapture={() => markViewDirty("marklists")} onSubmitCapture={() => clearViewDirty("marklists")} hidden={current !== "marklists"} aria-hidden={current !== "marklists"} style={{ display: current === "marklists" ? undefined : "none" }}><Suspense fallback={null}><MemoMarklistsView {...gate} /></Suspense></div> : null}
@@ -973,7 +991,7 @@ function PortalPage() {
             {visitedViews.includes("textbooks") || current === "textbooks" ? <div key="textbooks" data-view="textbooks" onInputCapture={() => markViewDirty("textbooks")} onChangeCapture={() => markViewDirty("textbooks")} onSubmitCapture={() => clearViewDirty("textbooks")} hidden={current !== "textbooks"} aria-hidden={current !== "textbooks"} style={{ display: current === "textbooks" ? undefined : "none" }}><Suspense fallback={null}><MemoTextbooksView key={`${ws.me.id}:textbooks`} {...gate} /></Suspense></div> : null}
             {visitedViews.includes("documents") || current === "documents" ? <div key="documents" data-view="documents" onInputCapture={() => markViewDirty("documents")} onChangeCapture={() => markViewDirty("documents")} onSubmitCapture={() => clearViewDirty("documents")} hidden={current !== "documents"} aria-hidden={current !== "documents"} style={{ display: current === "documents" ? undefined : "none" }}><Suspense fallback={null}><MemoDocumentsView key={`${ws.me.id}:documents`} {...gate} /></Suspense></div> : null}
             {visitedViews.includes("parent-feedback") || current === "parent-feedback" ? <div key="parent-feedback" data-view="parent-feedback" onInputCapture={() => markViewDirty("parent-feedback")} onChangeCapture={() => markViewDirty("parent-feedback")} onSubmitCapture={() => clearViewDirty("parent-feedback")} hidden={current !== "parent-feedback"} aria-hidden={current !== "parent-feedback"} style={{ display: current === "parent-feedback" ? undefined : "none" }}><Suspense fallback={null}><MemoQrParentFeedbackInbox key={`${ws.me.id}:parent-feedback`} flash={flash} actorId={ws.me.id} /></Suspense></div> : null}
-            {visitedViews.includes("settings") || current === "settings" ? <div key="settings" data-view="settings" onInputCapture={() => markViewDirty("settings")} onChangeCapture={() => markViewDirty("settings")} onSubmitCapture={() => clearViewDirty("settings")} hidden={current !== "settings"} aria-hidden={current !== "settings"} style={{ display: current === "settings" ? undefined : "none" }}><Suspense fallback={null}><MemoSettingsView {...gate} /></Suspense></div> : null}
+            {visitedViews.includes("settings") || current === "settings" ? <div key="settings" data-view="settings" ref={(el: HTMLDivElement | null) => { if (el) { viewContainersRef.current.set("settings", el); if (!restoredViewsRef.current.has("settings")) { restoredViewsRef.current.add("settings"); const uid = ws.me.id; window.setTimeout(() => restoreDraft(el, uid, "settings"), 350); } } else { viewContainersRef.current.delete("settings"); restoredViewsRef.current.delete("settings"); } }} onInputCapture={() => markViewDirty("settings")} onChangeCapture={() => markViewDirty("settings")} onSubmitCapture={() => clearViewDirty("settings")} hidden={current !== "settings"} aria-hidden={current !== "settings"} style={{ display: current === "settings" ? undefined : "none" }}><Suspense fallback={null}><MemoSettingsView {...gate} /></Suspense></div> : null}
             {visitedViews.includes("results") || current === "results" ? <div key="results" data-view="results" onInputCapture={() => markViewDirty("results")} onChangeCapture={() => markViewDirty("results")} onSubmitCapture={() => clearViewDirty("results")} hidden={current !== "results"} aria-hidden={current !== "results"} style={{ display: current === "results" ? undefined : "none" }}><Suspense fallback={null}><MemoResultsView {...gate} onOpenView={navigateToView} /></Suspense></div> : null}
           </fieldset>
         </main>
