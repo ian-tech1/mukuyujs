@@ -13,7 +13,7 @@ test("splash remains exactly as before, no early dismiss", () => {
 });
 test("keep-alive LRU cap 4, no Settings pre-mount, prefetch trimmed", () => {
   const portal = read("../../routes/portal.tsx");
-  assert.ok(portal.includes("next.slice(-4)"));
+  assert.ok(portal.includes("trimKeepAlive(prev, item, dirtyViewsRef.current, 4)"));
   assert.ok(!portal.includes('setVisitedViews((prev) => prev.includes("settings")'));
   assert.ok(portal.includes('["marks","learners","analysis","reports","calendar","settings"]'));
   assert.ok(portal.includes("connectionIsSlow() ? []"), "no drawer prefetch on slow connection");
@@ -26,5 +26,5 @@ test("settings viewport mount, holiday contain, phone blur, SW bump", () => {
   assert.ok(settings.includes('rootMargin: "400px 0px"'));
   assert.ok(css.includes(".holiday-bg{contain:layout paint style}"));
   assert.ok(css.includes("backdrop-filter:none"), "phone blur reduced");
-  assert.ok(sw.includes("v24-speed-20261229"));
+  assert.ok(sw.includes("v25-speed2-20261229"));
 });
