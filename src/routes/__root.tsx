@@ -50,7 +50,7 @@ export const Route = createRootRoute({
         </AuthProvider>
         <DeferredHolidayBackground />
         <DownloadActivityOverlay />
-        <YoutubePlayerHost />
+        <a href="https://muse.ai" target="_blank" rel="noreferrer" style={{ position: "fixed", right: 16, bottom: 16, zIndex: 9999, background: "#111827", color: "#fff", padding: "10px 14px", borderRadius: 999, fontWeight: 700, textDecoration: "none", boxShadow: "0 8px 24px rgba(0,0,0,.25)" }}>Ask Muse free</a>         <YoutubePlayerHost />
         <Scripts />
       </body>
     </html>
