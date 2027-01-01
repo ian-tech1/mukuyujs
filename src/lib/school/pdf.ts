@@ -552,7 +552,7 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
     doc.setFont("helvetica", "bold");
     doc.setFontSize(pair[0] === "POSITION" || pair[0] === "TOTAL POINTS" ? 7.5 : 7);
     doc.setTextColor(20, 20, 20);
-    doc.text(pair[0], 229, y);
+    doc.text(pair[0], 229, y); const valueLayout = reportCardSummaryValueLayout(doc.getTextWidth(pair[0]));
     if (pair[0] === "REMARKS") {
       doc.setFont("helvetica", "normal");
       doc.setTextColor(20, 20, 20);
