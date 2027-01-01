@@ -720,7 +720,7 @@ function pathwayResultsScope(coverage: string | undefined) {
   const range = coverage?.match(/Grades\s+(\d+)\s*[–-]\s*(\d+)/i);
   if (!range) return "RESULTS USED: SCOPE UNAVAILABLE";
   const first = Number(range[1]);
-  const last = Number(range[2]);
+  const last = Number(range[2] ?? range[1]);
   if (first === last) return `RESULTS USED: GRADE ${first} ONLY`;
   if (last === first + 1) return `RESULTS USED: GRADES ${first} & ${last}`;
   return `RESULTS USED: GRADES ${first}–${last}`;
