@@ -120,7 +120,7 @@ export function calculatePathwayEstimate(input: {
   const maxGrade = gradeLevels.length ? Math.max(...gradeLevels) : null;
   const coverage = minGrade == null || maxGrade == null
     ? `${allPeriods.size} assessment period${allPeriods.size === 1 ? "" : "s"}; grade coverage unavailable`
-    : `Grades ${minGrade}–${maxGrade}; ${allPeriods.size} assessment period${allPeriods.size === 1 ? "" : "s"}; ${allAssessments} recorded assessments`;
+    : `${minGrade === maxGrade ? `Grade ${minGrade}` : `Grades ${minGrade}–${maxGrade}`}; ${allPeriods.size} assessment period${allPeriods.size === 1 ? "" : "s"}; ${allAssessments} recorded assessments`;
   return { kind: "school-estimate", calculatedAt: input.now ?? new Date().toISOString(), coverage, values, ranking: ranked };
 }
 
