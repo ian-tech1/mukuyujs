@@ -4,7 +4,7 @@ import { fmt, formatReportMark } from "@/lib/school/model";
 import { remarkBody, reportFootnote } from "@/lib/school/extras";
 import { chunkMarklistRows } from "@/lib/school/marklist.ts";
 import { meritPdfLetterheadLayout, paginateMeritAnalyticsItems, paginateMeritTextLines, paginateSubjectLevelRows, shouldStartMeritPdfSectionOnNewPage, subjectLevelSubjectColumnWidth, subjectLevelSubjectSections, SUBJECT_LEVEL_ROW_HEIGHT_MM, type MeritPdfLetterheadLineCounts } from "@/lib/school/merit-pdf-layout.ts";
-import { REPORT_CARD_SPEC, reportCardColumns } from "@/lib/school/report-card-pdf-layout.ts";
+import {  REPORT_CARD_LABEL_VALUE_GAP_MM,  REPORT_CARD_SPEC,  reportCardColumns,  reportCardSummaryValueLayout,} from "@/lib/school/report-card-pdf-layout.ts";
 import { reportCardColors, reportLevelColor, reportLevelColorMap, reportMarkSegments, type ReportCardColors } from "@/lib/school/report-card-presentation";
 import { reportCardPdfMessages } from "@/lib/school/report-card-pdf-messages";
 import { reportLinks, selectReportCardLinks } from "@/lib/school/report-link";
@@ -315,8 +315,8 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   doc.text(`${row.learner.fullName}  |  ADMISSION NO: ${row.learner.admissionNumber || "Not assigned"}`, 22, 56, { maxWidth: 185 });
   doc.setFont("helvetica", "normal");
   doc.text(`GENDER:  ${row.learner.gender}`, 108, 62);
-  doc.text(`GRADE:  ${grade.level}`, 168, 62);
-  doc.text(`STREAM:  ${stream?.name ?? ""}`, 210, 62);
+  doc.text(`GRADE:  ${grade.level}`, 168, 62, { maxWidth: 40 });
+  doc.text(`STREAM:  ${stream?.name ?? ""}`, 210, 62, { maxWidth: 78 });
 
   if (profile.showQr && qr) {
     doc.addImage(qr, "PNG", spec.qr.x, spec.qr.y, spec.qr.size, spec.qr.size);
@@ -341,19 +341,19 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(4.8);
     doc.setTextColor(...info);
-    links.forEach((url, index) => doc.text(url, 34, 84 + index * 2, { maxWidth: 150 }));
+    links.forEach((url, index) => doc.text(url, 34, 85.2 + index * 2.2, { maxWidth: 150 }));
     doc.setTextColor(20, 20, 20);
   }
   doc.setFontSize(7.5);
   if (input.showDates !== false) {
     const closingDate = input.closingDate ?? profile.closingDate;
     const openingDate = input.openingDate ?? profile.resumptionDate;
-    doc.text(`CLOSING DATE:   ${closingDate || "—"}`, 34, 70);
-    doc.text(`OPENING DATE:   ${openingDate || "—"}`, 34, 76);
+    doc.text(`CLOSING DATE:   ${closingDate || "—"}`, 34, 70, { maxWidth: 52 });
+    doc.text(`OPENING DATE:   ${openingDate || "—"}`, 34, 76, { maxWidth: 52 });
   }
   doc.setFont("helvetica", "italic");
   doc.setFontSize(7);
-  doc.text(profile.catNote, 34, 82);
+  drawFittedPdfText(doc, profile.catNote, 34, 82, 52, 7, 4.5, "italic");
 
   if (profile.showChart) drawChart(doc, subjects, exams, row, spec.chart.x, spec.chart.y, spec.chart.width, spec.chart.height);
   drawDownloadedPathway(doc, input, navy, brass);
@@ -491,7 +491,7 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
   drawEmphasizedPdfText(doc, pointsSummaryLabel, 78, summaryY + 5, 7.5, reportRgb.positions);
   doc.setTextColor(...reportRgb.points);
   const pointsSummaryValue = String(row.totalPoints ?? "—");
-  const pointsSummaryValueX = 78 + doc.getTextWidth(pointsSummaryLabel);
+  const pointsSummaryValueX =    78 +    doc.getTextWidth(pointsSummaryLabel.trimEnd()) +    REPORT_CARD_LABEL_VALUE_GAP_MM;
   doc.text(pointsSummaryValue, pointsSummaryValueX, summaryY + 5);
   underlineNumericPdfParts(doc, pointsSummaryValue, pointsSummaryValueX, summaryY + 5);
 
@@ -526,9 +526,9 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(5.4);
     doc.setTextColor(20, 20, 20);
-    let messageY = Math.max(line + 1, foot + 48);
+    let messageY = Math.min(193, Math.max(line + 2.5, foot + 36));
     for (const message of termMessages) {
-      const messageLines = doc.splitTextToSize(message, 66) as string[];
+      const messageLines = doc.splitTextToSize(message, 210) as string[];
       doc.text(messageLines, 8, messageY);
       messageY += messageLines.length * 2.3 + 1.2;
     }
@@ -552,18 +552,18 @@ function drawReport(doc: import("jspdf").jsPDF, input: DrawInput) {
     doc.setFont("helvetica", "bold");
     doc.setFontSize(pair[0] === "POSITION" || pair[0] === "TOTAL POINTS" ? 7.5 : 7);
     doc.setTextColor(20, 20, 20);
-    doc.text(pair[0], 229, y);
+    doc.text(pair[0], 229, y); const valueLayout = reportCardSummaryValueLayout(doc.getTextWidth(pair[0]));
     if (pair[0] === "REMARKS") {
       doc.setFont("helvetica", "normal");
       doc.setTextColor(20, 20, 20);
-      drawFittedPdfText(doc, pair[1], 248, y, 36, 7, 2.6);
+      drawFittedPdfText(doc, pair[1], valueLayout.x, y, valueLayout.width, 7, 2.6);
     } else if (pair[0] === "LEVEL") {
       doc.setFont("helvetica", "bold");
       doc.setFontSize(7);
       doc.setTextColor(...metricColor);
-      doc.text(pair[1], 248, y, { maxWidth: 36 });
+      doc.text(pair[1], valueLayout.x, y, { maxWidth: valueLayout.width });
     } else {
-      drawMetricNumberText(doc, pair[1], 248, y, 36, pair[0] === "POSITION" || pair[0] === "TOTAL POINTS" ? 7.5 : 7, metricColor);
+      drawMetricNumberText(doc, pair[1], valueLayout.x, y, valueLayout.width, pair[0] === "POSITION" || pair[0] === "TOTAL POINTS" ? 7.5 : 7, metricColor);
     }
   });
 }
@@ -717,10 +717,10 @@ function underlineNumericPdfParts(doc: import("jspdf").jsPDF, text: string, x: n
 }
 
 function pathwayResultsScope(coverage: string | undefined) {
-  const range = coverage?.match(/Grades\s+(\d+)\s*[–-]\s*(\d+)/i);
+  const range = coverage?.match(/Grades?\s+(\d+)(?:\s*[–-]\s*(\d+))?/i);
   if (!range) return "RESULTS USED: SCOPE UNAVAILABLE";
   const first = Number(range[1]);
-  const last = Number(range[2]);
+  const last = Number(range[2] ?? range[1]);
   if (first === last) return `RESULTS USED: GRADE ${first} ONLY`;
   if (last === first + 1) return `RESULTS USED: GRADES ${first} & ${last}`;
   return `RESULTS USED: GRADES ${first}–${last}`;

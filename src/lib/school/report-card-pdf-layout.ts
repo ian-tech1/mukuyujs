@@ -109,3 +109,24 @@ export function reportCardColumns(
     remarksWidth,
   };
 }
+
+
+/** Minimum visible gap between a report-card label and its value. */
+export const REPORT_CARD_LABEL_VALUE_GAP_MM = 2;
+
+/**
+ * Value column for a summary-box row. Long labels such as "TOTAL POINTS"
+ * are wider than the default column offset, so the value moves right
+ * instead of touching the label ("TOTAL POINTS49").
+ */
+export function reportCardSummaryValueLayout(labelWidthMm: number) {
+  const labelX = REPORT_CARD_SPEC.summaryBox.x + 3;
+  const defaultValueX = labelX + 19;
+  const rightX =
+    REPORT_CARD_SPEC.summaryBox.x + REPORT_CARD_SPEC.summaryBox.width - 2;
+  const x = Math.max(
+    defaultValueX,
+    labelX + labelWidthMm + REPORT_CARD_LABEL_VALUE_GAP_MM,
+  );
+  return { x, width: Math.max(8, rightX - x) };
+}

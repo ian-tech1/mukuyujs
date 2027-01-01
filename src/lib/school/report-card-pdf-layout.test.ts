@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { jsPDF } from "jspdf";
-import { REPORT_CARD_SPEC, REPORT_CARD_TEACHER_INITIALS_COLUMN_WIDTH_MM } from "./report-card-pdf-layout.ts";
+import { REPORT_CARD_LABEL_VALUE_GAP_MM, REPORT_CARD_SPEC, REPORT_CARD_TEACHER_INITIALS_COLUMN_WIDTH_MM, reportCardSummaryValueLayout } from "./report-card-pdf-layout.ts";
 import { reportCardPdfMessages } from "./report-card-pdf-messages.ts";
 import { DEFAULT_REPORT_CARD_COLORS, defaultReportLevelColors, normalizeReportCardColor, reportCardColors, reportLevelColor, reportLevelColorMap, reportMarkSegments } from "./report-card-presentation.ts";
 
@@ -128,4 +128,17 @@ test("QR caption under the downloaded report QR code reads SCAN & OPEN REPORT an
   // Caption baseline sits below the QR and above the subject table.
   const captionY = REPORT_CARD_SPEC.qr.y + REPORT_CARD_SPEC.qr.size + 3;
   assert.ok(captionY < REPORT_CARD_SPEC.table.y);
+});
+
+
+test("summary values keep a visible gap after long labels", () => {
+  const doc = new jsPDF({ unit: "mm", format: "a4" });
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(7.5);
+  const labelX = REPORT_CARD_SPEC.summaryBox.x + 3;
+  for (const label of ["POSITION", "TOTAL POINTS", "LEVEL", "REMARKS"]) {
+    const layout = reportCardSummaryValueLayout(doc.getTextWidth(label));
+    assert.ok(layout.x >= labelX + doc.getTextWidth(label) + REPORT_CARD_LABEL_VALUE_GAP_MM, label);
+    assert.ok(layout.x + layout.width <= REPORT_CARD_SPEC.summaryBox.x + REPORT_CARD_SPEC.summaryBox.width, label);
+  }
 });
